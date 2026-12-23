@@ -1,0 +1,3 @@
+# Used by compose.yaml when UI_DOMAIN is empty: no ports beyond the local one.
+services:
+  caddy: {}

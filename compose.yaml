@@ -1,4 +1,4 @@
-# The proxy and its web UI. Copy .env.example to .env, set UI_PASSWORD, then:
+# The proxy, its web UI, and Caddy in front of the web UI. Copy .env.example to .env, set UI_PASSWORD, then:
 #
 #   docker compose up -d --build
 
@@ -47,8 +47,6 @@ services:
     depends_on:
       proxy:
         condition: service_healthy
-    ports:
-      - "${UI_BIND:-127.0.0.1}:${UI_PORT:-8088}:8080"
     volumes:
       - control:/run/socks4mybox:ro
     # Not the proxy's network: its clients could reach this container there.
@@ -65,10 +63,40 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
+  caddy:
+    image: caddy:2.11-alpine
+    extends:
+      # ports-https.yaml if there is a domain, ports.yaml if not.
+      file: caddy/ports${UI_DOMAIN:+-https}.yaml
+      service: caddy
+    depends_on:
+      webui:
+        condition: service_healthy
+    environment:
+      UI_SITES: http://:8088${UI_DOMAIN:+, ${UI_DOMAIN}}
+    ports:
+      - "${UI_BIND:-127.0.0.1}:${UI_PORT:-8088}:8088"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    networks: [webui]
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8088/api/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 1s
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
 networks:
   proxy:
   webui:
 
 volumes:
   data: # users.txt, with the proxy's logins
-  control: # the socket between the two containers
+  control: # the socket between the proxy and the web UI
+  caddy: # HTTPS certificates and their keys

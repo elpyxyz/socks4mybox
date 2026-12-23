@@ -91,6 +91,17 @@ class ControlTests(ServerTestCase):
                 self.assertEqual(status, 403)
                 self.assertNotIn("Set-Cookie", head)
 
+    async def test_cookie_stays_on_https(self):
+        body = json.dumps({"password": PASSWORD}).encode()
+        for scheme, secure in (("https", True), ("http", False)):
+            with self.subTest(scheme=scheme):
+                _, head, _ = await self.raw(
+                    b"POST /api/login HTTP/1.1\r\nContent-Type: application/json\r\n"
+                    b"X-Forwarded-Proto: %s\r\nContent-Length: %d\r\n\r\n%s"
+                    % (scheme.encode(), len(body), body)
+                )
+                self.assertEqual("; Secure" in head, secure)
+
     async def test_logout_ends_the_session(self):
         await self.log_in()
         await self.state()
