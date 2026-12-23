@@ -56,6 +56,9 @@ label { display: grid; gap: 0.3rem; }
 #app { max-width: 1240px; margin: 0 auto; padding: 1.8rem clamp(1rem, 3vw, 2.2rem) 4rem; }
 header { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
 
+.brand { display: flex; align-items: start; gap: 0.9rem; }
+.brand img { width: 3.2rem; height: 3.2rem; flex: none; }
+
 /* The cloth runs the full width: it is the page's one picture. */
 #traffic { margin: 1.5rem 0 2.6rem; }
 #cloth { display: block; width: 100%; height: 170px; border-radius: var(--radius); }
@@ -121,6 +124,7 @@ dialog {
   border-radius: var(--radius);
   padding: 1.4rem;
 }
+#login .brand { align-items: center; }
 dialog::backdrop { background: color-mix(in srgb, var(--bg) 75%, transparent); }
 dialog form { display: grid; gap: 1rem; }
 dialog .actions { justify-content: flex-end; margin: 0; }

@@ -39,7 +39,8 @@ Good to know:
 - Inside a container, `localhost` is the container. To reach a service on the
   host through the proxy, use the host's own address.
 
-The colors are all in `webui/public/palette.css`.
+The colors are all in `webui/public/palette.css`, except the two in the logo,
+`webui/public/icon.svg`.
 
 ### How it fits together
 

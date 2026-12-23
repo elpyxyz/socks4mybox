@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>socks4mybox</title>
+    <title>Socks4MyBox</title>
     <link rel="icon" href="icon.svg" />
     <link rel="stylesheet" href="palette.css" />
     <link rel="stylesheet" href="style.css" />
@@ -11,7 +11,7 @@
   </head>
   <body>
     <form id="login" hidden>
-      <h1>socks4mybox</h1>
+      <div class="brand"><img src="icon.svg" alt="" /><h1>Socks4MyBox</h1></div>
       <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
       <p class="error" role="alert"></p>
       <button>Log in</button>
@@ -19,9 +19,12 @@
 
     <main id="app" hidden>
       <header>
-        <div>
-          <h1>socks4mybox</h1>
-          <p id="summary" class="muted"></p>
+        <div class="brand">
+          <img src="icon.svg" alt="" />
+          <div>
+            <h1>Socks4MyBox</h1>
+            <p id="summary" class="muted"></p>
+          </div>
         </div>
         <button id="logout" class="quiet">Log out</button>
       </header>
