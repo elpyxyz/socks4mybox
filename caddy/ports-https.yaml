@@ -1,8 +1,0 @@
-# Used by compose.yaml when UI_DOMAIN is set: open HTTPS to everyone. Port 80
-# is for the redirect to HTTPS and for getting the certificate.
-services:
-  caddy:
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"

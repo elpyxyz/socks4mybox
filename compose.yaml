@@ -1,11 +1,19 @@
-# The proxy, its web UI, and Caddy in front of the web UI. Copy .env.example to .env, set UI_PASSWORD, then:
+# The proxy, its web UI, and Caddy in front of the web UI. Copy .env.example to
+# .env, set UI_PASSWORD, then:
 #
 #   docker compose up -d --build
 
 name: socks4mybox
 
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
 services:
   proxy:
+    <<: *hardened
     build: .
     command:
       - --host=0.0.0.0
@@ -37,12 +45,9 @@ services:
       start_period: 20s
       start_interval: 1s
     init: true
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    restart: unless-stopped
 
   webui:
+    <<: *hardened
     build: webui
     depends_on:
       proxy:
@@ -57,23 +62,19 @@ services:
       timeout: 5s
       start_period: 20s
       start_interval: 1s
-    read_only: true
     tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
-    restart: unless-stopped
 
   caddy:
+    <<: *hardened
     image: caddy:2.11-alpine
     extends:
-      # ports-https.yaml if there is a domain, ports.yaml if not.
-      file: caddy/ports${UI_DOMAIN:+-https}.yaml
-      service: caddy
+      file: caddy/ports.yaml
+      service: caddy${UI_DOMAIN:+-https}
     depends_on:
       webui:
         condition: service_healthy
     environment:
-      UI_SITES: http://:8088${UI_DOMAIN:+, ${UI_DOMAIN}}
+      UI_DOMAIN: ${UI_DOMAIN:-}
     ports:
       - "${UI_BIND:-127.0.0.1}:${UI_PORT:-8088}:8088"
     volumes:
@@ -86,11 +87,7 @@ services:
       timeout: 5s
       start_period: 20s
       start_interval: 1s
-    read_only: true
-    cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
-    security_opt: ["no-new-privileges:true"]
-    restart: unless-stopped
 
 networks:
   proxy:

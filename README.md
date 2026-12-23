@@ -63,9 +63,10 @@ The colors are all in `webui/public/palette.css`, except the two in the logo,
 
 ### How it fits together
 
-`caddy` takes the visitors and handles HTTPS. Behind it, `webui` is nginx: it serves the page and passes `/api/` to `proxy` over a Unix
-socket in a shared volume. A socket rather than a port, and a network of its
-own, because clients of the proxy can reach any port the proxy can.
+`caddy` takes the visitors and handles HTTPS. Behind it, `webui` is nginx: it
+serves the page and passes `/api/` to `proxy` over a Unix socket in a shared
+volume. A socket rather than a port, and a network of its own, because clients
+of the proxy can reach any port the proxy can.
 
 ## Run it without Docker
 

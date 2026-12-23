@@ -127,7 +127,8 @@ class ControlServer:
                 raise HTTPError(HTTPStatus.BAD_REQUEST, "Send a JSON object.")
 
         if (method, path) == ("POST", "/api/login"):
-            return HTTPStatus.OK, {}, {"Set-Cookie": self._log_in(data, headers)}
+            cookie = _cookie(self._log_in(data), SESSION_SECONDS, headers)
+            return HTTPStatus.OK, {}, {"Set-Cookie": cookie}
 
         token = _session_token(headers)
         if self._sessions.get(token, 0) < time.time():
@@ -152,7 +153,8 @@ class ControlServer:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
         return HTTPStatus.OK, {}, {}
 
-    def _log_in(self, data: dict, headers: dict[str, str]) -> str:
+    def _log_in(self, data: dict) -> str:
+        """Check the password; return a new session's token."""
         given = _text(data, "password").encode(errors="replace")
         if not hmac.compare_digest(given, self._password):
             log.warning("web UI: wrong password")
@@ -161,7 +163,7 @@ class ControlServer:
         self._sessions = {t: end for t, end in self._sessions.items() if end > now}
         token = secrets.token_urlsafe(32)
         self._sessions[token] = now + SESSION_SECONDS
-        return _cookie(token, SESSION_SECONDS, headers)
+        return token
 
     def _state(self) -> dict:
         proxy = self._proxy
