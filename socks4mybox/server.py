@@ -13,7 +13,7 @@ from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from . import protocol
-from .gssapi_login import GssapiLogin, LoginRefused, Reader, Writer
+from .gssapi_login import GssapiLogin, LoginRefused, ProtectedWriter, Reader, Writer
 from .protocol import Command, Method, ProtocolError, Reply, RequestError
 from .udp import UdpRelay
 
@@ -76,6 +76,10 @@ class Socks5Server:
     With neither ``users`` nor ``gssapi`` anyone may connect. Otherwise clients
     must log in, with a username and password from ``users`` or through
     ``gssapi``, whichever of the two are set.
+
+    Each UDP relay listens on a port of its own: one of ``udp_ports``, or any free
+    port. Clients are told to send to ``udp_address``, by default the address they
+    reached the server on, which is wrong for them if there is a NAT in between.
     """
 
     def __init__(
@@ -201,12 +205,19 @@ class Socks5Server:
                 target = _format_address((host, port))
             elif command == Command.UDP_ASSOCIATE:
                 target = "UDP"
+                if isinstance(writer, ProtectedWriter):
+                    # RFC 1961 wants each datagram protected, which is not done here.
+                    raise RequestError(
+                        Reply.COMMAND_NOT_SUPPORTED, "UDP with GSSAPI protection"
+                    )
             else:
                 raise RequestError(
                     Reply.COMMAND_NOT_SUPPORTED, f"unsupported command {command}"
                 )
-            upstream_reader, upstream_writer = await self._connect(host, port)
-            if login is not None and self._users.get(login[0]) != login[1]:
+
+            def check_login() -> None:
+                if login is None or self._users.get(login[0]) == login[1]:
+                    return
                 # Removed or given a new password since logging in.
                 raise RequestError(Reply.NOT_ALLOWED, "login no longer valid")
 
@@ -225,8 +236,8 @@ class Socks5Server:
 
     async def _serve_connect(
         self,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
+        reader: Reader,
+        writer: Writer,
         peer: str,
         username: str | None,
         check_login: Callable[[], None],
@@ -266,8 +277,8 @@ class Socks5Server:
 
     async def _serve_udp(
         self,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
+        reader: Reader,
+        writer: Writer,
         peer: str,
         username: str | None,
         check_login: Callable[[], None],
@@ -435,8 +446,11 @@ async def _copy(
     writer.write_eof()
 
 
-def _enable_keepalive(writer: Writer) -> None:
-    """Let the OS notice peers that vanished without closing the connection."""
+def _enable_keepalive(writer: Writer, idle: int | None = None) -> None:
+    """Let the OS notice peers that vanished without closing the connection.
+
+    It starts asking after ``idle`` seconds, or its own default of often two hours.
+    """
     sock = writer.get_extra_info("socket")
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
     if idle is not None and hasattr(socket, "TCP_KEEPIDLE"):

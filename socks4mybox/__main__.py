@@ -152,7 +152,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 
 async def _run(args: argparse.Namespace) -> None:
-    server = Socks5Server(args.host, args.port, users=args.users, gssapi=args.gssapi)
+    server = Socks5Server(
+        args.host,
+        args.port,
+        users=args.users,
+        gssapi=args.gssapi,
+        udp_ports=args.udp_ports,
+        udp_address=args.udp_address,
+    )
     await server.start()
     for address in server.addresses:
         logging.info("listening on %s port %d", *address[:2])
