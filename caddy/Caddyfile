@@ -1,0 +1,11 @@
+# The way in to the web UI. If UI_DOMAIN is set, Caddy gets and renews its
+# HTTPS certificate by itself and sends http:// visitors to https://.
+{
+	admin off
+	persist_config off
+}
+
+http://:8088 {$UI_DOMAIN} {
+	encode
+	reverse_proxy webui:8080
+}

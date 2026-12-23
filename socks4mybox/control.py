@@ -127,7 +127,8 @@ class ControlServer:
                 raise HTTPError(HTTPStatus.BAD_REQUEST, "Send a JSON object.")
 
         if (method, path) == ("POST", "/api/login"):
-            return HTTPStatus.OK, {}, {"Set-Cookie": self._log_in(data)}
+            cookie = _cookie(self._log_in(data), SESSION_SECONDS, headers)
+            return HTTPStatus.OK, {}, {"Set-Cookie": cookie}
 
         token = _session_token(headers)
         if self._sessions.get(token, 0) < time.time():
@@ -138,7 +139,7 @@ class ControlServer:
                 return HTTPStatus.OK, self._state(), {}
             case "POST", "/api/logout":
                 del self._sessions[token]
-                return HTTPStatus.OK, {}, {"Set-Cookie": _cookie("", 0)}
+                return HTTPStatus.OK, {}, {"Set-Cookie": _cookie("", 0, headers)}
             case "POST", "/api/users/save":
                 self._save_user(data)
             case "POST", "/api/users/remove":
@@ -153,6 +154,7 @@ class ControlServer:
         return HTTPStatus.OK, {}, {}
 
     def _log_in(self, data: dict) -> str:
+        """Check the password; return a new session's token."""
         given = _text(data, "password").encode(errors="replace")
         if not hmac.compare_digest(given, self._password):
             log.warning("web UI: wrong password")
@@ -161,7 +163,7 @@ class ControlServer:
         self._sessions = {t: end for t, end in self._sessions.items() if end > now}
         token = secrets.token_urlsafe(32)
         self._sessions[token] = now + SESSION_SECONDS
-        return _cookie(token, SESSION_SECONDS)
+        return token
 
     def _state(self) -> dict:
         proxy = self._proxy
@@ -254,5 +256,9 @@ def _session_token(headers: dict[str, str]) -> str:
     return cookie.value if cookie else ""
 
 
-def _cookie(token: str, seconds: int) -> str:
-    return f"{COOKIE}={token}; Path=/api; Max-Age={seconds}; HttpOnly; SameSite=Strict"
+def _cookie(token: str, seconds: int, headers: dict[str, str]) -> str:
+    cookie = f"{COOKIE}={token}; Path=/api; Max-Age={seconds}; HttpOnly; SameSite=Strict"
+    # Set by Caddy when the browser came over HTTPS.
+    if headers.get("x-forwarded-proto") == "https":
+        cookie += "; Secure"
+    return cookie

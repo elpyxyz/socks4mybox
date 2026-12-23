@@ -1,0 +1,12 @@
+# The ports Caddy opens beyond the local one. compose.yaml picks a service here.
+services:
+  # UI_DOMAIN is empty: none.
+  caddy: {}
+
+  # UI_DOMAIN is set: HTTPS, open to everyone. Port 80 is for the redirect to
+  # HTTPS and for getting the certificate.
+  caddy-https:
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"

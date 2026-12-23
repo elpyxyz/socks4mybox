@@ -42,11 +42,12 @@ class ControlTests(ServerTestCase):
         head, _, body = response.partition(b"\r\n\r\n")
         return int(head.split()[1]), head.decode(), json.loads(body)
 
-    async def call(self, path, data=None, content_type="application/json"):
+    async def call(self, path, data=None, content_type="application/json", scheme="http"):
         body = b"" if data is None else json.dumps(data).encode()
         method = "GET" if data is None else "POST"
         return await self.raw(
             f"{method} /api/{path} HTTP/1.0\r\nCookie: {self.cookie}\r\n"
+            f"X-Forwarded-Proto: {scheme}\r\n"
             f"Content-Type: {content_type}\r\nContent-Length: {len(body)}\r\n\r\n".encode()
             + body
         )
@@ -90,6 +91,14 @@ class ControlTests(ServerTestCase):
                 status, head, _ = await self.call("login", {"password": password})
                 self.assertEqual(status, 403)
                 self.assertNotIn("Set-Cookie", head)
+
+    async def test_cookie_stays_on_https(self):
+        for scheme, secure in (("https", True), ("http", False)):
+            with self.subTest(scheme=scheme):
+                _, head, _ = await self.call(
+                    "login", {"password": PASSWORD}, scheme=scheme
+                )
+                self.assertEqual("; Secure" in head, secure)
 
     async def test_logout_ends_the_session(self):
         await self.log_in()

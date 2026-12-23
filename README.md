@@ -23,13 +23,32 @@ Both ports are open to this machine only. `.env` can change that, and the ports:
 | Setting | Default | |
 | --- | --- | --- |
 | `UI_PASSWORD` | none, required | the web UI's password |
+| `UI_DOMAIN` | none | a domain for the web UI, with HTTPS (below) |
 | `SOCKS_BIND`, `SOCKS_PORT` | `127.0.0.1`, `1080` | where the proxy listens |
 | `UI_BIND`, `UI_PORT` | `127.0.0.1`, `8088` | where the web UI listens |
 
-Good to know:
+### Use the web UI from elsewhere
 
-- The web UI speaks plain HTTP. To use it from elsewhere, put a reverse proxy
-  with HTTPS or a tunnel in front instead of opening `UI_BIND`.
+Point a domain's DNS at the machine, let ports 80 and 443 through its firewall,
+and set the domain in `.env`:
+
+```sh
+UI_DOMAIN=proxy.example.com
+```
+
+Run `docker compose up -d` again. Caddy gets an HTTPS certificate by itself, and
+the web UI is at `https://proxy.example.com`. Anyone can then open the login
+page, so use a long `UI_PASSWORD`. <http://localhost:8088> keeps working on the
+machine itself.
+
+This covers the web UI only. SOCKS5 is not HTTP, so Caddy does not carry it: the
+proxy stays on its own port, unencrypted, and open to this machine only until
+you change `SOCKS_BIND`.
+
+### Good to know
+
+- Without a domain the web UI speaks plain HTTP, so do not open `UI_BIND` on a
+  network you do not trust.
 - Ports that Docker publishes usually bypass host firewalls such as `ufw`.
 - Users are kept in the `data` volume, passwords in plain text, in a file only
   the proxy can read. `docker compose down -v` deletes them.
@@ -44,9 +63,10 @@ The colors are all in `webui/public/palette.css`, except the two in the logo,
 
 ### How it fits together
 
-`webui` is nginx: it serves the page and passes `/api/` to `proxy` over a Unix
-socket in a shared volume. A socket rather than a port, and a network of its
-own, because clients of the proxy can reach any port the proxy can.
+`caddy` takes the visitors and handles HTTPS. Behind it, `webui` is nginx: it
+serves the page and passes `/api/` to `proxy` over a Unix socket in a shared
+volume. A socket rather than a port, and a network of its own, because clients
+of the proxy can reach any port the proxy can.
 
 ## Run it without Docker
 
