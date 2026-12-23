@@ -1,0 +1,258 @@
+"""The web UI's API: a small JSON-over-HTTP server on a Unix socket.
+
+It listens on a Unix socket, not a port, because clients of the proxy can reach
+any port the proxy's machine can. A web server in front (see webui/) serves the
+page and passes /api/ on to this socket.
+"""
+
+import asyncio
+import contextlib
+import dataclasses
+import hmac
+import json
+import logging
+import os
+import secrets
+import time
+from collections import deque
+from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
+
+from .server import Socks5Server
+from .users import check_user, save_users
+
+log = logging.getLogger(__name__)
+
+COOKIE = "socks4mybox"
+SESSION_SECONDS = 12 * 60 * 60
+MAX_BODY = 16 * 1024
+READ_TIMEOUT = 10
+HISTORY_SECONDS = 120
+
+
+class HTTPError(Exception):
+    def __init__(self, status: HTTPStatus, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class ControlServer:
+    def __init__(
+        self, proxy: Socks5Server, users: dict[str, str], users_file: str, password: str
+    ) -> None:
+        self._proxy = proxy
+        self._users = dict(users)
+        self._users_file = users_file
+        self._password = password.encode()
+        self._sessions: dict[str, float] = {}
+        self._started = time.time()
+        # Bytes [sent, received] in each of the last seconds, oldest first.
+        self._history = deque([[0, 0]] * HISTORY_SECONDS, maxlen=HISTORY_SECONDS)
+        self._server: asyncio.Server | None = None
+        self._sampler: asyncio.Task | None = None
+
+    async def start(self, path: str) -> None:
+        self._server = await asyncio.start_unix_server(self._serve, path)
+        # The web server runs as another user; who can get here is decided by
+        # who can see the socket's folder, and then by the password.
+        os.chmod(path, 0o666)
+        self._sampler = asyncio.create_task(self._sample())
+
+    async def close(self) -> None:
+        self._server.close()
+        self._sampler.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self._sampler
+
+    async def _sample(self) -> None:
+        sent, received = self._proxy.sent, self._proxy.received
+        while True:
+            await asyncio.sleep(1)
+            self._history.append(
+                [self._proxy.sent - sent, self._proxy.received - received]
+            )
+            sent, received = self._proxy.sent, self._proxy.received
+
+    # HTTP: one request per connection, which is how nginx talks to us.
+
+    async def _serve(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        extra = {}
+        try:
+            async with asyncio.timeout(READ_TIMEOUT):
+                method, path, headers, body = await _read_request(reader)
+            status, answer, extra = self._route(method, path, headers, body)
+        except HTTPError as error:
+            status, answer = error.status, {"error": str(error)}
+        except (TimeoutError, asyncio.IncompleteReadError, OSError):
+            writer.close()
+            return
+        except Exception:
+            log.exception("web UI request failed")
+            status = HTTPStatus.INTERNAL_SERVER_ERROR
+            answer = {"error": "The proxy hit an unexpected error. See its log."}
+
+        content = json.dumps(answer).encode()
+        lines = [
+            f"HTTP/1.1 {status.value} {status.phrase}",
+            "Content-Type: application/json",
+            f"Content-Length: {len(content)}",
+            "Cache-Control: no-store",
+            "Connection: close",
+            *(f"{name}: {value}" for name, value in extra.items()),
+        ]
+        with contextlib.suppress(OSError):
+            writer.write("\r\n".join(lines).encode() + b"\r\n\r\n" + content)
+            await writer.drain()
+        writer.close()
+
+    def _route(
+        self, method: str, path: str, headers: dict[str, str], body: bytes
+    ) -> tuple[HTTPStatus, dict, dict[str, str]]:
+        if (method, path) == ("GET", "/api/health"):
+            return HTTPStatus.OK, {"ok": True}, {}
+
+        data = {}
+        if method == "POST":
+            # Another site cannot send this type without the browser asking us
+            # first, so it cannot act through a logged-in browser.
+            if headers.get("content-type") != "application/json":
+                raise HTTPError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send JSON.")
+            try:
+                data = json.loads(body)
+            except (ValueError, RecursionError):
+                data = None
+            if not isinstance(data, dict):
+                raise HTTPError(HTTPStatus.BAD_REQUEST, "Send a JSON object.")
+
+        if (method, path) == ("POST", "/api/login"):
+            return HTTPStatus.OK, {}, {"Set-Cookie": self._log_in(data)}
+
+        token = _session_token(headers)
+        if self._sessions.get(token, 0) < time.time():
+            raise HTTPError(HTTPStatus.UNAUTHORIZED, "Log in first.")
+
+        match method, path:
+            case "GET", "/api/state":
+                return HTTPStatus.OK, self._state(), {}
+            case "POST", "/api/logout":
+                del self._sessions[token]
+                return HTTPStatus.OK, {}, {"Set-Cookie": _cookie("", 0)}
+            case "POST", "/api/users/save":
+                self._save_user(data)
+            case "POST", "/api/users/remove":
+                self._remove_user(_text(data, "name"))
+            case "POST", "/api/connections/close":
+                connection_id = data.get("id")
+                if not isinstance(connection_id, int):
+                    raise HTTPError(HTTPStatus.BAD_REQUEST, "“id” must be a number.")
+                self._proxy.disconnect(connection_id)
+            case _:
+                raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
+        return HTTPStatus.OK, {}, {}
+
+    def _log_in(self, data: dict) -> str:
+        given = _text(data, "password").encode(errors="replace")
+        if not hmac.compare_digest(given, self._password):
+            log.warning("web UI: wrong password")
+            raise HTTPError(HTTPStatus.FORBIDDEN, "That password is not right.")
+        now = time.time()
+        self._sessions = {t: end for t, end in self._sessions.items() if end > now}
+        token = secrets.token_urlsafe(32)
+        self._sessions[token] = now + SESSION_SECONDS
+        return _cookie(token, SESSION_SECONDS)
+
+    def _state(self) -> dict:
+        proxy = self._proxy
+        return {
+            "now": time.time(),
+            "started": self._started,
+            "port": proxy.addresses[0][1],
+            "opened": proxy.opened,
+            "sent": proxy.sent,
+            "received": proxy.received,
+            "history": list(self._history),
+            "users": sorted(self._users, key=str.casefold),
+            "connections": [
+                {
+                    field.name: getattr(connection, field.name)
+                    for field in dataclasses.fields(connection)
+                    if field.name != "task"
+                }
+                for connection in proxy.connections.values()
+            ],
+            "events": [dataclasses.asdict(event) for event in reversed(proxy.events)],
+        }
+
+    def _save_user(self, data: dict) -> None:
+        name, password = _text(data, "name"), _text(data, "password")
+        try:
+            check_user(name, password)
+        except ValueError as error:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
+        exists = name in self._users
+        if exists and data.get("replace") is not True:
+            raise HTTPError(HTTPStatus.CONFLICT, f"There is already a user “{name}”.")
+        if data.get("replace") is True and not exists:
+            raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
+        self._store(self._users | {name: password})
+        self._proxy.set_user(name, password)
+
+    def _remove_user(self, name: str) -> None:
+        if name not in self._users:
+            raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
+        self._store({n: p for n, p in self._users.items() if n != name})
+        self._proxy.remove_user(name)
+
+    def _store(self, users: dict[str, str]) -> None:
+        """Save first, so that a full disk leaves everything as it was."""
+        try:
+            save_users(self._users_file, users)
+        except OSError as error:
+            log.error("cannot save %s: %s", self._users_file, error)
+            raise HTTPError(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                f"Nothing changed: the users file could not be saved ({error.strerror}).",
+            ) from error
+        self._users = users
+
+
+async def _read_request(
+    reader: asyncio.StreamReader,
+) -> tuple[str, str, dict[str, str], bytes]:
+    try:
+        head = await reader.readuntil(b"\r\n\r\n")
+        request, *lines = head.decode("latin-1").split("\r\n")
+        method, path, _version = request.split(" ")
+        headers = {}
+        for line in filter(None, lines):
+            name, _, value = line.partition(":")
+            headers[name.lower()] = value.strip()
+        length = int(headers.get("content-length", 0))
+        if length < 0:
+            raise ValueError
+    except (ValueError, asyncio.LimitOverrunError):
+        raise HTTPError(HTTPStatus.BAD_REQUEST, "Malformed request.") from None
+    if length > MAX_BODY:
+        raise HTTPError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "Request too large.")
+    return method, path, headers, await reader.readexactly(length)
+
+
+def _text(data: dict, name: str) -> str:
+    value = data.get(name)
+    if not isinstance(value, str):
+        raise HTTPError(HTTPStatus.BAD_REQUEST, f"“{name}” must be text.")
+    return value
+
+
+def _session_token(headers: dict[str, str]) -> str:
+    try:
+        cookie = SimpleCookie(headers.get("cookie", "")).get(COOKIE)
+    except CookieError:
+        return ""
+    return cookie.value if cookie else ""
+
+
+def _cookie(token: str, seconds: int) -> str:
+    return f"{COOKIE}={token}; Path=/api; Max-Age={seconds}; HttpOnly; SameSite=Strict"

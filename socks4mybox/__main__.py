@@ -5,34 +5,16 @@ import asyncio
 import contextlib
 import ipaddress
 import logging
+import os
 import signal
 import sys
 from collections.abc import Sequence
 
+from .control import ControlServer
 from .server import Socks5Server
+from .users import load_users, read_users
 
-MAX_CREDENTIAL_BYTES = 255
-
-
-def load_users(path: str) -> dict[str, str]:
-    """Read ``username:password`` lines; blank lines and # comments are skipped."""
-    users: dict[str, str] = {}
-    with open(path, encoding="utf-8") as file:
-        for number, line in enumerate(file, 1):
-            line = line.rstrip("\n")
-            if not line.strip() or line.startswith("#"):
-                continue
-            name, _, password = line.partition(":")
-            if not name or not password:
-                raise ValueError(f"line {number}: expected username:password")
-            if max(len(name.encode()), len(password.encode())) > MAX_CREDENTIAL_BYTES:
-                raise ValueError(f"line {number}: longer than SOCKS5 allows")
-            if name in users:
-                raise ValueError(f"line {number}: duplicate username")
-            users[name] = password
-    if not users:
-        raise ValueError("no users defined")
-    return users
+PASSWORD_VARIABLE = "SOCKS4MYBOX_UI_PASSWORD"
 
 
 def _is_loopback(host: str) -> bool:
@@ -72,6 +54,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="allow listening beyond this machine without logins",
     )
     parser.add_argument(
+        "--control-socket",
+        metavar="PATH",
+        help="serve the web UI's API on this Unix socket; needs --users-file, and "
+        f"the UI password in the {PASSWORD_VARIABLE} environment variable",
+    )
+    parser.add_argument(
         "-v", "--verbose", action="store_true", help="also log dropped connections"
     )
     args = parser.parse_args(argv)
@@ -79,7 +67,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     args.users = None
     if args.users_file is not None:
         try:
-            args.users = load_users(args.users_file)
+            if args.control_socket:
+                # The web UI can add the first user, so the file may not exist yet.
+                args.users = read_users(args.users_file, missing_ok=True)
+            else:
+                args.users = load_users(args.users_file)
         except (OSError, ValueError) as error:
             parser.error(f"cannot use users file {args.users_file}: {error}")
     elif not _is_loopback(args.host) and not args.allow_anonymous:
@@ -87,6 +79,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             f"listening on {args.host!r} without logins would let anyone who can reach "
             "it use this proxy; add --users-file, or --allow-anonymous if you mean it"
         )
+    if args.control_socket:
+        if args.users_file is None:
+            parser.error("--control-socket needs --users-file")
+        if not os.environ.get(PASSWORD_VARIABLE):
+            parser.error(f"--control-socket needs a password in {PASSWORD_VARIABLE}")
     return args
 
 
@@ -96,6 +93,13 @@ async def _run(args: argparse.Namespace) -> None:
     for address in server.addresses:
         logging.info("listening on %s port %d", *address[:2])
 
+    control = None
+    if args.control_socket:
+        password = os.environ[PASSWORD_VARIABLE]
+        control = ControlServer(server, args.users, args.users_file, password)
+        await control.start(args.control_socket)
+        logging.info("web UI API on %s", args.control_socket)
+
     stop = asyncio.Event()
     # Windows event loops have no signal handlers; Ctrl+C still works there.
     with contextlib.suppress(NotImplementedError):
@@ -103,6 +107,8 @@ async def _run(args: argparse.Namespace) -> None:
     try:
         await stop.wait()
     finally:
+        if control:
+            await control.close()
         await server.close()
 
 

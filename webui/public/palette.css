@@ -1,0 +1,15 @@
+/* Every color in the web UI. The values are the Obscurity dashboard's. */
+:root {
+  --bg: #0f1115;
+  --surface-1: #181b21;
+  --surface-2: #20252d;
+  --border: #2b313b;
+  --text: #e8ebf0;
+  --text-muted: #949cab;
+  --accent: #d57cf6; /* buttons, received traffic */
+  --accent-hover: #ecb8fc; /* also sent traffic */
+  --accent-ink: #2a0b36; /* text on the accent */
+  --good: #3ccf7a;
+  --warn: #e8b339;
+  --bad: #f06a6a;
+}

@@ -3,8 +3,10 @@ import io
 import os
 import tempfile
 import unittest
+from unittest import mock
 
-from socks4mybox.__main__ import load_users, parse_args
+from socks4mybox.__main__ import PASSWORD_VARIABLE, parse_args
+from socks4mybox.users import load_users
 
 
 class ArgumentTests(unittest.TestCase):
@@ -28,6 +30,17 @@ class ArgumentTests(unittest.TestCase):
 
     def test_bad_port(self):
         self.assert_rejected("--port", "70000")
+
+    def test_web_ui_needs_users_file_and_password(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "missing.txt")
+            web_ui = ["--control-socket", "x.sock", "--users-file", path]
+            with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: ""}):
+                self.assert_rejected(*web_ui)
+            with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: "pw"}):
+                self.assert_rejected("--control-socket", "x.sock")
+                self.assertEqual(parse_args(web_ui).users, {})
+            self.assert_rejected("--users-file", path)
 
 
 class UsersFileTests(unittest.TestCase):

@@ -3,9 +3,13 @@
 import asyncio
 import errno
 import hmac
+import itertools
 import logging
 import socket
-from collections.abc import Mapping
+import time
+from collections import deque
+from collections.abc import Callable, Coroutine, Mapping
+from dataclasses import dataclass, field
 
 from . import protocol
 from .protocol import Command, Method, ProtocolError, Reply, RequestError
@@ -14,6 +18,7 @@ log = logging.getLogger(__name__)
 
 CHUNK_SIZE = 64 * 1024
 HAPPY_EYEBALLS_DELAY = 0.25
+EVENTS_KEPT = 100
 
 _REPLY_BY_ERRNO = {
     errno.ECONNREFUSED: Reply.CONNECTION_REFUSED,
@@ -21,6 +26,36 @@ _REPLY_BY_ERRNO = {
     errno.EHOSTUNREACH: Reply.HOST_UNREACHABLE,
     errno.ETIMEDOUT: Reply.HOST_UNREACHABLE,
 }
+
+
+@dataclass
+class Connection:
+    """One relayed connection. ``sent`` and ``received`` are the client's view."""
+
+    id: int
+    client: str
+    user: str | None
+    host: str
+    port: int
+    task: asyncio.Task = field(repr=False)
+    started: float = field(default_factory=time.time)
+    sent: int = 0
+    received: int = 0
+
+
+@dataclass
+class Event:
+    """Something that ended: a connection, a request or a login attempt."""
+
+    kind: str  # "closed", "failed" or "login"
+    client: str
+    user: str | None = None
+    target: str = ""
+    detail: str = ""
+    sent: int = 0
+    received: int = 0
+    seconds: float = 0
+    time: float = field(default_factory=time.time)
 
 
 class Socks5Server:
@@ -50,6 +85,12 @@ class Socks5Server:
         self._connect_timeout = connect_timeout
         self._server: asyncio.Server | None = None
         self._clients: set[asyncio.Task] = set()
+        self._ids = itertools.count(1)
+        self.connections: dict[int, Connection] = {}
+        self.events: deque[Event] = deque(maxlen=EVENTS_KEPT)
+        self.opened = 0
+        self.sent = 0
+        self.received = 0
 
     @property
     def addresses(self) -> list[tuple]:
@@ -68,6 +109,28 @@ class Socks5Server:
         for task in clients:
             task.cancel()
         await asyncio.gather(*clients, return_exceptions=True)
+
+    def set_user(self, name: str, password: str) -> None:
+        """Add a user or change their password, ending what the old one opened."""
+        self._users[name.encode()] = password.encode()
+        self._disconnect_user(name)
+
+    def remove_user(self, name: str) -> None:
+        del self._users[name.encode()]
+        self._disconnect_user(name)
+
+    def disconnect(self, connection_id: int) -> bool:
+        """End one connection; return whether it was still open."""
+        connection = self.connections.get(connection_id)
+        if connection is None:
+            return False
+        connection.task.cancel()
+        return True
+
+    def _disconnect_user(self, name: str) -> None:
+        for connection in self.connections.values():
+            if connection.user == name:
+                connection.task.cancel()
 
     async def _serve_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
@@ -95,21 +158,50 @@ class Socks5Server:
     async def _run_session(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
     ) -> None:
+        username = None
+        target = ""
         try:
             async with asyncio.timeout(self._handshake_timeout):
-                if not await self._authenticate(reader, writer, peer):
-                    return
+                if self._users is None:
+                    if not await self._choose_method(reader, writer, peer):
+                        return
+                else:
+                    credentials = await self._log_in(reader, writer, peer)
+                    if credentials is None:
+                        return
+                    username = credentials[0].decode()
                 command, host, port = await protocol.read_request(reader)
+            target = _format_address((host, port))
             if command != Command.CONNECT:
                 raise RequestError(
                     Reply.COMMAND_NOT_SUPPORTED, f"unsupported command {command}"
                 )
             upstream_reader, upstream_writer = await self._connect(host, port)
+            if username is not None and self._users.get(credentials[0]) != credentials[1]:
+                # Removed or given a new password since logging in.
+                upstream_writer.close()
+                raise RequestError(Reply.NOT_ALLOWED, "login no longer valid")
         except RequestError as error:
             log.info("%s: request failed: %s", peer, error)
+            reason = error.reply.name.replace("_", " ").lower()
+            self.events.append(Event("failed", peer, username, target, reason))
             writer.write(protocol.encode_reply(error.reply))
             await writer.drain()
             return
+
+        connection = Connection(
+            next(self._ids), peer, username, host, port, asyncio.current_task()
+        )
+        self.connections[connection.id] = connection
+        self.opened += 1
+
+        def count_sent(size: int) -> None:
+            connection.sent += size
+            self.sent += size
+
+        def count_received(size: int) -> None:
+            connection.received += size
+            self.received += size
 
         try:
             # %r keeps control characters in a client-supplied name out of the log.
@@ -118,27 +210,48 @@ class Socks5Server:
             writer.write(protocol.encode_reply(Reply.SUCCEEDED, *bound[:2]))
             _enable_keepalive(writer)
             _enable_keepalive(upstream_writer)
-            await _relay(reader, writer, upstream_reader, upstream_writer)
+            await _relay(
+                _copy(reader, upstream_writer, count_sent),
+                _copy(upstream_reader, writer, count_received),
+            )
         except asyncio.CancelledError:
             upstream_writer.transport.abort()
             raise
         finally:
             upstream_writer.close()
+            del self.connections[connection.id]
+            self.events.append(
+                Event(
+                    "closed",
+                    peer,
+                    username,
+                    target,
+                    sent=connection.sent,
+                    received=connection.received,
+                    seconds=time.time() - connection.started,
+                )
+            )
 
-    async def _authenticate(
+    async def _choose_method(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
     ) -> bool:
         wanted = Method.NO_AUTH if self._users is None else Method.PASSWORD
         if wanted not in await protocol.read_methods(reader):
             log.info("%s: offered no acceptable authentication method", peer)
+            self.events.append(Event("login", peer, detail="did not offer a login"))
             writer.write(bytes([protocol.VERSION, Method.NONE_ACCEPTABLE]))
             await writer.drain()
             return False
         writer.write(bytes([protocol.VERSION, wanted]))
         await writer.drain()
-        if wanted == Method.NO_AUTH:
-            return True
+        return True
 
+    async def _log_in(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
+    ) -> tuple[bytes, bytes] | None:
+        """Return the username and password the client logged in with, if valid."""
+        if not await self._choose_method(reader, writer, peer):
+            return None
         username, password = await protocol.read_login(reader)
         expected = self._users.get(username)
         # Compare for unknown users too, so timing does not reveal who exists.
@@ -148,7 +261,9 @@ class Socks5Server:
         await writer.drain()
         if not accepted:
             log.warning("%s: login failed for %r", peer, username)
-        return accepted
+            name = username.decode(errors="replace")
+            self.events.append(Event("login", peer, name, detail="wrong login"))
+        return (username, password) if accepted else None
 
     async def _connect(
         self, host: str, port: int
@@ -180,23 +295,23 @@ class Socks5Server:
             raise RequestError(Reply.GENERAL_FAILURE, f"{target}: {error}") from error
 
 
-async def _relay(
-    client_reader: asyncio.StreamReader,
-    client_writer: asyncio.StreamWriter,
-    upstream_reader: asyncio.StreamReader,
-    upstream_writer: asyncio.StreamWriter,
-) -> None:
+async def _relay(*directions: Coroutine[None, None, None]) -> None:
     """Copy both ways until both sides have finished sending or one breaks."""
     try:
         async with asyncio.TaskGroup() as group:
-            group.create_task(_copy(client_reader, upstream_writer))
-            group.create_task(_copy(upstream_reader, client_writer))
+            for direction in directions:
+                group.create_task(direction)
     except* OSError as errors:
         log.debug("relay ended: %s", errors.exceptions[0])
 
 
-async def _copy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+async def _copy(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    count: Callable[[int], None],
+) -> None:
     while data := await reader.read(CHUNK_SIZE):
+        count(len(data))
         writer.write(data)
         await writer.drain()
     # Pass on the end of this direction only; the other may still be sending.
