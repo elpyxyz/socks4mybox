@@ -33,6 +33,19 @@ def _port(text: str) -> int:
     return port
 
 
+def _port_range(text: str) -> range:
+    first, dash, last = text.partition("-")
+    ports = range(int(first), int(last if dash else first) + 1)
+    if not ports or ports[0] < 1 or ports[-1] > 65535:
+        raise ValueError
+    return ports
+
+
+def _address(text: str) -> str:
+    """An IP address; Docker's settings write IPv6 ones in brackets."""
+    return str(ipaddress.ip_address(text.removeprefix("[").removesuffix("]")))
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="socks4mybox", description="Run a SOCKS5 proxy server."
@@ -42,6 +55,20 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--port", type=_port, default=1080, help="port to listen on (default: %(default)s)"
+    )
+    parser.add_argument(
+        "--udp-ports",
+        type=_port_range,
+        metavar="FIRST-LAST",
+        help="UDP ports to relay on, one per client program using UDP "
+        "(default: any free port)",
+    )
+    parser.add_argument(
+        "--udp-address",
+        type=_address,
+        metavar="IP",
+        help="address clients should send UDP to, if they cannot use the one this "
+        "machine sees; most take 0.0.0.0 to mean the proxy's own address",
     )
     parser.add_argument(
         "--users-file",
@@ -88,7 +115,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 
 async def _run(args: argparse.Namespace) -> None:
-    server = Socks5Server(args.host, args.port, users=args.users)
+    server = Socks5Server(
+        args.host,
+        args.port,
+        users=args.users,
+        udp_ports=args.udp_ports,
+        udp_address=args.udp_address,
+    )
     await server.start()
     for address in server.addresses:
         logging.info("listening on %s port %d", *address[:2])

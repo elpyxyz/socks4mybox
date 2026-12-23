@@ -205,8 +205,8 @@ class FailureTests(ServerTestCase):
             with self.subTest(name=name):
                 await self.assert_refused(domain_request(80, name), 1)
 
-    async def test_bind_and_udp_are_not_supported(self):
-        for command in (2, 3, 9):
+    async def test_bind_and_unknown_commands_are_not_supported(self):
+        for command in (2, 9):
             with self.subTest(command=command):
                 await self.assert_refused(ipv4_request(80, command=command), 7)
 

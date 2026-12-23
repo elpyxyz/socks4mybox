@@ -53,6 +53,8 @@ function duration(seconds) {
 
 const clock = (time) => new Date(time * 1000).toLocaleTimeString();
 const address = ({ host, port }) => (host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`);
+// A UDP relay has many destinations over time, or none yet; this is the latest.
+const target = (connection) => (connection.udp ? `UDP ${connection.host && address(connection)}` : address(connection));
 const counted = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 function element(tag, properties = {}, ...children) {
@@ -98,7 +100,7 @@ function showConnections() {
     let row = rows.get(connection.id);
     if (!row) {
       const button = element("button", { className: "quiet small", textContent: "Disconnect" });
-      button.setAttribute("aria-label", `Disconnect ${address(connection)}`);
+      button.setAttribute("aria-label", `Disconnect ${target(connection)}`);
       button.addEventListener("click", async () => {
         button.disabled = true;
         await act("connections/close", { id: connection.id });
@@ -107,7 +109,7 @@ function showConnections() {
       row = element(
         "tr",
         {},
-        element("td", { textContent: address(connection) }),
+        element("td"),
         element("td", { textContent: connection.user ?? "" }),
         element("td", { textContent: connection.client }),
         element("td", { className: "number" }),
@@ -118,6 +120,7 @@ function showConnections() {
       rows.set(connection.id, row);
       $("#connections tbody").prepend(row);
     }
+    setText(row.cells[0], target(connection));
     setText(row.cells[3], bytes(connection.received));
     setText(row.cells[4], bytes(connection.sent));
     setText(row.cells[5], duration(now - connection.started));

@@ -1,6 +1,7 @@
 """The proxy server: handshake, outgoing connection, and relaying."""
 
 import asyncio
+import contextlib
 import errno
 import hmac
 import itertools
@@ -8,11 +9,12 @@ import logging
 import socket
 import time
 from collections import deque
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from . import protocol
 from .protocol import Command, Method, ProtocolError, Reply, RequestError
+from .udp import UdpRelay
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +32,10 @@ _REPLY_BY_ERRNO = {
 
 @dataclass
 class Connection:
-    """One relayed connection. ``sent`` and ``received`` are the client's view."""
+    """One relayed connection, or UDP relay with the destination it last sent to.
+
+    ``sent`` and ``received`` are the client's view.
+    """
 
     id: int
     client: str
@@ -41,6 +46,12 @@ class Connection:
     started: float = field(default_factory=time.time)
     sent: int = 0
     received: int = 0
+    udp: bool = False
+
+    @property
+    def target(self) -> str:
+        address = _format_address((self.host, self.port)) if self.host else ""
+        return f"UDP {address}".rstrip() if self.udp else address
 
 
 @dataclass
@@ -59,10 +70,14 @@ class Event:
 
 
 class Socks5Server:
-    """A SOCKS5 server supporting the CONNECT command.
+    """A SOCKS5 server supporting the CONNECT and UDP ASSOCIATE commands.
 
     With ``users`` set to None anyone may connect. Otherwise clients must log
     in with a username and password from that mapping.
+
+    Each UDP relay listens on a port of its own: one of ``udp_ports``, or any free
+    port. Clients are told to send to ``udp_address``, by default the address they
+    reached the server on, which is wrong for them if there is a NAT in between.
     """
 
     def __init__(
@@ -73,6 +88,8 @@ class Socks5Server:
         users: Mapping[str, str] | None = None,
         handshake_timeout: float = 10,
         connect_timeout: float = 10,
+        udp_ports: Sequence[int] | None = None,
+        udp_address: str | None = None,
     ) -> None:
         self._host = host
         self._port = port
@@ -83,6 +100,8 @@ class Socks5Server:
         )
         self._handshake_timeout = handshake_timeout
         self._connect_timeout = connect_timeout
+        self._udp_ports = udp_ports
+        self._udp_address = udp_address
         self._server: asyncio.Server | None = None
         self._clients: set[asyncio.Task] = set()
         self._ids = itertools.count(1)
@@ -171,66 +190,141 @@ class Socks5Server:
                         return
                     username = credentials[0].decode()
                 command, host, port = await protocol.read_request(reader)
-            target = _format_address((host, port))
-            if command != Command.CONNECT:
+            if command == Command.CONNECT:
+                target = _format_address((host, port))
+            elif command == Command.UDP_ASSOCIATE:
+                target = "UDP"
+            else:
                 raise RequestError(
                     Reply.COMMAND_NOT_SUPPORTED, f"unsupported command {command}"
                 )
-            upstream_reader, upstream_writer = await self._connect(host, port)
-            if username is not None and self._users.get(credentials[0]) != credentials[1]:
+
+            def check_login() -> None:
+                if username is None or self._users.get(credentials[0]) == credentials[1]:
+                    return
                 # Removed or given a new password since logging in.
-                upstream_writer.close()
                 raise RequestError(Reply.NOT_ALLOWED, "login no longer valid")
+
+            if command == Command.UDP_ASSOCIATE:
+                await self._serve_udp(reader, writer, peer, username, check_login)
+            else:
+                await self._serve_connect(
+                    reader, writer, peer, username, check_login, host, port
+                )
         except RequestError as error:
             log.info("%s: request failed: %s", peer, error)
             reason = error.reply.name.replace("_", " ").lower()
             self.events.append(Event("failed", peer, username, target, reason))
             writer.write(protocol.encode_reply(error.reply))
             await writer.drain()
-            return
 
-        connection = Connection(
-            next(self._ids), peer, username, host, port, asyncio.current_task()
-        )
-        self.connections[connection.id] = connection
-        self.opened += 1
-
-        def count_sent(size: int) -> None:
-            connection.sent += size
-            self.sent += size
-
-        def count_received(size: int) -> None:
-            connection.received += size
-            self.received += size
-
+    async def _serve_connect(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        peer: str,
+        username: str | None,
+        check_login: Callable[[], None],
+        host: str,
+        port: int,
+    ) -> None:
+        upstream_reader, upstream_writer = await self._connect(host, port)
         try:
-            # %r keeps control characters in a client-supplied name out of the log.
-            log.info("%s: connected to %r port %d", peer, host, port)
-            bound = upstream_writer.get_extra_info("sockname")
-            writer.write(protocol.encode_reply(Reply.SUCCEEDED, *bound[:2]))
-            _enable_keepalive(writer)
-            _enable_keepalive(upstream_writer)
-            await _relay(
-                _copy(reader, upstream_writer, count_sent),
-                _copy(upstream_reader, writer, count_received),
+            check_login()
+            connection = Connection(
+                next(self._ids), peer, username, host, port, asyncio.current_task()
             )
+            with self._track(connection):
+                # %r keeps control characters in a client-supplied name out of the log.
+                log.info("%s: connected to %r port %d", peer, host, port)
+                bound = upstream_writer.get_extra_info("sockname")
+                writer.write(protocol.encode_reply(Reply.SUCCEEDED, *bound[:2]))
+                _enable_keepalive(writer)
+                _enable_keepalive(upstream_writer)
+                await _relay(
+                    _copy(
+                        reader,
+                        upstream_writer,
+                        lambda size: self._count(connection, sent=size),
+                    ),
+                    _copy(
+                        upstream_reader,
+                        writer,
+                        lambda size: self._count(connection, received=size),
+                    ),
+                )
         except asyncio.CancelledError:
             upstream_writer.transport.abort()
             raise
         finally:
             upstream_writer.close()
+
+    async def _serve_udp(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        peer: str,
+        username: str | None,
+        check_login: Callable[[], None],
+    ) -> None:
+        # The request may name the address the client will send from. It is not
+        # used: most clients leave it out, and behind a NAT it is wrong.
+        connection = Connection(
+            next(self._ids), peer, username, "", 0, asyncio.current_task(), udp=True
+        )
+
+        def count_sent(size: int, host: str, port: int) -> None:
+            connection.host, connection.port = host, port
+            self._count(connection, sent=size)
+
+        relay = UdpRelay(
+            writer.get_extra_info("peername")[0],
+            count_sent,
+            lambda size: self._count(connection, received=size),
+        )
+        local = writer.get_extra_info("sockname")
+        try:
+            family = writer.get_extra_info("socket").family
+            await relay.open(family, local, self._udp_ports)
+            check_login()
+            with self._track(connection):
+                log.info("%s: relaying UDP on port %d", peer, relay.port)
+                address = self._udp_address or local[0]
+                writer.write(protocol.encode_reply(Reply.SUCCEEDED, address, relay.port))
+                # A vanished client would otherwise keep its port for hours.
+                _enable_keepalive(writer, idle=60)
+                # The relay lasts as long as this connection, which carries no more.
+                while await reader.read(CHUNK_SIZE):
+                    pass
+        finally:
+            relay.close()
+
+    @contextlib.contextmanager
+    def _track(self, connection: Connection) -> Iterator[None]:
+        """List a connection as open, and afterwards as closed."""
+        self.connections[connection.id] = connection
+        self.opened += 1
+        try:
+            yield
+        finally:
             del self.connections[connection.id]
             self.events.append(
                 Event(
                     "closed",
-                    peer,
-                    username,
-                    target,
+                    connection.client,
+                    connection.user,
+                    connection.target,
                     sent=connection.sent,
                     received=connection.received,
                     seconds=time.time() - connection.started,
                 )
             )
+
+    def _count(self, connection: Connection, sent: int = 0, received: int = 0) -> None:
+        connection.sent += sent
+        connection.received += received
+        self.sent += sent
+        self.received += received
 
     async def _choose_method(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
@@ -318,10 +412,17 @@ async def _copy(
     writer.write_eof()
 
 
-def _enable_keepalive(writer: asyncio.StreamWriter) -> None:
-    """Let the OS notice peers that vanished without closing the connection."""
+def _enable_keepalive(writer: asyncio.StreamWriter, idle: int | None = None) -> None:
+    """Let the OS notice peers that vanished without closing the connection.
+
+    It starts asking after ``idle`` seconds, or its own default of often two hours.
+    """
     sock = writer.get_extra_info("socket")
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    if idle is not None and hasattr(socket, "TCP_KEEPIDLE"):
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, idle)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 15)
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 4)
 
 
 def _format_address(address: tuple | None) -> str:
