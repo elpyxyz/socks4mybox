@@ -1,0 +1,5 @@
+<!-- The monogram, S4. Its colors copy accent and accent-ink from palette.css. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="8" fill="#d57cf6"/>
+  <path fill="none" stroke="#2a0b36" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" d="M14 9.500H9.200a3.250 3.250 0 0 0 0 6.500h1.600a3.250 3.250 0 0 1 0 6.500H6M23.500 22.500v-13L17.500 18.500h8.500"/>
+</svg>

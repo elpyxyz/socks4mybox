@@ -1,0 +1,206 @@
+"""The web UI's API over a real Unix socket, in front of a real proxy."""
+
+import asyncio
+import json
+import os
+import stat
+import tempfile
+
+from socks4mybox.control import ControlServer
+from socks4mybox.users import check_user, load_users, save_users
+from tests.test_server import (
+    PASSWORD_HELLO,
+    ServerTestCase,
+    free_port,
+    ipv4_request,
+    login,
+)
+
+PASSWORD = "ui password ž"
+
+
+class ControlTests(ServerTestCase):
+    async def asyncSetUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.users_file = os.path.join(folder.name, "users.txt")
+        self.socket = os.path.join(folder.name, "control.sock")
+        users = {"alice": "s3cret"}
+        save_users(self.users_file, users)
+        self.proxy = await self.start_proxy(users=users)
+        self.control = ControlServer(self.proxy, users, self.users_file, PASSWORD)
+        await self.control.start(self.socket)
+        self.addAsyncCleanup(self.control.close)
+        self.cookie = ""
+
+    async def raw(self, request):
+        reader, writer = await asyncio.open_unix_connection(self.socket)
+        writer.write(request)
+        async with asyncio.timeout(5):
+            response = await reader.read()
+        writer.close()
+        head, _, body = response.partition(b"\r\n\r\n")
+        return int(head.split()[1]), head.decode(), json.loads(body)
+
+    async def call(self, path, data=None, content_type="application/json"):
+        body = b"" if data is None else json.dumps(data).encode()
+        method = "GET" if data is None else "POST"
+        return await self.raw(
+            f"{method} /api/{path} HTTP/1.0\r\nCookie: {self.cookie}\r\n"
+            f"Content-Type: {content_type}\r\nContent-Length: {len(body)}\r\n\r\n".encode()
+            + body
+        )
+
+    async def log_in(self):
+        status, head, _ = await self.call("login", {"password": PASSWORD})
+        self.assertEqual(status, 200)
+        self.assertIn("HttpOnly; SameSite=Strict", head)
+        self.cookie = head.split("Set-Cookie: ")[1].split(";")[0]
+
+    async def state(self):
+        status, _, state = await self.call("state")
+        self.assertEqual(status, 200)
+        return state
+
+    async def socks_login(self, name, password):
+        stream = await self.dial(self.proxy)
+        await self.exchange(stream, PASSWORD_HELLO, 2)
+        answer = await self.exchange(stream, login(name.encode(), password.encode()), 2)
+        return stream, answer[1] == 0
+
+    async def open_connection(self, port):
+        stream, accepted = await self.socks_login("alice", "s3cret")
+        self.assertTrue(accepted)
+        reply = await self.exchange(stream, ipv4_request(port), 10)
+        self.assertEqual(reply[1], 0)
+        return stream
+
+    async def test_everything_but_health_needs_a_login(self):
+        self.assertEqual((await self.call("health"))[0], 200)
+        self.assertEqual((await self.call("state"))[0], 401)
+        for path in ("logout", "users/save", "users/remove", "connections/close"):
+            with self.subTest(path=path):
+                self.assertEqual((await self.call(path, {}))[0], 401)
+        self.cookie = "socks4mybox=guess"
+        self.assertEqual((await self.call("state"))[0], 401)
+
+    async def test_wrong_password(self):
+        for password in ("", "wrong", "\ud800"):
+            with self.subTest(password=password):
+                status, head, _ = await self.call("login", {"password": password})
+                self.assertEqual(status, 403)
+                self.assertNotIn("Set-Cookie", head)
+
+    async def test_logout_ends_the_session(self):
+        await self.log_in()
+        await self.state()
+        self.assertEqual((await self.call("logout", {}))[0], 200)
+        self.assertEqual((await self.call("state"))[0], 401)
+
+    async def test_cross_site_form_posts_are_refused(self):
+        await self.log_in()
+        answer = await self.call("users/remove", {"name": "alice"}, "text/plain")
+        self.assertEqual(answer[0], 415)
+        self.assertEqual((await self.state())["users"], ["alice"])
+
+    async def test_malformed_requests(self):
+        for request, expected in (
+            (b"nonsense\r\n\r\n", 400),
+            (b"POST /api/login HTTP/1.1\r\nContent-Length: -1\r\n\r\n", 400),
+            (b"POST /api/login HTTP/1.1\r\nContent-Length: 99999999\r\n\r\n", 413),
+            (
+                b"POST /api/login HTTP/1.1\r\nContent-Type: application/json\r\n"
+                b"Content-Length: 2\r\n\r\n[]",
+                400,
+            ),
+        ):
+            with self.subTest(request=request):
+                self.assertEqual((await self.raw(request))[0], expected)
+
+    async def test_state_shows_traffic(self):
+        await self.log_in()
+        stream = await self.open_connection(await self.start_echo())
+        await self.exchange(stream, b"hello", 5)
+        state = await self.state()
+        (connection,) = state["connections"]
+        self.assertEqual(connection["user"], "alice")
+        self.assertEqual((connection["sent"], connection["received"]), (5, 5))
+        self.assertEqual((state["opened"], state["sent"]), (1, 5))
+        self.assertNotIn("s3cret", json.dumps(state))
+
+        stream[1].write_eof()
+        await self.assert_closed(stream)
+        await asyncio.sleep(0.05)
+        state = await self.state()
+        self.assertEqual(state["connections"], [])
+        self.assertEqual((state["events"][0]["kind"], state["events"][0]["sent"]), ("closed", 5))
+
+    async def test_failures_are_listed(self):
+        await self.log_in()
+        await self.socks_login("alice", "wrong")
+        stream, _ = await self.socks_login("alice", "s3cret")
+        await self.exchange(stream, ipv4_request(free_port()), 10)
+        failed, wrong = (await self.state())["events"]
+        self.assertEqual((failed["kind"], failed["detail"]), ("failed", "connection refused"))
+        self.assertEqual((wrong["kind"], wrong["user"]), ("login", "alice"))
+
+    async def test_disconnect(self):
+        await self.log_in()
+        stream = await self.open_connection(await self.start_echo())
+        (connection,) = (await self.state())["connections"]
+        await self.call("connections/close", {"id": connection["id"]})
+        await self.assert_closed(stream)
+
+    async def test_added_user_works_at_once_and_is_saved(self):
+        await self.log_in()
+        user = {"name": "bob", "password": "a:b c"}
+        self.assertEqual((await self.call("users/save", user))[0], 200)
+        self.assertTrue((await self.socks_login("bob", "a:b c"))[1])
+        self.assertEqual(load_users(self.users_file)["bob"], "a:b c")
+        self.assertEqual(stat.S_IMODE(os.stat(self.users_file).st_mode), 0o600)
+        # Adding is not changing, so an existing user is safe from a typo.
+        self.assertEqual((await self.call("users/save", user))[0], 409)
+
+    async def test_new_password_ends_old_connections(self):
+        await self.log_in()
+        stream = await self.open_connection(await self.start_echo())
+        user = {"name": "alice", "password": "new", "replace": True}
+        self.assertEqual((await self.call("users/save", user))[0], 200)
+        await self.assert_closed(stream)
+        self.assertFalse((await self.socks_login("alice", "s3cret"))[1])
+        self.assertTrue((await self.socks_login("alice", "new"))[1])
+
+    async def test_removed_user_is_out(self):
+        await self.log_in()
+        port = await self.start_echo()
+        stream = await self.open_connection(port)
+        waiting, _ = await self.socks_login("alice", "s3cret")
+        self.assertEqual((await self.call("users/remove", {"name": "alice"}))[0], 200)
+        await self.assert_closed(stream)
+        # Logged in before the removal, but had not asked for anything yet.
+        self.assertEqual((await self.exchange(waiting, ipv4_request(port), 10))[1], 2)
+        self.assertFalse((await self.socks_login("alice", "s3cret"))[1])
+        self.assertEqual((await self.state())["users"], [])
+
+    async def test_failed_save_changes_nothing(self):
+        await self.log_in()
+        self.control._users_file = "/nonexistent/users.txt"
+        status, _, answer = await self.call("users/remove", {"name": "alice"})
+        self.assertEqual(status, 500)
+        self.assertIn("Nothing changed", answer["error"])
+        self.assertTrue((await self.socks_login("alice", "s3cret"))[1])
+
+    async def test_names_the_file_cannot_hold(self):
+        for name, password in (
+            ("", "x"),
+            ("x", ""),
+            ("a:b", "x"),
+            ("#a", "x"),
+            (" a", "x"),
+            ("a", "x\nroot:pw"),
+            ("a", "x\ry"),
+            ("a", "\ud800"),
+            ("ž" * 128, "x"),
+        ):
+            with self.subTest(name=name, password=password), self.assertRaises(ValueError):
+                check_user(name, password)
