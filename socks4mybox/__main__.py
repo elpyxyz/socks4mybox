@@ -11,6 +11,7 @@ import sys
 from collections.abc import Sequence
 
 from .control import ControlServer
+from .gssapi_login import GssapiLogin
 from .server import Socks5Server
 from .users import load_users, read_users
 
@@ -76,6 +77,25 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="require a login from this file of username:password lines",
     )
     parser.add_argument(
+        "--gssapi-keytab",
+        metavar="PATH",
+        help="accept Kerberos logins for the service keys in this keytab; "
+        "needs the gssapi package",
+    )
+    parser.add_argument(
+        "--gssapi-principal",
+        metavar="NAME",
+        action="append",
+        help="let only this principal, such as alice@EXAMPLE.COM, log in with "
+        "Kerberos; repeat for more (default: anyone with a valid ticket)",
+    )
+    parser.add_argument(
+        "--gssapi-allow-unprotected",
+        action="store_true",
+        help="also accept Kerberos clients that send everything after the login "
+        "unencrypted, as curl does",
+    )
+    parser.add_argument(
         "--allow-anonymous",
         action="store_true",
         help="allow listening beyond this machine without logins",
@@ -101,11 +121,28 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
                 args.users = load_users(args.users_file)
         except (OSError, ValueError) as error:
             parser.error(f"cannot use users file {args.users_file}: {error}")
-    elif not _is_loopback(args.host) and not args.allow_anonymous:
+    elif (
+        args.gssapi_keytab is None
+        and not _is_loopback(args.host)
+        and not args.allow_anonymous
+    ):
         parser.error(
             f"listening on {args.host!r} without logins would let anyone who can reach "
-            "it use this proxy; add --users-file, or --allow-anonymous if you mean it"
+            "it use this proxy; add --users-file or --gssapi-keytab, or "
+            "--allow-anonymous if you mean it"
         )
+    args.gssapi = None
+    if args.gssapi_keytab is not None:
+        try:
+            args.gssapi = GssapiLogin(
+                args.gssapi_keytab,
+                principals=args.gssapi_principal,
+                allow_unprotected=args.gssapi_allow_unprotected,
+            )
+        except ValueError as error:
+            parser.error(f"cannot use --gssapi-keytab: {error}")
+    elif args.gssapi_principal or args.gssapi_allow_unprotected:
+        parser.error("the other --gssapi options need --gssapi-keytab")
     if args.control_socket:
         if args.users_file is None:
             parser.error("--control-socket needs --users-file")
@@ -115,13 +152,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
 
 
 async def _run(args: argparse.Namespace) -> None:
-    server = Socks5Server(
-        args.host,
-        args.port,
-        users=args.users,
-        udp_ports=args.udp_ports,
-        udp_address=args.udp_address,
-    )
+    server = Socks5Server(args.host, args.port, users=args.users, gssapi=args.gssapi)
     await server.start()
     for address in server.addresses:
         logging.info("listening on %s port %d", *address[:2])

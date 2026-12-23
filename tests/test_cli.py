@@ -56,6 +56,22 @@ class ArgumentTests(unittest.TestCase):
                 self.assertEqual(parse_args(web_ui).users, {})
             self.assert_rejected("--users-file", path)
 
+    def test_gssapi_options_need_a_keytab(self):
+        self.assert_rejected("--gssapi-principal", "alice@EXAMPLE.COM")
+        self.assert_rejected("--gssapi-allow-unprotected")
+
+    def test_unusable_gssapi_setup_is_rejected(self):
+        # Whether for the missing file or the missing package.
+        self.assert_rejected("--gssapi-keytab", "/nonexistent/socks.keytab")
+
+    def test_gssapi_counts_as_a_login(self):
+        with mock.patch("socks4mybox.__main__.GssapiLogin") as login:
+            args = parse_args(
+                ["--host", "0.0.0.0", "--gssapi-keytab", "k", "--gssapi-principal", "a@R"]
+            )
+        login.assert_called_once_with("k", principals=["a@R"], allow_unprotected=False)
+        self.assertIs(args.gssapi, login.return_value)
+
 
 class UsersFileTests(unittest.TestCase):
     def load(self, text):
