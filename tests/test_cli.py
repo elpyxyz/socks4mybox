@@ -31,6 +31,20 @@ class ArgumentTests(unittest.TestCase):
     def test_bad_port(self):
         self.assert_rejected("--port", "70000")
 
+    def test_udp_ports(self):
+        self.assertIsNone(parse_args([]).udp_ports)
+        for text, ports in (("20000-20099", range(20000, 20100)), ("53", range(53, 54))):
+            self.assertEqual(parse_args(["--udp-ports", text]).udp_ports, ports)
+        for text in ("", "0-5", "9-5", "5-70000", "a-b", "1-2-3"):
+            with self.subTest(text=text):
+                self.assert_rejected("--udp-ports", text)
+
+    def test_udp_address(self):
+        self.assertIsNone(parse_args([]).udp_address)
+        for text, address in (("0.0.0.0", "0.0.0.0"), ("[::1]", "::1")):
+            self.assertEqual(parse_args(["--udp-address", text]).udp_address, address)
+        self.assert_rejected("--udp-address", "example.com")
+
     def test_web_ui_needs_users_file_and_password(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "missing.txt")

@@ -25,6 +25,8 @@ Both ports are open to this machine only. `.env` can change that, and the ports:
 | `UI_PASSWORD` | none, required | the web UI's password |
 | `UI_DOMAIN` | none | a domain for the web UI, with HTTPS (below) |
 | `SOCKS_BIND`, `SOCKS_PORT` | `127.0.0.1`, `1080` | where the proxy listens |
+| `UDP_PORTS` | `20000-20099` | where it takes UDP (below) |
+| `UDP_ADDRESS` | same as `SOCKS_BIND` | where programs should send UDP (below) |
 | `UI_BIND`, `UI_PORT` | `127.0.0.1`, `8088` | where the web UI listens |
 
 ### Use the web UI from elsewhere
@@ -42,8 +44,25 @@ page, so use a long `UI_PASSWORD`. <http://localhost:8088> keeps working on the
 machine itself.
 
 This covers the web UI only. SOCKS5 is not HTTP, so Caddy does not carry it: the
-proxy stays on its own port, unencrypted, and open to this machine only until
+proxy stays on its own ports, unencrypted, and open to this machine only until
 you change `SOCKS_BIND`.
+
+### UDP, for games, calls and streaming
+
+Programs that support UDP over SOCKS5 can use it without extra settings on this
+machine. Many programs with a SOCKS5 setting only send TCP through it; for those,
+a tool that sends all of a machine's traffic through a SOCKS5 proxy can help.
+
+- A program takes one port of `UDP_PORTS` for each UDP socket it opens through
+  the proxy. When all are taken, further requests fail. Docker starts a small
+  process per published port, so make the range larger only if you need to.
+- To use it from other machines, set `SOCKS_BIND` and open both `SOCKS_PORT`
+  (TCP) and `UDP_PORTS` (UDP) in the firewall.
+- With `SOCKS_BIND=0.0.0.0` the proxy tells programs to send UDP to `0.0.0.0`,
+  which most take to mean the proxy's address. If one connects but gets no UDP
+  through, set `UDP_ADDRESS` to the IP address it reaches this machine at.
+- The proxy handles about 10,000 datagrams a second, or 100 Mbit/s, before it
+  starts to lose some. That is far more than a game or a call needs.
 
 ### Good to know
 
@@ -102,6 +121,10 @@ Two things to know before you expose it:
 - Clients can reach whatever the proxy's machine can reach, including services on
   its own `localhost` and private network.
 
+For UDP the proxy also listens on a free port for each program that asks for it.
+Behind a firewall or NAT, fix them with `--udp-ports 20000-20099`, and behind a
+NAT add `--udp-address` with the public IP address.
+
 Run `python3 -m socks4mybox --help` for all options.
 
 ### Kerberos logins (GSSAPI)
@@ -138,6 +161,7 @@ curl 8.5.0, which Ubuntu 24.04 ships, has a bug that makes this fail on its side
 | Feature | Status |
 | --- | --- |
 | `CONNECT` (TCP) | yes |
+| `UDP ASSOCIATE` | yes, except fragments, which RFC 1928 makes optional |
 | IPv4, IPv6 and host name targets | yes |
 | No authentication, username/password (RFC 1929) | yes |
 | `BIND`, `UDP ASSOCIATE` | no, answered with "command not supported" |

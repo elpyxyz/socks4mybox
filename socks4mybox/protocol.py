@@ -105,10 +105,49 @@ async def read_request(reader: asyncio.StreamReader) -> tuple[int, str, int]:
     return command, host, port
 
 
-def encode_reply(reply: Reply, host: str = "0.0.0.0", port: int = 0) -> bytes:
+def _encode_address(host: str, port: int) -> bytes:
     # Link-local IPv6 addresses carry a "%interface" suffix the format lacks.
     address = ipaddress.ip_address(host.partition("%")[0])
     kind = AddressType.IPV4 if address.version == 4 else AddressType.IPV6
-    return (
-        bytes([VERSION, reply, 0, kind]) + address.packed + struct.pack("!H", port)
-    )
+    return bytes([kind]) + address.packed + struct.pack("!H", port)
+
+
+def encode_reply(reply: Reply, host: str = "0.0.0.0", port: int = 0) -> bytes:
+    return bytes([VERSION, reply, 0]) + _encode_address(host, port)
+
+
+def decode_datagram(data: bytes) -> tuple[str, int, bytes]:
+    """Read a client's UDP datagram; return its target host, port and payload."""
+    try:
+        _reserved, fragment, address_type = struct.unpack_from("!HBB", data)
+        if fragment:
+            # Reassembly is optional, and RFC 1928 says to drop these without it.
+            raise ProtocolError("fragmented datagram")
+        start = 4
+        if address_type == AddressType.DOMAIN:
+            size = data[start]
+            start += 1
+        elif address_type == AddressType.IPV4:
+            size = 4
+        elif address_type == AddressType.IPV6:
+            size = 16
+        else:
+            raise ProtocolError(f"unknown address type {address_type}")
+        address = data[start : start + size]
+        # Fails if the address before it was cut short, too.
+        (port,) = struct.unpack_from("!H", data, start + size)
+        if address_type == AddressType.DOMAIN:
+            host = address.decode("utf-8")
+        else:
+            host = str(ipaddress.ip_address(address))
+    except (struct.error, IndexError, UnicodeDecodeError) as error:
+        raise ProtocolError(f"malformed datagram: {error}") from None
+    # An empty name would otherwise resolve to the proxy's own machine.
+    if not host:
+        raise ProtocolError("empty host name")
+    return host, port, data[start + size + 2 :]
+
+
+def encode_datagram(host: str, port: int, payload: bytes) -> bytes:
+    """Wrap a datagram that came from ``host`` for the client."""
+    return bytes(3) + _encode_address(host, port) + payload

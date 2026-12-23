@@ -17,6 +17,11 @@ class Ipv6Tests(unittest.IsolatedAsyncioTestCase):
             await protocol.read_request(reader), (1, "2001:db8::7", 443)
         )
 
+    def test_datagram(self):
+        data = b"\0\0\0\x04" + self.address.packed + b"\x01\xbbhello"
+        self.assertEqual(protocol.decode_datagram(data), ("2001:db8::7", 443, b"hello"))
+        self.assertEqual(protocol.encode_datagram("2001:db8::7", 443, b"hello"), data)
+
     def test_reply(self):
         expected = b"\x05\x00\x00\x04" + self.address.packed + b"\x01\xbb"
         for host in ("2001:db8::7", "2001:db8::7%eth0"):
