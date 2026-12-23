@@ -126,7 +126,9 @@ function showConnections() {
 
 function describe(event) {
   if (event.kind === "login") {
-    const text = event.detail === "wrong login" ? "Wrong username or password" : "Did not offer a login";
+    const text =
+      { "wrong login": "Wrong username or password", "GSSAPI login refused": "Kerberos login refused" }[event.detail] ??
+      "Did not offer a login";
     return element("td", { className: "bad", textContent: text });
   }
   if (event.kind === "failed") {
