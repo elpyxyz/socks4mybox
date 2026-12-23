@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "socks4mybox"
+version = "0.1.0"
+description = "A SOCKS5 proxy server written from scratch on the standard library"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+
+[project.scripts]
+socks4mybox = "socks4mybox.__main__:main"
+
+[tool.setuptools]
+packages = ["socks4mybox"]
