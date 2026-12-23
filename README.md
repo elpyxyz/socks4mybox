@@ -3,7 +3,7 @@
 Implementation of SOCKS5 proxy server to be used by various clients.
 
 It is written from scratch in Python, on the standard library alone, and needs
-Python 3.12 or newer.
+Python 3.12 or newer. Only the optional Kerberos login needs another package.
 
 ## Run it with Docker Compose
 
@@ -104,6 +104,35 @@ Two things to know before you expose it:
 
 Run `python3 -m socks4mybox --help` for all options.
 
+### Kerberos logins (GSSAPI)
+
+This is for networks that already run Kerberos, such as Active Directory. It is
+off unless you give the proxy a keytab, and it is not in the Docker image. It
+needs the MIT Kerberos library and its headers (`libkrb5-dev` on Debian) and one
+Python package:
+
+```sh
+pip install '.[gssapi]'
+python3 -m socks4mybox --host 0.0.0.0 --gssapi-keytab socks.keytab
+```
+
+The keytab holds the proxy's own key, usually for `socks/<its host name>`. Anyone
+who can get a ticket for that service may log in, which includes users of realms
+yours trusts. To name who may, add `--gssapi-principal alice@EXAMPLE.COM`, once
+per person. With `--users-file` as well, clients can use either kind of login.
+
+After the login everything between client and proxy is signed, and also encrypted
+if the client asks for it. Some clients ask for neither, which RFC 1961 does not
+provide for, and are refused. curl is one, and needs
+`--gssapi-allow-unprotected`:
+
+```sh
+curl --socks5-gssapi --socks5-gssapi-service socks \
+  --proxy socks5h://proxy.example.com:1080 https://example.com
+```
+
+curl 8.5.0, which Ubuntu 24.04 ships, has a bug that makes this fail on its side.
+
 ## What it supports
 
 | Feature | Status |
@@ -112,12 +141,17 @@ Run `python3 -m socks4mybox --help` for all options.
 | IPv4, IPv6 and host name targets | yes |
 | No authentication, username/password (RFC 1929) | yes |
 | `BIND`, `UDP ASSOCIATE` | no, answered with "command not supported" |
-| GSSAPI authentication | no |
+| GSSAPI authentication (RFC 1961) | optional, Kerberos only |
 
-RFC 1928 lists GSSAPI as mandatory, so this is not a fully conforming server.
+RFC 1928 requires servers to support GSSAPI, so the proxy meets that point only
+with Kerberos logins set up.
 
 ## Run the tests
 
 ```sh
 python3 -m unittest
 ```
+
+The Kerberos tests start a throwaway Kerberos server. They are skipped unless the
+`gssapi` package and that server (`krb5-kdc`, `krb5-admin-server` and `krb5-user`
+on Debian) are installed.

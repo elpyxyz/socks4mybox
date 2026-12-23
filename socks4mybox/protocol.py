@@ -11,6 +11,7 @@ LOGIN_VERSION = 1
 
 class Method(enum.IntEnum):
     NO_AUTH = 0x00
+    GSSAPI = 0x01
     PASSWORD = 0x02
     NONE_ACCEPTABLE = 0xFF
 

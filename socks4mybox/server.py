@@ -12,6 +12,7 @@ from collections.abc import Callable, Coroutine, Mapping
 from dataclasses import dataclass, field
 
 from . import protocol
+from .gssapi_login import GssapiLogin, LoginRefused, Reader, Writer
 from .protocol import Command, Method, ProtocolError, Reply, RequestError
 
 log = logging.getLogger(__name__)
@@ -61,8 +62,9 @@ class Event:
 class Socks5Server:
     """A SOCKS5 server supporting the CONNECT command.
 
-    With ``users`` set to None anyone may connect. Otherwise clients must log
-    in with a username and password from that mapping.
+    With neither ``users`` nor ``gssapi`` anyone may connect. Otherwise clients
+    must log in, with a username and password from ``users`` or through
+    ``gssapi``, whichever of the two are set.
     """
 
     def __init__(
@@ -71,6 +73,7 @@ class Socks5Server:
         port: int = 1080,
         *,
         users: Mapping[str, str] | None = None,
+        gssapi: GssapiLogin | None = None,
         handshake_timeout: float = 10,
         connect_timeout: float = 10,
     ) -> None:
@@ -81,6 +84,7 @@ class Socks5Server:
             if users is None
             else {name.encode(): password.encode() for name, password in users.items()}
         )
+        self._gssapi = gssapi
         self._handshake_timeout = handshake_timeout
         self._connect_timeout = connect_timeout
         self._server: asyncio.Server | None = None
@@ -158,18 +162,25 @@ class Socks5Server:
     async def _run_session(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
     ) -> None:
+        login = None
         username = None
         target = ""
         try:
             async with asyncio.timeout(self._handshake_timeout):
-                if self._users is None:
-                    if not await self._choose_method(reader, writer, peer):
+                match await self._choose_method(reader, writer, peer):
+                    case None:
                         return
-                else:
-                    credentials = await self._log_in(reader, writer, peer)
-                    if credentials is None:
-                        return
-                    username = credentials[0].decode()
+                    case Method.GSSAPI:
+                        accepted = await self._log_in_gssapi(reader, writer, peer)
+                        if accepted is None:
+                            return
+                        # From here on everything is wrapped as agreed.
+                        username, reader, writer = accepted
+                    case Method.PASSWORD:
+                        login = await self._log_in(reader, writer, peer)
+                        if login is None:
+                            return
+                        username = login[0].decode()
                 command, host, port = await protocol.read_request(reader)
             target = _format_address((host, port))
             if command != Command.CONNECT:
@@ -177,7 +188,7 @@ class Socks5Server:
                     Reply.COMMAND_NOT_SUPPORTED, f"unsupported command {command}"
                 )
             upstream_reader, upstream_writer = await self._connect(host, port)
-            if username is not None and self._users.get(credentials[0]) != credentials[1]:
+            if login is not None and self._users.get(login[0]) != login[1]:
                 # Removed or given a new password since logging in.
                 upstream_writer.close()
                 raise RequestError(Reply.NOT_ALLOWED, "login no longer valid")
@@ -234,24 +245,42 @@ class Socks5Server:
 
     async def _choose_method(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
-    ) -> bool:
-        wanted = Method.NO_AUTH if self._users is None else Method.PASSWORD
-        if wanted not in await protocol.read_methods(reader):
-            log.info("%s: offered no acceptable authentication method", peer)
-            self.events.append(Event("login", peer, detail="did not offer a login"))
-            writer.write(bytes([protocol.VERSION, Method.NONE_ACCEPTABLE]))
-            await writer.drain()
-            return False
-        writer.write(bytes([protocol.VERSION, wanted]))
+    ) -> Method | None:
+        """Tell the client which method to use, if it offers one we accept."""
+        accepted = []
+        if self._gssapi is not None:
+            accepted.append(Method.GSSAPI)
+        if self._users is not None:
+            accepted.append(Method.PASSWORD)
+        offered = await protocol.read_methods(reader)
+        for method in accepted or [Method.NO_AUTH]:
+            if method in offered:
+                writer.write(bytes([protocol.VERSION, method]))
+                await writer.drain()
+                return method
+        log.info("%s: offered no acceptable authentication method", peer)
+        self.events.append(Event("login", peer, detail="did not offer a login"))
+        writer.write(bytes([protocol.VERSION, Method.NONE_ACCEPTABLE]))
         await writer.drain()
-        return True
+        return None
+
+    async def _log_in_gssapi(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
+    ) -> tuple[str, Reader, Writer] | None:
+        """Return the principal and the streams to go on with, if accepted."""
+        try:
+            return await self._gssapi.accept(reader, writer)
+        except LoginRefused as error:
+            log.warning("%s: GSSAPI login failed for %r: %s", peer, error.principal, error)
+            self.events.append(
+                Event("login", peer, error.principal, detail="GSSAPI login refused")
+            )
+            return None
 
     async def _log_in(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
     ) -> tuple[bytes, bytes] | None:
         """Return the username and password the client logged in with, if valid."""
-        if not await self._choose_method(reader, writer, peer):
-            return None
         username, password = await protocol.read_login(reader)
         expected = self._users.get(username)
         # Compare for unknown users too, so timing does not reveal who exists.
@@ -306,8 +335,8 @@ async def _relay(*directions: Coroutine[None, None, None]) -> None:
 
 
 async def _copy(
-    reader: asyncio.StreamReader,
-    writer: asyncio.StreamWriter,
+    reader: Reader,
+    writer: Writer,
     count: Callable[[int], None],
 ) -> None:
     while data := await reader.read(CHUNK_SIZE):
@@ -318,7 +347,7 @@ async def _copy(
     writer.write_eof()
 
 
-def _enable_keepalive(writer: asyncio.StreamWriter) -> None:
+def _enable_keepalive(writer: Writer) -> None:
     """Let the OS notice peers that vanished without closing the connection."""
     sock = writer.get_extra_info("socket")
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)

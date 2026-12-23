@@ -11,6 +11,9 @@ license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"
 
+[project.optional-dependencies]
+gssapi = ["gssapi>=1.9"]
+
 [project.scripts]
 socks4mybox = "socks4mybox.__main__:main"
 
