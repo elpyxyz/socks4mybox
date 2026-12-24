@@ -339,7 +339,9 @@ class ControlServer:
             asyncio.to_thread(hash_password, new),
             asyncio.to_thread(hash_password, self._default_password),
         )
-        await self._store(self._database.save_settings, {PASSWORD_SETTING: (hashed, instead_of)})
+        await self._store(
+            self._database.save_settings, {PASSWORD_SETTING: (hashed, instead_of)}
+        )
         self._password = Secret(password=new)
         self._sessions = {t: end for t, end in self._sessions.items() if t == token}
         log.info("web UI: password changed")
