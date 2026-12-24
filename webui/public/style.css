@@ -28,6 +28,11 @@
     --tabs: 0rem; /* the height of the tabs, which only a phone has */
     --round: 0.875rem;
     --round-card: 1.5rem;
+    /* The padding inside containers: cards and dialogs, the trays they lie on,
+       and the small notices. Change a container's spacing here, once. */
+    --pad-card: 1.5rem;
+    --pad-tray: 0.5rem;
+    --pad-small: 0.6rem 0.9rem;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 * {
@@ -325,8 +330,12 @@ header div {
     flex: 1;
     min-width: 0;
 }
-header button + button {
-    margin-left: -0.5rem;
+/* The way to the other pages. The site map comes first, so the buttons read
+   left to right in the order they matter. */
+.header-buttons {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
 }
 .status {
     color: var(--text-muted);
@@ -452,8 +461,9 @@ section > h2 + *,
 
 dialog,
 .work section,
-#login .fields {
-    padding: 1.5rem;
+#login .fields,
+#sitemap article {
+    padding: var(--pad-card);
     border-radius: var(--round-card);
     background: var(--surface-1);
 }
@@ -467,9 +477,9 @@ dialog,
 @media (min-width: 640px) {
     .lists,
     .panel {
-        gap: 0.5rem;
-        padding: 0.5rem;
-        border-radius: calc(var(--round-card) + 0.5rem);
+        gap: var(--pad-tray);
+        padding: var(--pad-tray);
+        border-radius: calc(var(--round-card) + var(--pad-tray));
         background: var(--surface-2);
     }
 }
@@ -477,7 +487,7 @@ dialog,
 #offline,
 #toast,
 .command {
-    padding: 0.6rem 0.9rem;
+    padding: var(--pad-small);
     border-radius: var(--round);
 }
 
@@ -921,7 +931,7 @@ nav {
 
 /* The header has no room for both here; on a phone it shows only the icons. */
 @media (min-width: 640px) and (max-width: 767px) {
-    header button .icon {
+    header :is(button, a.button) .icon {
         display: none;
     }
 }
@@ -949,11 +959,11 @@ nav {
     #app:not([data-view="now"]) .work {
         padding-top: 0.5rem;
     }
-    header button {
+    header :is(button, a.button) {
         width: var(--control);
         padding: 0;
     }
-    header button span {
+    header :is(button, a.button) span {
         position: absolute;
         clip-path: inset(50%);
         width: 1px;
@@ -1035,11 +1045,6 @@ nav {
     display: grid;
     gap: 1rem;
     grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
-}
-#sitemap article {
-    padding: 1rem;
-    border-radius: var(--round-field);
-    background: var(--surface-2);
 }
 #sitemap h3 {
     margin: 0 0 0.25rem;
