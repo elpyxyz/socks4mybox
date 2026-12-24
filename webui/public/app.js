@@ -182,9 +182,13 @@ function tableRow(...cells) {
 }
 
 /** A small button in a list; `label` also says what it is for. */
-function smallButton(text, label, click) {
+function smallButton(text, label, click, quiet) {
+  quietStr = "quiet";
+  if (quiet !== true) {
+    quietStr = "";
+  }
   const button = element("button", {
-    className: "quiet small",
+    className: "small " + quietStr,
     textContent: text,
   });
   button.setAttribute("aria-label", label);
@@ -224,6 +228,7 @@ function showConnections() {
           );
           toast(error || `Disconnected ${target(connection)}`);
         },
+        false,
       );
       row = tableRow(
         cell(""),
@@ -314,9 +319,13 @@ function showUsers() {
         "Change password",
         `Change password of ${name}`,
         () => openUserDialog(name),
+        false,
       );
-      const remove = smallButton("Remove", `Remove ${name}`, () =>
-        openRemoveDialog(name),
+      const remove = smallButton(
+        "Remove",
+        `Remove ${name}`,
+        () => openRemoveDialog(name),
+        false,
       );
       return element(
         "li",
