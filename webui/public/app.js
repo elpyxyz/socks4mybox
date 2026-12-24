@@ -1,5 +1,6 @@
 import { drawCloth, drawMovingCloth } from "./cloth.js";
 import { setUpSettings } from "./settings.js";
+import { setUpUser } from "./user.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => root.querySelectorAll(selector);
@@ -121,51 +122,69 @@ function showPointed() {
 
 const DAY = 86400e3;
 const DAYS = 30; // DAYS_SHOWN in database.py
-let pointedDay = null; // an index in the days shown
 
-/** The proxy leaves out days without traffic. */
-function showDays() {
-  const section = $("#days");
-  section.hidden = !state.days.length;
-  if (section.hidden) return;
-  const known = new Map(state.days.map((day) => [day.day, day]));
-  const last = Math.max(
-    Date.parse(state.days.at(-1).day),
-    Math.floor((state.now * 1000) / DAY) * DAY,
-  );
-  const days = Array.from({ length: DAYS }, (_, index) => {
-    const day = new Date(last - (DAYS - 1 - index) * DAY)
-      .toISOString()
-      .slice(0, 10);
-    return known.get(day) ?? { day, opened: 0, sent: 0, received: 0 };
-  });
+/** Sets up a picture of the last days; `getDays` returns them, without those that
+    had no traffic. Returns the function that draws it. */
+function setUpDays(section, getDays) {
   const canvas = $("canvas", section);
-  if (!canvas.clientWidth) return; // on a phone, in another view
-  const { width, height } = canvas.getBoundingClientRect();
-  ifChanged("days", [days, width, height, devicePixelRatio], () => {
-    const traffic = days.map(({ sent, received }) => [sent, received]);
-    // Two stitches a day where there is room, so that they stay square.
-    const perStitch = drawCloth(
-      canvas,
-      canvas.clientWidth < 600 ? traffic : traffic.flatMap((day) => [day, day]),
+  let pointed = null; // an index in the days shown
+
+  function showDays() {
+    const some = getDays();
+    section.hidden = !some.length;
+    if (section.hidden) return;
+    const known = new Map(some.map((day) => [day.day, day]));
+    const last = Math.max(
+      Date.parse(some.at(-1).day),
+      Math.floor((state.now * 1000) / DAY) * DAY,
     );
-    setText($(".scale", section), `One stitch is ${bytes(perStitch)}.`);
-  });
-  const list = pointedDay === null ? days : [days[pointedDay]];
-  const total = (key) => list.reduce((sum, day) => sum + day[key], 0);
-  const when =
-    pointedDay === null
-      ? "In all"
-      : new Date(list[0].day).toLocaleDateString([], {
-          timeZone: "UTC",
-          weekday: "short",
-          day: "numeric",
-          month: "short",
-        });
-  setText($(".when", section), `${when}:`);
-  setText($(".received", section), `${bytes(total("received"))} received`);
-  setText($(".sent", section), `${bytes(total("sent"))} sent`);
-  setText($(".opened", section), counted(total("opened"), "connection"));
+    const days = Array.from({ length: DAYS }, (_, index) => {
+      const day = new Date(last - (DAYS - 1 - index) * DAY)
+        .toISOString()
+        .slice(0, 10);
+      return known.get(day) ?? { day, opened: 0, sent: 0, received: 0 };
+    });
+    if (!canvas.clientWidth) return; // in another view
+    const { width, height } = canvas.getBoundingClientRect();
+    ifChanged(section.id, [days, width, height, devicePixelRatio], () => {
+      const traffic = days.map(({ sent, received }) => [sent, received]);
+      // Two stitches a day where there is room, so that they stay square.
+      const perStitch = drawCloth(
+        canvas,
+        canvas.clientWidth < 600
+          ? traffic
+          : traffic.flatMap((day) => [day, day]),
+      );
+      setText($(".scale", section), `One stitch is ${bytes(perStitch)}.`);
+    });
+    const list = pointed === null ? days : [days[pointed]];
+    const total = (key) => list.reduce((sum, day) => sum + day[key], 0);
+    const when =
+      pointed === null
+        ? "In all"
+        : new Date(list[0].day).toLocaleDateString([], {
+            timeZone: "UTC",
+            weekday: "short",
+            day: "numeric",
+            month: "short",
+          });
+    setText($(".when", section), `${when}:`);
+    setText($(".received", section), `${bytes(total("received"))} received`);
+    setText($(".sent", section), `${bytes(total("sent"))} sent`);
+    setText($(".opened", section), counted(total("opened"), "connection"));
+  }
+
+  const point = (day) => {
+    pointed = day;
+    if (state) showDays();
+  };
+  onPoint(
+    canvas,
+    (across) =>
+      point(Math.max(0, Math.min(DAYS - 1, Math.floor(across * DAYS)))),
+    () => point(null),
+  );
+  return showDays;
 }
 
 // Rows are kept between updates so that a focused button stays focused.
@@ -194,6 +213,15 @@ function tableRow(...cells) {
   const row = element("tr", {}, ...cells);
   row.setAttribute("role", "row");
   return row;
+}
+
+/** A user's name, which leads to their page. */
+function userLink(name) {
+  return element("a", {
+    className: "user-link",
+    href: `#user/${encodeURIComponent(name)}`,
+    textContent: name,
+  });
 }
 
 /** A small button in a list; `label` also says what it is for. */
@@ -370,7 +398,7 @@ function showConnections() {
 /** The row above a user's connections, which folds them away. */
 function groupRow(key, connection) {
   const anonymous = connection.user == null;
-  const name = element("span", { textContent: anonymous ? ANONYMOUS : key });
+  const name = element("span", {}, anonymous ? ANONYMOUS : userLink(key));
   if (anonymous) {
     name.className = "anonymous";
     name.title = `${NO_LOGIN}, by ${withoutPort(connection.client)}`;
@@ -454,9 +482,8 @@ const DETAILS = [
   "Avg. speed up",
 ];
 
-/** The row of a connection; its `details` are a second row, to go below it. */
-function connectionRow(connection) {
-  const disconnect = smallButton(
+function disconnectButton(connection) {
+  return smallButton(
     "Disconnect",
     `Disconnect ${target(connection)}`,
     async (button) => {
@@ -467,6 +494,11 @@ function connectionRow(connection) {
     },
     false,
   );
+}
+
+/** The row of a connection; its `details` are a second row, to go below it. */
+function connectionRow(connection) {
+  const disconnect = disconnectButton(connection);
   const list = element(
     "dl",
     {},
@@ -549,11 +581,12 @@ function anonymously(user) {
   return node;
 }
 
-function eventRow(event) {
+/** The row of an event; a user's page has neither whose it is nor groups. */
+function eventRow(event, { withUser = true } = {}) {
   const moved = event.kind === "closed";
   return tableRow(
     describe(event),
-    anonymously(event.user),
+    ...(withUser ? [anonymously(event.user)] : []),
     cell(event.client),
     cell(moved ? bytes(event.received) : "", {
       label: "Received",
@@ -564,14 +597,19 @@ function eventRow(event) {
       className: "number",
     }),
     cell(clock(event.time), { className: "number" }),
-    cell(""),
+    ...(withUser ? [cell("")] : []), // below the button that folds
   );
 }
 
 /** The row above one user's events, which folds them away. */
 function eventGroupRow(key, list) {
   const { user, client } = list[0];
-  const name = element("span", { textContent: user ?? ANONYMOUS });
+  // Not everyone who tried to log in is a user.
+  const name = element(
+    "span",
+    {},
+    state.users.includes(user) ? userLink(user) : (user ?? ANONYMOUS),
+  );
   if (user == null) {
     name.className = "anonymous";
     name.title = `${NO_LOGIN}, by ${withoutPort(client)}`;
@@ -633,7 +671,9 @@ function showEvents() {
   const shown = [];
   for (const [key, list] of byGroup) {
     shown.push(eventGroupRow(key, list));
-    if (!foldedEvents.has(key)) shown.push(...list.map(eventRow));
+    if (!foldedEvents.has(key)) {
+      shown.push(...list.map((event) => eventRow(event)));
+    }
   }
   $("tbody", section).replaceChildren(...shown);
 }
@@ -686,7 +726,7 @@ function showUsers() {
           element(
             "div",
             {},
-            element("div", { className: "name", textContent: name }),
+            element("div", { className: "name" }, userLink(name)),
             element("div", { className: "muted" }),
           ),
         ),
@@ -749,21 +789,29 @@ $("#find-public-address").addEventListener("click", (event) =>
   findPublicAddress(event.currentTarget),
 );
 
+/** What a user has open now. */
+function use(name) {
+  const open = state.connections.filter(({ user }) => user === name);
+  const live = open.reduce(
+    (sum, { sent, received }) => sum + sent + received,
+    0,
+  );
+  return open.length
+    ? `${counted(open.length, "connection")} open, ${bytes(live)} so far`
+    : "Not connected";
+}
+
 /** Apart from showUsers, so that a focused button stays focused. */
 function showUse() {
   state.users.forEach((name, index) => {
-    const open = state.connections.filter(({ user }) => user === name).length;
     const total = state.usage[name];
-    const live = state.connections
-      .filter(({ user }) => user === name)
-      .reduce((sum, { sent, received }) => sum + sent + received, 0);
-    const now = open
-      ? `${counted(open, "connection")} open, ${bytes(live)} so far`
-      : "Not connected";
     const past = total
       ? `, ${bytes(total.sent + total.received)} in the last year`
       : "";
-    setText($("#users ul").children[index].querySelector(".muted"), now + past);
+    setText(
+      $("#users ul").children[index].querySelector(".muted"),
+      use(name) + past,
+    );
   });
 }
 
@@ -789,25 +837,30 @@ function show() {
   );
   showTraffic();
   showConnections();
-  ifChanged("events", state.events, showEvents);
+  ifChanged("events", [state.events, state.users], showEvents);
   ifChanged("users", [state.users, state.open_without_users], showUsers);
   showUse();
   showPublicAddress();
   showDays();
+  userPage.show();
 }
 
-// The views: settings, and those of the dashboard, which only a phone shows one at a time
+// The views: settings, a user's page, and those of the dashboard, which only a phone shows one at a time
 
 function showView() {
   const views = [...document.querySelectorAll("nav a")];
-  const current = views.find((link) => link.hash === location.hash) ?? views[0];
+  const user = userInHash();
+  const hash = user === null ? location.hash : "#users";
+  const current = views.find((link) => link.hash === hash) ?? views[0];
   for (const link of views) link.removeAttribute("aria-current");
   current.setAttribute("aria-current", "page");
-  $("#app").dataset.view = current.hash.slice(1);
-  $("#switch span").textContent = inSettings() ? "Dashboard" : "Settings";
+  $("#app").dataset.view = user === null ? current.hash.slice(1) : "user";
+  userPage.open(user);
+  const away = inSettings() || user !== null;
+  $("#switch span").textContent = away ? "Dashboard" : "Settings";
   $("#switch use").setAttribute(
     "href",
-    `icons.svg#${inSettings() ? "dashboard" : "settings"}`,
+    `icons.svg#${away ? "dashboard" : "settings"}`,
   );
   scrollTo(0, 0);
   if (state) {
@@ -816,9 +869,19 @@ function showView() {
   }
 }
 const inSettings = () => $("#app").dataset.view === "settings";
+/** Whose page the address asks for, as in #user/alice, or null. */
+function userInHash() {
+  const [, name] = location.hash.match(/^#user\/(.+)$/) ?? [];
+  try {
+    return name ? decodeURIComponent(name) : null;
+  } catch {
+    return null; // typed by hand, and wrong
+  }
+}
 // On a phone, where this button is hidden, the tabs do the same.
 $("#switch").addEventListener("click", () => {
-  history.pushState(null, "", inSettings() ? "#now" : "#settings");
+  const away = inSettings() || userInHash() !== null;
+  history.pushState(null, "", away ? "#now" : "#settings");
   showView();
 });
 $("nav").addEventListener("click", (event) => {
@@ -829,7 +892,11 @@ $("nav").addEventListener("click", (event) => {
   history.replaceState(null, "", link.hash);
   showView();
 });
-addEventListener("hashchange", showView);
+addEventListener("hashchange", () => {
+  showView();
+  // The link that led here is gone, so go on from the page's heading.
+  if (state && userInHash() !== null) $("#user-name").focus();
+});
 
 let toastTimer;
 function toast(text) {
@@ -886,6 +953,7 @@ function showLogin(problem = "") {
     row.remove();
   }
   rows.clear();
+  userPage.clear();
   for (const dialog of document.querySelectorAll("dialog[open]"))
     dialog.close();
   settings.clear();
@@ -1064,7 +1132,13 @@ setUpDialog(userDialog, async ({ name, password }) => {
 setUpDialog(removeDialog, async () => {
   const name = removing;
   const error = await act("users/remove", { name });
-  if (!error) toast(`Removed ${name}`);
+  if (!error) {
+    toast(`Removed ${name}`);
+    if (userInHash() === name) {
+      history.replaceState(null, "", "#users");
+      showView();
+    }
+  }
   return error;
 });
 
@@ -1072,11 +1146,6 @@ function point(across) {
   if (!state) return;
   pointed = Math.max(0, seconds - 1 - Math.floor(across * seconds));
   showPointed();
-}
-function pointDay(across) {
-  if (!state) return;
-  pointedDay = Math.max(0, Math.min(DAYS - 1, Math.floor(across * DAYS)));
-  showDays();
 }
 /** `move` gets how far across the node the pointer is, from 0 to 1. */
 function onPoint(node, move, leave) {
@@ -1088,10 +1157,7 @@ function onPoint(node, move, leave) {
   node.addEventListener("pointermove", track);
   node.addEventListener("pointerleave", leave);
 }
-onPoint($("#days canvas"), pointDay, () => {
-  pointedDay = null;
-  if (state) showDays();
-});
+const showDays = setUpDays($("#days"), () => state.days);
 onPoint($("#cloth"), point, () => {
   pointed = null;
   if (state) showPointed();
@@ -1100,8 +1166,33 @@ addEventListener("resize", () => {
   if (!state) return;
   showTraffic();
   showDays();
+  userPage.show();
 });
 
+const userPage = setUpUser({
+  $,
+  api,
+  element,
+  setText,
+  ifChanged,
+  cell,
+  tableRow,
+  showSection,
+  setUpDays,
+  eventRow,
+  disconnectButton,
+  monogram,
+  bytes,
+  duration,
+  clock,
+  counted,
+  withoutPort,
+  target,
+  use,
+  getState: () => state,
+  changePassword: (name) => openUserDialog(name),
+  remove: (name) => openRemoveDialog(name),
+});
 const settings = setUpSettings({
   $,
   api,

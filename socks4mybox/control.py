@@ -313,6 +313,10 @@ class ControlServer:
             case "POST", "/api/users/remove":
                 async with self._changing:
                     await self._remove_user(_text(data, "name"))
+            case "POST", "/api/users/days":
+                name = _text(data, "name")
+                days = await asyncio.to_thread(self._database.user_days, name)
+                return HTTPStatus.OK, {"days": days}, []
             case "POST", "/api/connections/close":
                 connection_id = data.get("id")
                 if not isinstance(connection_id, int):
