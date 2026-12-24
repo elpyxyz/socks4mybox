@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts the proxy and its web UI with Docker Compose, from this checkout:
 #
-#   ./deploy/install-docker.sh
+#   ./deploy/run-docker.sh
 #
 # The first run creates .env with a random UI_PASSWORD. Later runs keep .env, the
 # users and the rest of the data, and rebuild and restart what has changed.
@@ -10,7 +10,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 fail() {
-    echo "install-docker.sh: $*" >&2
+    echo "run-docker.sh: $*" >&2
     exit 1
 }
 
@@ -48,16 +48,22 @@ esac
 docker compose up -d --build --wait --wait-timeout 180 ||
     fail "the start failed. The reason is above, or in: docker compose logs"
 
+proxy=$(docker compose exec -T proxy sh -c \
+    'echo "$SOCKS4MYBOX_SHOW_SOCKS_BIND:$SOCKS4MYBOX_SHOW_SOCKS_PORT"')
 address=$(docker compose port caddy 8088 | head -n 1)
 domain=$(docker compose exec -T caddy printenv UI_DOMAIN || true)
 
 echo
 echo "The proxy is running."
+echo "Proxy:    SOCKS5 at $proxy"
 echo "Web UI:   http://$(printf %s "$address" | sed 's/^0\.0\.0\.0:/localhost:/')"
 [ -z "$domain" ] || echo "          https://$domain"
 if [ -n "$new_password" ]; then
     echo "Password: $new_password (also in .env)"
-    echo "Log in and add a user. Until there is one, nobody can use the proxy."
 else
     echo "Password: unchanged. It is UI_PASSWORD in .env, or the one you last set in the web UI."
 fi
+case $proxy in
+127.*) echo "Until there is a user in the web UI, programs on this machine need no login." ;;
+*) echo "Programs need a login. Add users in the web UI." ;;
+esac

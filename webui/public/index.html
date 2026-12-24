@@ -188,10 +188,7 @@
                                     ><span>Add user</span>
                                 </button>
                             </div>
-                            <p class="empty">
-                                Nobody can use the proxy yet. Add a user to let
-                                the first program in.
-                            </p>
+                            <p class="empty"></p>
                             <ul></ul>
                         </section>
                         <section id="connect" data-in="connect">
@@ -233,8 +230,9 @@
                                 </div>
                             </dl>
                             <p class="muted">
-                                Or try it with curl, which asks for the
-                                password:
+                                Or try it with curl<span id="asks"
+                                    >, which asks for the password</span
+                                >:
                             </p>
                             <div class="command">
                                 <code id="command"></code
@@ -561,6 +559,10 @@
                 <p>
                     Their login stops working and their open connections end
                     now.
+                </p>
+                <p id="last-user">
+                    This is the last user. Without one, programs on the
+                    proxy’s machine can use it without a login.
                 </p>
                 <p class="error" role="alert"></p>
                 <div class="actions end">

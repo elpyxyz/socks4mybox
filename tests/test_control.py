@@ -11,7 +11,7 @@ from socks4mybox.database import Database
 from socks4mybox.limits import LoginThrottle
 from socks4mybox.passwords import Secret
 from socks4mybox.users import check_user
-from tests.test_server import ServerTestCase, free_port, ipv4_request
+from tests.test_server import NO_AUTH_HELLO, ServerTestCase, free_port, ipv4_request
 
 PASSWORD = "ui password ž"
 
@@ -265,6 +265,30 @@ class ControlTests(ControlTestCase):
         self.assertEqual((await self.exchange(waiting, ipv4_request(port), 10))[1], 2)
         self.assertFalse((await self.socks_login(self.proxy, "alice", "s3cret"))[1])
         self.assertEqual((await self.state())["users"], [])
+
+    async def test_open_only_until_there_is_a_user(self):
+        self.proxy.open_without_users = True
+        await self.log_in()
+        port = await self.start_echo()
+        # There is one already.
+        stream = await self.dial(self.proxy)
+        self.assertEqual(await self.exchange(stream, NO_AUTH_HELLO, 2), b"\x05\xff")
+
+        self.assertEqual((await self.call("users/remove", {"name": "alice"}))[0], 200)
+        self.assertTrue((await self.state())["open_without_users"])
+        stream, code = await self.connect(self.proxy, ipv4_request(port))
+        self.assertEqual(code, 0)
+        waiting = await self.dial(self.proxy)
+        self.assertEqual(await self.exchange(waiting, NO_AUTH_HELLO, 2), b"\x05\x00")
+
+        user = {"name": "bob", "password": "pw"}
+        self.assertEqual((await self.call("users/save", user))[0], 200)
+        await self.assert_closed(stream)
+        # Let in before there was a user, but had not asked for anything yet.
+        self.assertEqual((await self.exchange(waiting, ipv4_request(port), 10))[1], 2)
+        stream = await self.dial(self.proxy)
+        self.assertEqual(await self.exchange(stream, NO_AUTH_HELLO, 2), b"\x05\xff")
+        self.assertTrue((await self.socks_login(self.proxy, "bob", "pw"))[1])
 
     async def test_failed_save_changes_nothing(self):
         await self.log_in()
