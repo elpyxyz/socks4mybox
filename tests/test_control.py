@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import tempfile
+from unittest import mock
 
 from socks4mybox.control import ControlServer
 from socks4mybox.users import check_user, load_users, save_users
@@ -135,6 +136,23 @@ class ControlTests(ServerTestCase):
             await self.try_password("wrong")
         self.assertEqual((await self.try_password("wrong"))[0], 429)
         self.assertEqual((await self.try_password("Vr3xkQ9ztLm2yBw8nHc5"))[0], 200)
+
+    async def test_long_guesses_are_limited_too(self):
+        codes = [
+            (await self.try_password(f"Password12345678-{number}"))[0]
+            for number in range(105)
+        ]
+        self.assertEqual((codes.count(403), codes.count(429)), (100, 5))
+
+    async def test_long_guesses_from_made_up_addresses_are_limited_too(self):
+        with mock.patch("socks4mybox.control.WRONG_LOGINS_IN_TOTAL", 2):
+            control = ControlServer(self.proxy, {}, self.users_file, PASSWORD)
+        self.control._wrong_in_total = control._wrong_in_total
+        codes = [
+            (await self.try_password(f"Password12345678-{n}", f"192.0.2.{n}"))[0]
+            for n in range(25)
+        ]
+        self.assertEqual((codes.count(403), codes.count(429)), (20, 5))
 
     async def test_socket_is_private_unless_told_otherwise(self):
         self.assertEqual(stat.S_IMODE(os.stat(self.socket).st_mode), 0o600)

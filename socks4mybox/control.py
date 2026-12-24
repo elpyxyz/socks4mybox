@@ -18,7 +18,7 @@ from collections import deque
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 
-from .limits import LoginThrottle, Throttle, is_guessable
+from .limits import LoginThrottle, Throttle, allowance
 from .server import Socks5Server
 from .users import check_user, save_users
 
@@ -170,8 +170,8 @@ class ControlServer:
 
         Wrong passwords are counted by visitor, but Docker can make all visitors
         look like one. So a browser that has logged in before is counted by
-        itself, and others cannot use up its attempts. Neither can they lock out
-        anyone if the password is a strong one; see LoginThrottle.
+        itself, and others cannot use up its attempts. It also takes them more to
+        lock out anyone if the password is a strong one; see LoginThrottle.
 
         Who connects to the socket directly can claim to be any visitor, so there is
         a limit for all of them together as well.
@@ -181,8 +181,9 @@ class ControlServer:
             known = ""
         visitor = known or headers.get("x-real-ip", "")
         given = _text(data, "password").encode(errors="replace")
+        kind = allowance(given)
         if self._wrong_logins.refuses(visitor, None, given) or (
-            not known and is_guessable(given) and self._wrong_in_total.blocked(None)
+            not known and self._wrong_in_total.blocked(kind, times=kind)
         ):
             raise HTTPError(
                 HTTPStatus.TOO_MANY_REQUESTS,
@@ -190,9 +191,9 @@ class ControlServer:
             )
         if not hmac.compare_digest(given, self._password):
             log.warning("web UI: wrong password")
-            self._wrong_logins.failed(visitor, None)
-            if not known and not self._wrong_in_total.blocked(None):
-                self._wrong_in_total.failed(None)
+            self._wrong_logins.failed(visitor, None, given)
+            if not known:
+                self._wrong_in_total.failed(kind)
             raise HTTPError(HTTPStatus.FORBIDDEN, "That password is not right.")
         now = time.time()
         self._sessions = {t: end for t, end in self._sessions.items() if end > now}

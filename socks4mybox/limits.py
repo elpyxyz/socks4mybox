@@ -11,9 +11,11 @@ from collections.abc import Callable, Hashable, Iterator
 # be several users in the larger ones, which are allowed this many times as much.
 _LARGER_NETWORKS = {56: 4, 48: 16}
 
-# A password at least this good cannot be guessed over a network, however often.
+# A password that looks this good is not found by trying them all, but could be on a
+# list if someone made it up. Such ones may be tried this many times as often.
 _STRONG_LENGTH = 16
 _STRONG_VARIETY = 10
+_STRONG_TIMES = 10
 
 
 def network(host: str) -> str:
@@ -60,17 +62,18 @@ class Throttle:
         return [when for when in self._failures.get(key, ()) if when > since]
 
 
-def is_guessable(password: bytes) -> bool:
-    """Whether trying many passwords could ever arrive at this one."""
-    return len(password) < _STRONG_LENGTH or len(set(password)) < _STRONG_VARIETY
+def allowance(password: bytes) -> int:
+    """How many times the usual limit passwords like this one may be tried."""
+    strong = len(password) >= _STRONG_LENGTH and len(set(password)) >= _STRONG_VARIETY
+    return _STRONG_TIMES if strong else 1
 
 
 class LoginThrottle:
     """Limits wrong passwords by where they come from and for whom.
 
-    Several people can be behind one address, so a block would let one of them lock
-    out the others. It is there against guessing, and so only refuses passwords that
-    could be guessed. Who has a strong one can always log in.
+    Several people can be behind one address, so a block lets one of them lock out
+    the others. To make that harder for who has a strong password, those are counted
+    separately and have a higher limit; see ``allowance``.
     """
 
     def __init__(self) -> None:
@@ -78,19 +81,15 @@ class LoginThrottle:
 
     def refuses(self, client: str, name: Hashable, password: bytes) -> bool:
         """Whether to turn a login down without looking at the password."""
-        return is_guessable(password) and self._blocked(client, name)
-
-    def failed(self, client: str, name: Hashable) -> None:
-        # Also keeps an endless stream of strong passwords from being remembered.
-        if not self._blocked(client, name):
-            for place in _places(client):
-                self._throttle.failed((place, name))
-
-    def _blocked(self, client: str, name: Hashable) -> bool:
+        kind = allowance(password)
         return any(
-            self._throttle.blocked((place, name), times)
+            self._throttle.blocked((place, name, kind), times * kind)
             for place, times in _places(client).items()
         )
+
+    def failed(self, client: str, name: Hashable, password: bytes) -> None:
+        for place in _places(client):
+            self._throttle.failed((place, name, allowance(password)))
 
 
 def _places(client: str) -> dict[str, int]:

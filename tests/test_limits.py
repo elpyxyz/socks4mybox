@@ -9,7 +9,7 @@ import time
 import unittest
 from unittest import mock
 
-from socks4mybox.limits import LoginThrottle, Throttle, is_guessable, network
+from socks4mybox.limits import LoginThrottle, Throttle, allowance, network
 from socks4mybox.local import is_own_address, local_networks
 from socks4mybox.resolver import is_public
 from socks4mybox.server import _open_first
@@ -122,10 +122,33 @@ class LoginLimitTests(LimitTestCase):
         self.assertFalse((await self.log_in(proxy, "carol", strong[::-1]))[1])
         self.assertFalse((await self.log_in(proxy, "alice", "s3cret"))[1])
 
-    def test_what_can_be_guessed(self):
+    def test_which_passwords_may_be_tried_more_often(self):
         for password in (b"", b"s3cret", b"a" * 40, b"password" * 3, b"Vr3xkQ9ztLm2yBw"):
-            self.assertTrue(is_guessable(password), password)
-        self.assertFalse(is_guessable(b"Vr3xkQ9ztLm2yBw8nHc5"))
+            self.assertEqual(allowance(password), 1, password)
+        self.assertEqual(allowance(b"Vr3xkQ9ztLm2yBw8nHc5"), 10)
+
+    def test_long_passwords_can_be_tried_more_often_but_not_endlessly(self):
+        throttle = LoginThrottle()
+        with mock.patch("time.monotonic", return_value=1000) as clock:
+            for number in range(150):
+                guess = b"Password12345678-%d" % number
+                self.assertEqual(
+                    throttle.refuses("192.0.2.1", b"alice", guess), number >= 100
+                )
+                throttle.failed("192.0.2.1", b"alice", guess)
+            # They do not use up the tries for short ones, or for other users.
+            self.assertFalse(throttle.refuses("192.0.2.1", b"alice", b"short"))
+            self.assertFalse(throttle.refuses("192.0.2.1", b"bob", guess))
+            clock.return_value = 1061
+            self.assertFalse(throttle.refuses("192.0.2.1", b"alice", guess))
+
+    async def test_long_guesses_stop_at_the_proxy(self):
+        password = "Password12345678"
+        proxy = await self.start_proxy(users={"alice": password})
+        for number in range(100):
+            await self.log_in(proxy, "alice", f"{password}-{number}")
+        self.assertFalse((await self.log_in(proxy, "alice", password))[1])
+        self.assertEqual(proxy.events[-1].detail, "too many wrong logins")
 
     def test_a_large_ipv6_network_cannot_guess_from_each_of_its_parts(self):
         for prefix, allowed in (
@@ -139,7 +162,7 @@ class LoginLimitTests(LimitTestCase):
                 for _ in range(10):
                     if not throttle.refuses(client, b"alice", b"guess"):
                         guesses += 1
-                        throttle.failed(client, b"alice")
+                        throttle.failed(client, b"alice", b"guess")
             self.assertEqual(guesses, allowed)
             self.assertFalse(throttle.refuses("2001:db8:1::1", b"alice", b"guess"))
             self.assertFalse(throttle.refuses(client, b"bob", b"guess"))

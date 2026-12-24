@@ -499,7 +499,7 @@ class Socks5Server:
         await writer.drain()
         if not accepted:
             if username in self._users and not blocked:
-                self._wrong_logins.failed(client, username)
+                self._wrong_logins.failed(client, username, password)
             detail = "too many wrong logins" if blocked else "wrong login"
             log.warning("%s: login failed for %r: %s", peer, username, detail)
             name = username.decode(errors="replace")
