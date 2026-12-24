@@ -108,13 +108,29 @@ This keeps `.env` and all data.
 
 ## Back up
 
-Users, settings, the latest 100 activities and one year of traffic per user are in one
-SQLite file. To copy it to `backup.db` while the proxy runs:
+On the web UI's settings page, **Export** downloads:
+
+- **Database:** one SQLite file with the users and their hashed passwords, settings, the
+  latest 100 activities and one year of traffic per user. The web UI's own password is
+  not in it.
+- **Recent activity** and **Traffic:** the same data as CSV tables. Text that a
+  spreadsheet could take for a formula starts with a `'`.
+
+The files show who used the proxy and what they connected to, so keep them safe. They do
+not include the containers' own logs. For those, run
+`docker compose logs --no-color > logs.txt`.
+
+To go back to an exported database:
 
 ```sh
-docker compose exec proxy python -c "import sqlite3; sqlite3.connect('/data/socks4mybox.db').execute(\"VACUUM INTO '/data/backup.db'\")"
-docker compose cp proxy:/data/backup.db . && docker compose exec proxy rm /data/backup.db
+./deploy/stop.sh
+docker compose run --rm -T --no-deps --entrypoint sh proxy \
+    -c 'cat > /data/new.db && rm -f /data/socks4mybox.db-* && mv /data/new.db /data/socks4mybox.db' \
+    < socks4mybox-database-2026-12-24.db
+./deploy/run.sh
 ```
+
+The web UI's password is then `UI_PASSWORD` in `.env`.
 
 ## Remove
 

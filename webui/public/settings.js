@@ -8,7 +8,7 @@ const DOCKER = {
 };
 
 /** The settings page; `tools` are the functions of app.js it uses. */
-export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
+export function setUpSettings({ $, api, act, toast, element, onSubmit, whileBusy }) {
   const form = $("#proxy-settings");
   const restartForm = $("#restart-form");
   const passwordForm = $("#password-form");
@@ -117,6 +117,7 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
     latest += 1;
     answer = filled = restartFilled = undefined;
     form.inert = true;
+    $("#export .error").textContent = "";
     for (const each of [form, restartForm, passwordForm]) {
       each.reset();
       $(".error", each).textContent = "";
@@ -151,6 +152,37 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
     const error = await act("restart/cancel", {});
     if (answer) await load();
     toast(error || "Cancelled the restart");
+  });
+
+  /** Download what the proxy exports; return the error text to show, if any. */
+  async function download(what) {
+    try {
+      const response = await fetch(`/api/export/${what}`);
+      // If the login has ended, the page says so itself.
+      if (response.status === 401) return "";
+      if (!response.ok) {
+        const answer = await response.json().catch(() => ({}));
+        return answer.error ?? "The proxy is not answering. Try again.";
+      }
+      const day = new Date().toLocaleDateString("sv"); // as in 2026-12-24
+      const link = element("a", {
+        href: URL.createObjectURL(await response.blob()),
+        download: `socks4mybox-${what}-${day}.${what === "database" ? "db" : "csv"}`,
+      });
+      link.click();
+      // Not at once, as some browsers only start reading it later.
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      return "";
+    } catch {
+      return "Could not reach the web UI. Try again.";
+    }
+  }
+
+  $("#export ul").addEventListener("click", async (event) => {
+    const button = event.target.closest("button");
+    if (!button) return;
+    $("#export .error").textContent = "";
+    $("#export .error").textContent = await whileBusy(button, () => download(button.dataset.export));
   });
 
   onSubmit(passwordForm, async ({ current, new: chosen, again }) => {

@@ -167,6 +167,26 @@ class Database:
                 map(dataclasses.astuple, events),
             )
 
+    def copy(self, without_settings: Sequence[str] = ()) -> bytes:
+        """A database file with everything in it now, but without these settings."""
+        with contextlib.closing(sqlite3.connect(":memory:", isolation_level=None)) as copy:
+            with self._lock:
+                self._db.backup(copy)
+            copy.executemany(
+                "DELETE FROM settings WHERE name = ?", ((name,) for name in without_settings)
+            )
+            # What is deleted, now or earlier, is otherwise still in the file.
+            copy.execute("VACUUM")
+            return copy.serialize()
+
+    def traffic(self) -> list[tuple[str, str, int, int, int]]:
+        """Day, user, and connections opened, bytes sent and received; latest first."""
+        with self._lock:
+            return self._db.execute(
+                "SELECT day, user, opened, sent, received FROM traffic "
+                "ORDER BY day DESC, user"
+            ).fetchall()
+
     def days(self) -> list[dict]:
         """Traffic of the latest days that had any, oldest first."""
         with self._lock:

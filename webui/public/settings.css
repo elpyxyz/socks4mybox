@@ -44,6 +44,12 @@ input[type="radio"] { flex: none; width: 1.25rem; min-height: 0; height: 1.25rem
   #docker dd { flex-basis: 11rem; }
 }
 
+#export ul { display: grid; margin: 0.75rem 0 0; padding: 0; list-style: none; }
+#export li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; padding: 1rem 0; border-top: 1px solid var(--border); }
+#export li:first-child { border-top: 0; padding-top: 0; }
+#export li:last-child { padding-bottom: 0; }
+#export li div { flex: 1 1 12rem; }
+
 #password-form { display: grid; gap: 1rem; }
 @media (min-width: 640px) {
   #password-form button { justify-self: start; }

@@ -19,6 +19,7 @@ from collections.abc import Callable, Mapping
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 
+from . import export
 from .database import Database
 from .limits import LoginThrottle
 from .passwords import Secret, check_new_password, hash_password
@@ -87,6 +88,7 @@ class ControlServer:
         self._password = Secret(password=password)
         self._checking = asyncio.Lock()
         self._changing = asyncio.Lock()
+        self._exporting = asyncio.Lock()
         self._wrong_logins = LoginThrottle()
         self._wrong_in_total = LoginThrottle()
         self._restore_settings()
@@ -231,10 +233,12 @@ class ControlServer:
             status = HTTPStatus.INTERNAL_SERVER_ERROR
             answer = {"error": "The proxy hit an unexpected error. See its log."}
 
-        content = json.dumps(answer).encode()
+        content, kind = answer, "application/octet-stream"
+        if not isinstance(answer, bytes):
+            content, kind = json.dumps(answer).encode(), "application/json"
         lines = [
             f"HTTP/1.1 {status.value} {status.phrase}",
-            "Content-Type: application/json",
+            f"Content-Type: {kind}",
             f"Content-Length: {len(content)}",
             "Cache-Control: no-store",
             "Connection: close",
@@ -247,7 +251,8 @@ class ControlServer:
 
     async def _route(
         self, method: str, path: str, headers: dict[str, str], body: bytes
-    ) -> tuple[HTTPStatus, dict, list[tuple[str, str]]]:
+    ) -> tuple[HTTPStatus, dict | bytes, list[tuple[str, str]]]:
+        """Return the status, the answer as JSON or a file, and more headers."""
         if (method, path) == ("GET", "/api/health"):
             return HTTPStatus.OK, {"ok": True}, []
 
@@ -281,6 +286,8 @@ class ControlServer:
                 return HTTPStatus.OK, self._state(), []
             case "GET", "/api/settings":
                 return HTTPStatus.OK, self._settings(), []
+            case "GET", "/api/export/database" | "/api/export/activity" | "/api/export/traffic":
+                return HTTPStatus.OK, await self._export(path.rpartition("/")[2]), []
             case "POST", "/api/settings/save":
                 async with self._changing:
                     await self._save_settings(data)
@@ -395,6 +402,28 @@ class ControlServer:
             "memory": self._memory,
             "restart": self._restarts.state() if self._restarts else None,
         }
+
+    async def _export(self, what: str) -> bytes:
+        # One at a time, as each takes up memory.
+        async with self._exporting:
+            await self.save()
+            try:
+                match what:
+                    case "database":
+                        # Not even the hash of the web UI's own password.
+                        return await asyncio.to_thread(
+                            self._database.copy, [PASSWORD_SETTING]
+                        )
+                    case "traffic":
+                        return await asyncio.to_thread(export.traffic, self._database)
+                    case _:
+                        return export.activity(reversed(self._proxy.events))
+            except sqlite3.Error as error:
+                log.error("cannot export the %s: %s", what, error)
+                raise HTTPError(
+                    HTTPStatus.INTERNAL_SERVER_ERROR,
+                    f"The database could not be read ({error}).",
+                ) from error
 
     async def _ask_for_restart(self, data: dict) -> None:
         """Have the machine start the containers again with this domain and memory."""

@@ -1032,6 +1032,14 @@ addEventListener("resize", () => {
   showDays();
 });
 
-const settings = setUpSettings({ $, api, act, toast, element, onSubmit });
+const settings = setUpSettings({
+  $,
+  api,
+  act,
+  toast,
+  element,
+  onSubmit,
+  whileBusy,
+});
 showView();
 refresh();
