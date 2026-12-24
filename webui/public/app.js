@@ -60,7 +60,8 @@ function clock(time) {
     : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 const rate = (count) => `${bytes(count)}/s`;
-const withoutPort = (address) => address.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
+const withoutPort = (address) =>
+  address.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
 const address = ({ host, port }) =>
   host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
 // A UDP relay has many destinations over time, or none yet; this is the latest.
@@ -280,12 +281,7 @@ function connectionRow(connection) {
     "dl",
     {},
     ...DETAILS.map((name) =>
-      element(
-        "div",
-        {},
-        element("dt", { textContent: name }),
-        element("dd"),
-      ),
+      element("div", {}, element("dt", { textContent: name }), element("dd")),
     ),
   );
   const details = tableRow(
