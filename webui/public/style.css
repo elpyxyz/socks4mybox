@@ -102,13 +102,18 @@ label { display: grid; gap: 0.3rem; }
    see cloth.js: 120 of them where there is room, or else each 10 pixels wide. */
 
 #cloth {
-  display: block;
-  width: calc(100% - 2 * var(--edge));
+  overflow: hidden;
   height: max(170px, (100vw - 2 * var(--edge)) * 17 / 120);
   margin-inline: var(--edge);
   border-radius: var(--round-card);
   touch-action: pan-y;
 }
+#cloth canvas { display: block; height: 100%; }
+
+/* Before the first answer. It shows only if that takes a moment. */
+
+#loading { position: fixed; inset: 0; display: grid; place-items: center; animation: fade 0.3s 0.3s backwards; }
+#loading img { width: 4.5rem; animation: pulse 0.8s ease-in-out infinite alternate; }
 
 /* Logging in */
 
@@ -123,7 +128,10 @@ label { display: grid; gap: 0.3rem; }
 }
 #login h2 { font-size: 1.75rem; font-weight: 700; }
 
-/* The page */
+/* The page. It fills the screen, and so do the cards. */
+
+#app { min-height: 100dvh; display: flex; flex-direction: column; }
+main { flex: 1; display: flex; flex-direction: column; }
 
 header { display: flex; align-items: center; gap: clamp(0.75rem, 2vw, 1.25rem); padding: clamp(1rem, 3vw, 2.5rem) var(--edge) clamp(1rem, 2.5vw, 2rem); }
 header img { width: clamp(3rem, 14vw, 4.5rem); height: auto; flex: none; }
@@ -164,11 +172,13 @@ header button + button { margin-left: -0.5rem; }
 .work {
   display: grid;
   grid-template-columns: minmax(0, 1fr) clamp(21rem, 27vw, 25rem);
-  align-items: start;
+  flex: 1;
   gap: 2rem;
   padding: 2.25rem var(--edge) 4rem;
 }
-.lists, .panel { display: grid; gap: 2.5rem; min-width: 0; }
+.lists, .panel { display: flex; flex-direction: column; gap: 2.5rem; min-width: 0; }
+/* The last card of a column takes what is left of its height. */
+:is(.lists, .panel) > :nth-last-child(1 of :not([hidden])) { flex: 1; }
 section { min-width: 0; }
 .title { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
 section > h2 + *, .title + *, .empty[hidden] + * { margin-top: 1rem; }
@@ -185,7 +195,7 @@ dialog, .work section, #login .fields { padding: 1.5rem; border-radius: var(--ro
   .lists, .panel { gap: 0.5rem; padding: 0.5rem; border-radius: calc(var(--round-card) + 0.5rem); background: var(--surface-2); }
 }
 /* The small ones: notices and commands. */
-#offline, #toast, code { padding: 0.6rem 0.9rem; border-radius: var(--round); }
+#offline, #toast, .command { padding: 0.6rem 0.9rem; border-radius: var(--round); }
 
 /* The two tables. Where one gets too narrow for columns, whatever the size of
    the screen, each row becomes a small block of its own. */
@@ -250,21 +260,18 @@ dt { color: var(--text-muted); }
 #connect dt { width: 3.75rem; flex: none; }
 dd { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #connect dl { border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
-code {
-  display: block;
-  margin: 0.6rem 0;
-  background: var(--bg);
-  font: 0.875rem/1.6 var(--mono);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
+code { font: 0.875rem/1.6 var(--mono); overflow-wrap: anywhere; }
+/* The button goes below the command where they do not fit side by side. */
+.command { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; margin-top: 0.6rem; padding-right: 0.6rem; background: var(--bg); }
+.command code { flex: 1 1 14rem; min-width: 0; }
+.command code span { display: inline-block; } /* so that lines break between arguments only */
 
 nav { display: none; }
 
 /* Without room for two columns, users and connecting go below the tables. */
 @media (max-width: 1023px) {
   .work { grid-template-columns: minmax(0, 1fr); }
-  .panel { grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); }
+  .panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); }
 }
 
 /* The header has no room for both here; on a phone it shows only the icons. */
@@ -278,8 +285,6 @@ nav { display: none; }
 
 /* On a phone: one view at a time, with tabs in reach of the thumb. */
 @media (max-width: 639px) {
-  #app { min-height: 100dvh; display: flex; flex-direction: column; }
-  main { flex: 1; }
   #app[data-view="now"] [data-in]:not([data-in="now"]),
   #app[data-view="activity"] [data-in]:not([data-in="activity"]),
   #app[data-view="users"] [data-in]:not([data-in="users"]),
@@ -290,7 +295,8 @@ nav { display: none; }
   #app:not([data-view="now"]) .work { padding-top: 0.5rem; }
   header button { width: var(--control); padding: 0; }
   header button span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  code { background: var(--surface-1); font-size: 0.8125rem; }
+  .command { background: var(--surface-1); }
+  code { font-size: 0.8125rem; }
   .reading { column-gap: 1.5rem; }
   .rate { min-width: 8rem; }
   .rate strong { font-size: 2rem; }
@@ -330,6 +336,13 @@ dialog {
   border: 0;
 }
 dialog::backdrop { background: color-mix(in srgb, var(--bg) 78%, transparent); }
+dialog, dialog::backdrop { opacity: 0; transition: 0.18s ease-out allow-discrete; transition-property: opacity, translate, overlay, display; }
+dialog { translate: 0 0.75rem; }
+dialog[open], dialog[open]::backdrop { opacity: 1; translate: none; }
+@starting-style {
+  dialog[open], dialog[open]::backdrop { opacity: 0; }
+  dialog[open] { translate: 0 0.75rem; }
+}
 dialog form { display: grid; gap: 1rem; }
 dialog h2 { overflow-wrap: anywhere; }
 /* Near the top on a phone, where the keyboard does not cover it. */
@@ -354,4 +367,33 @@ dialog h2 { overflow-wrap: anywhere; }
 .clipboard { position: fixed; opacity: 0; }
 @media (max-width: 639px) {
   #toast { bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
+}
+
+/* Movement. What appears slides in: the cards of a view, a new connection, a message. */
+
+@keyframes appear { from { opacity: 0; translate: 0 0.5rem; } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pulse { to { opacity: 0.4; } }
+@keyframes turn { to { rotate: 1turn; } }
+@keyframes blank { to { color: transparent; } }
+main section, #login .fields, #connections tbody tr { animation: appear 0.3s ease-out; }
+#toast { animation: fade 0.2s ease-out; }
+
+/* A button that waits for the proxy turns its words into a ring, unless the answer is quick. */
+button[aria-busy="true"] { position: relative; opacity: 1; animation: blank 0s 0.2s forwards; }
+button[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  width: 1.1em;
+  height: 1.1em;
+  border: 2px solid var(--accent-ink);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: turn 0.7s linear infinite, fade 0.01s 0.2s backwards;
+}
+button.quiet[aria-busy="true"]::after { border-color: transparent var(--text) var(--text); }
+
+@media (prefers-reduced-motion: reduce) {
+  main section, #login .fields, #connections tbody tr, #toast { animation: none; }
+  dialog, dialog::backdrop { transition: none; }
 }

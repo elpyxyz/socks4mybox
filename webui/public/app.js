@@ -1,4 +1,4 @@
-import { drawCloth } from "./cloth.js";
+import { drawCloth, drawMovingCloth } from "./cloth.js";
 import { setUpSettings } from "./settings.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -75,9 +75,12 @@ function setText(node, text) {
 let state;
 let pointed = null; // the second under the pointer, counted back from now
 let seconds = 1; // how many the cloth shows
+let drawnAt = 0; // the proxy's time when the cloth last moved
 
 function showTraffic() {
-  const drawn = drawCloth($("#cloth"), state.history);
+  const moved = state.now - drawnAt > 0.5;
+  if (moved) drawnAt = state.now;
+  const drawn = drawMovingCloth($("#cloth"), state.history, moved);
   seconds = drawn.seconds;
   setText($("#scale"), `The last ${counted(seconds, "second")}, one stitch is ${bytes(drawn.perStitch)}.`);
   showPointed();
@@ -176,9 +179,7 @@ function showConnections() {
     let row = rows.get(connection.id);
     if (!row) {
       const disconnect = smallButton("Disconnect", `Disconnect ${target(connection)}`, async (button) => {
-        button.disabled = true;
-        const error = await act("connections/close", { id: connection.id });
-        button.disabled = false;
+        const error = await whileBusy(button, () => act("connections/close", { id: connection.id }));
         toast(error || `Disconnected ${target(connection)}`);
       });
       row = tableRow(
@@ -266,9 +267,10 @@ function showUsers() {
   const user = /^[\w.-]+$/.test(state.users[0] ?? "") ? state.users[0] : "USERNAME";
   setText($("#server"), host.replace(/^\[|\]$/g, ""));
   setText($("#port"), String(state.port));
-  setText(
-    $("#command"),
-    `curl --proxy socks5h://${host}:${state.port} \\\n  --proxy-user ${user} \\\n  https://example.com`,
+  // On one line, so that it works in any shell; it breaks between the arguments.
+  const command = ["curl", "--proxy", `socks5h://${host}:${state.port}`, "--proxy-user", user, "https://example.com"];
+  $("#command").replaceChildren(
+    ...command.flatMap((argument, index) => [index ? " " : "", element("span", { textContent: argument })]),
   );
 }
 
@@ -379,6 +381,7 @@ function showLogin(problem = "") {
   rows.clear();
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   settings.clear();
+  $("#loading").hidden = true;
   $("#app").hidden = true;
   $("#login").hidden = false;
   $("#login").classList.toggle("offline", problem !== "");
@@ -401,11 +404,12 @@ async function refresh() {
     const answer = await api("state");
     if (mine !== latest) return;
     state = answer;
-    const loggedIn = $("#app").hidden;
+    const returned = $("#app").hidden || $("#app").classList.contains("offline");
+    $("#loading").hidden = true;
     $("#login").hidden = true;
     $("#app").hidden = false;
     showOffline(false);
-    if (loggedIn && inSettings()) settings.load();
+    if (returned && inSettings()) settings.load();
     show();
   } catch (error) {
     if (mine !== latest) return;
@@ -435,14 +439,21 @@ async function act(path, data) {
   return "";
 }
 
+/** Show on the button that `work` is going on. */
+async function whileBusy(button, work) {
+  button.disabled = true;
+  button.ariaBusy = "true";
+  const result = await work();
+  button.disabled = false;
+  button.ariaBusy = null;
+  return result;
+}
+
 /** `submit` gets the form's fields and returns the error text to show, if any. */
 function onSubmit(form, submit) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const button = $("[data-submit]", form);
-    button.disabled = true;
-    const error = await submit(form.elements);
-    button.disabled = false;
+    const error = await whileBusy($("[data-submit]", form), () => submit(form.elements));
     $(".error", form).textContent = error;
   });
 }
@@ -454,8 +465,8 @@ onSubmit($("#login"), async ({ password }) => {
   return error;
 });
 
-$("#logout").addEventListener("click", async () => {
-  await act("logout", {});
+$("#logout").addEventListener("click", async ({ currentTarget }) => {
+  await whileBusy(currentTarget, () => act("logout", {}));
   state = undefined;
 });
 
@@ -522,8 +533,8 @@ setUpDialog(removeDialog, async () => {
 
 function point(event) {
   if (!state) return;
-  const { width } = $("#cloth").getBoundingClientRect();
-  pointed = Math.max(0, seconds - 1 - Math.floor((event.offsetX / width) * seconds));
+  const { left, width } = $("#cloth").getBoundingClientRect();
+  pointed = Math.max(0, seconds - 1 - Math.floor(((event.clientX - left) / width) * seconds));
   showPointed();
 }
 function pointDay(event) {
