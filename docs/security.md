@@ -16,6 +16,15 @@
 - **Before version 28, Docker also let other machines on the same local network reach
   ports that are only open on `127.0.0.1`.** With an older one, add a user.
 
+## The public IP address
+
+The web UI shows the address the internet sees your machine at, next to the name. Your
+machine cannot know it on its own, so while the page is open the proxy asks a service
+outside for it, at most every half hour, and again when you press **Look up again**:
+first `api.ipify.org`, then `ifconfig.me`, then `icanhazip.com`. Those services learn
+your address, which they would learn from any connection you make to them anyway. When
+nobody has the web UI open, nothing is asked.
+
 ## Limits
 
 - After 10 wrong passwords in a minute from one address, that user is blocked from there

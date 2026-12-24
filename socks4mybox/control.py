@@ -65,6 +65,7 @@ class ControlServer:
         database: Database,
         password: str,
         docker: Mapping[str, str] = {},
+        public_address: PublicAddress | None = None,
     ) -> None:
         self._proxy = proxy
         self._database = database
@@ -84,7 +85,7 @@ class ControlServer:
         self._wrong_logins = LoginThrottle()
         self._wrong_in_total = LoginThrottle(WRONG_LOGINS_IN_TOTAL)
         self._started = time.time()
-        self._public_address = PublicAddress()
+        self._public_address = public_address or PublicAddress()
         # Bytes [sent, received] in each of the last seconds, oldest first.
         self._history = deque([[0, 0]] * HISTORY_SECONDS, maxlen=HISTORY_SECONDS)
         self._server: asyncio.Server | None = None
@@ -131,6 +132,7 @@ class ControlServer:
     async def close(self) -> None:
         """Stop answering. Call ``save`` once the proxy has ended its connections."""
         self._server.close()
+        self._public_address.stop()
         for task in (self._sampler, self._saver):
             task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -383,8 +385,11 @@ class ControlServer:
 
     def _state(self) -> dict:
         proxy = self._proxy
+        # Only while someone has the web UI open; see PublicAddress.
+        self._public_address.keep_fresh()
         return {
             "now": time.time(),
+            "public_address": self._public_address.known,
             "started": self._started,
             "port": proxy.addresses[0][1],
             "opened": proxy.opened,

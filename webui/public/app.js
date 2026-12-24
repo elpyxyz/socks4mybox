@@ -448,10 +448,10 @@ function showUsers() {
 }
 
 /** The address others reach this machine at; only looked up when asked. */
+let publicProblem = "";
 async function findPublicAddress(button) {
-  const field = $("#public-address");
   const answer = await whileBusy(button, () =>
-    api("public-address", { again: field.dataset.found === "yes" }).then(
+    api("public-address", { again: true }).then(
       (found) => found,
       (error) => ({
         status: error.status,
@@ -462,16 +462,19 @@ async function findPublicAddress(button) {
       }),
     ),
   );
-  if (answer.error) {
-    if (answer.status === 401) showLogin();
-    field.classList.add("bad");
-    setText(field, answer.error);
-    return;
-  }
-  field.classList.remove("bad");
-  field.dataset.found = "yes";
-  setText(field, answer.address);
-  $("span", button).textContent = "Look up again";
+  if (answer.status === 401) showLogin();
+  publicProblem = answer.error ?? "";
+  if (answer.address) state.public_address = answer.address;
+  showPublicAddress();
+}
+
+/** The address, next to the name and in Connect a program. */
+function showPublicAddress() {
+  const found = state.public_address;
+  setText($("#public-ip"), found);
+  const field = $("#public-address");
+  field.classList.toggle("bad", !found && publicProblem !== "");
+  setText(field, found || publicProblem || "Looking it up…");
 }
 $("#find-public-address").addEventListener("click", (event) =>
   findPublicAddress(event.currentTarget),
@@ -520,6 +523,7 @@ function show() {
   ifChanged("events", state.events, showEvents);
   ifChanged("users", [state.users, state.open_without_users], showUsers);
   showUse();
+  showPublicAddress();
   showDays();
 }
 

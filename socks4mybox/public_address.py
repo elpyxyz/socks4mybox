@@ -3,8 +3,9 @@
 Only the machine's own network cards can be read here, and behind a router
 those carry a private address, which says nothing about how others reach the
 proxy. So the address is asked of a service outside, which sees where the
-request came from. That happens only when the operator asks for it in the web
-UI, and the answer is kept for a while so that a second look costs nothing.
+request came from. That happens while a web UI is open, every half hour, and
+whenever the operator asks for it there, so nobody outside hears from a proxy
+whose web UI nobody looks at.
 """
 
 import asyncio
@@ -24,7 +25,7 @@ SERVICES = (
     "https://icanhazip.com",
 )
 TIMEOUT = 5
-KEPT_SECONDS = 300
+KEPT_SECONDS = 30 * 60
 MOST_BYTES = 100
 
 
@@ -36,6 +37,35 @@ class PublicAddress:
         self._address = ""
         self._asked = 0.0
         self._looking = asyncio.Lock()
+        self._in_background: asyncio.Task | None = None
+
+    @property
+    def known(self) -> str:
+        """The address of the last lookup, or "" if there has been none."""
+        return self._address
+
+    def keep_fresh(self) -> None:
+        """Look the address up, unless that is going on or was done lately.
+
+        It returns at once; the answer lands in ``known``. Call it when the web
+        UI asks for the state, so only an open web UI asks anyone outside.
+        """
+        if self._in_background and not self._in_background.done():
+            return
+        if self._address and time.time() - self._asked < KEPT_SECONDS:
+            return
+        self._in_background = asyncio.create_task(self._quietly())
+
+    def stop(self) -> None:
+        """Give up a lookup that is still going on."""
+        if self._in_background:
+            self._in_background.cancel()
+
+    async def _quietly(self) -> None:
+        try:
+            await self.get()
+        except OSError as error:
+            log.info("cannot find the public address: %s", error)
 
     async def get(self, again: bool = False) -> tuple[str, float]:
         """Return the address and when it was looked up.
