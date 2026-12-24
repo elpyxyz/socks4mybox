@@ -866,6 +866,7 @@ dialog h2 {
 @keyframes fade {
     from {
         opacity: 0;
+        visibility: hidden; /* for screen readers */
     }
 }
 @keyframes pulse {

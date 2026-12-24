@@ -10,6 +10,9 @@ class ApiError extends Error {
   }
 }
 
+const NOT_ANSWERING =
+  "The proxy is not answering. Check that its container is running.";
+
 async function api(path, data) {
   const options = data && {
     method: "POST",
@@ -19,11 +22,8 @@ async function api(path, data) {
   const response = await fetch(`/api/${path}`, options);
   // nginx answers with HTML when the proxy is down.
   const answer = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const fallback =
-      "The proxy is not answering. Check that its container is running.";
-    throw new ApiError(response.status, answer.error ?? fallback);
-  }
+  if (!response.ok)
+    throw new ApiError(response.status, answer.error ?? NOT_ANSWERING);
   return answer;
 }
 
@@ -478,17 +478,20 @@ function showScreen(shown) {
 /** Nobody is logged in; `problem` says why that cannot change now. */
 function showLogin(problem = "") {
   clearTimeout(timer);
+  latest += 1; // an answer still on its way is from the login that ended
+  state = undefined;
   // Connection ids start over when the proxy restarts, which also ends our login.
   for (const row of rows.values()) row.remove();
   rows.clear();
   for (const dialog of document.querySelectorAll("dialog[open]"))
     dialog.close();
   settings.clear();
+  const returned = $("#login").hidden;
   showScreen("login");
   $("#login").classList.toggle("offline", problem !== "");
   setText($("#login .status"), problem ? "Not answering" : "Running");
-  if (problem) $("#login .error").textContent = problem;
-  $("#login input").focus();
+  setText($("#login .error"), problem);
+  if (returned) $("#login input").focus();
 }
 
 function showOffline(offline) {
@@ -518,12 +521,10 @@ async function refresh() {
       showOffline(true);
       show();
     } else {
-      showLogin(
-        "The proxy is not answering. Check that its container is running.",
-      );
+      showLogin(NOT_ANSWERING);
     }
   }
-  if (state) timer = setTimeout(refresh, document.hidden ? 10_000 : 1000);
+  timer = setTimeout(refresh, document.hidden ? 10_000 : 1000);
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("#app").hidden) refresh();
@@ -545,11 +546,14 @@ async function act(path, data) {
 
 /** Show on the button that `work` is going on. */
 async function whileBusy(button, work) {
+  const focused = document.activeElement === button;
   button.disabled = true;
   button.ariaBusy = "true";
   const result = await work();
   button.disabled = false;
   button.ariaBusy = null;
+  // Disabling it took the focus away.
+  if (focused && document.activeElement === document.body) button.focus();
   return result;
 }
 
@@ -560,30 +564,44 @@ function onSubmit(form, submit) {
     const error = await whileBusy($("[data-submit]", form), () =>
       submit(form.elements),
     );
-    $(".error", form).textContent = error;
+    // If the login ended meanwhile, the form is gone and starts over next time.
+    $(".error", form).textContent = form.closest("[hidden]") ? "" : error;
   });
 }
 
 onSubmit($("#login"), async ({ password }) => {
-  const error = await act("login", { password: password.value });
+  let error = await act("login", { password: password.value });
+  // The password was right, but then the proxy stopped answering.
+  if (!error && !state) error = $("#login .error").textContent;
   if (error) password.select();
   else password.form.reset();
   return error;
 });
 
 $("#logout").addEventListener("click", async ({ currentTarget }) => {
-  await whileBusy(currentTarget, () => act("logout", {}));
-  state = undefined;
+  const error = await whileBusy(currentTarget, () => act("logout", {}));
+  if (!error) showLogin();
+  else if (state) toast(`Still logged in. ${error}`);
 });
 
 // Dialogs
 
 function setUpDialog(dialog, submit) {
   const form = $("form", dialog);
+  let closed = 0; // how many times
   $("[data-cancel]", dialog).addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => form.reset());
+  dialog.addEventListener("close", () => {
+    closed += 1;
+    form.reset();
+  });
   onSubmit(form, async (fields) => {
+    const before = closed;
     const error = await submit(fields);
+    if (closed !== before) {
+      // Closed while waiting, and maybe opened again for something else.
+      if (error && state) toast(error);
+      return "";
+    }
     if (!error) dialog.close();
     return error;
   });
@@ -652,6 +670,7 @@ function point(across) {
   showPointed();
 }
 function pointDay(across) {
+  if (!state) return;
   pointedDay = Math.max(0, Math.min(DAYS - 1, Math.floor(across * DAYS)));
   showDays();
 }
