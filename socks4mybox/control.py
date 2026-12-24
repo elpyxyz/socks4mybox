@@ -18,7 +18,7 @@ from collections import deque
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 
-from .limits import Throttle, network
+from .limits import LoginThrottle, Throttle, allowance
 from .server import Socks5Server
 from .users import check_user, save_users
 
@@ -32,6 +32,7 @@ KNOWN_KEPT = 100
 SESSION_SECONDS = 12 * 60 * 60
 MAX_BODY = 16 * 1024
 READ_TIMEOUT = 10
+WRONG_LOGINS_IN_TOTAL = 100
 HISTORY_SECONDS = 120
 
 
@@ -51,18 +52,18 @@ class ControlServer:
         self._password = password.encode()
         self._sessions: dict[str, float] = {}
         self._known: deque[str] = deque(maxlen=KNOWN_KEPT)
-        self._wrong_logins = Throttle()
+        self._wrong_logins = LoginThrottle()
+        self._wrong_in_total = Throttle(WRONG_LOGINS_IN_TOTAL)
         self._started = time.time()
         # Bytes [sent, received] in each of the last seconds, oldest first.
         self._history = deque([[0, 0]] * HISTORY_SECONDS, maxlen=HISTORY_SECONDS)
         self._server: asyncio.Server | None = None
         self._sampler: asyncio.Task | None = None
 
-    async def start(self, path: str) -> None:
+    async def start(self, path: str, mode: int = 0o600) -> None:
+        """Listen on ``path``. ``mode`` decides which other accounts can connect."""
         self._server = await asyncio.start_unix_server(self._serve, path)
-        # The web server runs as another user; who can get here is decided by
-        # who can see the socket's folder, and then by the password.
-        os.chmod(path, 0o666)
+        os.chmod(path, mode)
         self._sampler = asyncio.create_task(self._sample())
 
     async def close(self) -> None:
@@ -169,21 +170,30 @@ class ControlServer:
 
         Wrong passwords are counted by visitor, but Docker can make all visitors
         look like one. So a browser that has logged in before is counted by
-        itself, and others cannot use up its attempts.
+        itself, and others cannot use up its attempts. It also takes them more to
+        lock out anyone if the password is a strong one; see LoginThrottle.
+
+        Who connects to the socket directly can claim to be any visitor, so there is
+        a limit for all of them together as well.
         """
         known = _read_cookie(headers, KNOWN_COOKIE)
         if known not in self._known:
             known = ""
-        visitor = known or network(headers.get("x-real-ip", ""))
-        if self._wrong_logins.blocked(visitor):
+        visitor = known or headers.get("x-real-ip", "")
+        given = _text(data, "password").encode(errors="replace")
+        kind = allowance(given)
+        if self._wrong_logins.refuses(visitor, None, given) or (
+            not known and self._wrong_in_total.blocked(kind, times=kind)
+        ):
             raise HTTPError(
                 HTTPStatus.TOO_MANY_REQUESTS,
                 "Too many attempts. Wait a minute, then try again.",
             )
-        given = _text(data, "password").encode(errors="replace")
         if not hmac.compare_digest(given, self._password):
             log.warning("web UI: wrong password")
-            self._wrong_logins.failed(visitor)
+            self._wrong_logins.failed(visitor, None, given)
+            if not known:
+                self._wrong_in_total.failed(kind)
             raise HTTPError(HTTPStatus.FORBIDDEN, "That password is not right.")
         now = time.time()
         self._sessions = {t: end for t, end in self._sessions.items() if end > now}

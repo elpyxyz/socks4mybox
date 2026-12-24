@@ -7,6 +7,7 @@ import stat
 import tempfile
 
 from socks4mybox.control import ControlServer
+from socks4mybox.limits import Throttle
 from socks4mybox.users import check_user, load_users, save_users
 from tests.test_server import (
     PASSWORD_HELLO,
@@ -117,6 +118,46 @@ class ControlTests(ServerTestCase):
         self.assertEqual((await self.try_password(PASSWORD))[0], 429)
         self.cookie = "socks4mybox-known=guess"
         self.assertEqual((await self.try_password(PASSWORD))[0], 429)
+
+    async def test_made_up_addresses_do_not_allow_endless_guesses(self):
+        _, head, _ = await self.try_password(PASSWORD)
+        known = head.split("Set-Cookie: ")[2].split(";")[0]
+        codes = [
+            (await self.try_password("wrong", f"192.0.2.{number}"))[0]
+            for number in range(110)
+        ]
+        self.assertEqual((codes.count(403), codes.count(429)), (100, 10))
+        self.cookie = known
+        self.assertEqual((await self.try_password(PASSWORD))[0], 200)
+
+    async def test_a_strong_password_works_while_others_guess(self):
+        self.control._password = b"Vr3xkQ9ztLm2yBw8nHc5"
+        for _ in range(12):
+            await self.try_password("wrong")
+        self.assertEqual((await self.try_password("wrong"))[0], 429)
+        self.assertEqual((await self.try_password("Vr3xkQ9ztLm2yBw8nHc5"))[0], 200)
+
+    async def test_long_guesses_are_limited_too(self):
+        codes = [
+            (await self.try_password(f"Password12345678-{number}"))[0]
+            for number in range(105)
+        ]
+        self.assertEqual((codes.count(403), codes.count(429)), (100, 5))
+
+    async def test_long_guesses_from_made_up_addresses_are_limited_too(self):
+        self.control._wrong_in_total = Throttle(2)
+        codes = [
+            (await self.try_password(f"Password12345678-{n}", f"192.0.2.{n}"))[0]
+            for n in range(25)
+        ]
+        self.assertEqual((codes.count(403), codes.count(429)), (20, 5))
+
+    async def test_socket_is_private_unless_told_otherwise(self):
+        self.assertEqual(stat.S_IMODE(os.stat(self.socket).st_mode), 0o600)
+        other = ControlServer(self.proxy, {}, self.users_file, PASSWORD)
+        await other.start(self.socket + "2", 0o666)
+        self.addAsyncCleanup(other.close)
+        self.assertEqual(stat.S_IMODE(os.stat(self.socket + "2").st_mode), 0o666)
 
     async def test_cookie_stays_on_https(self):
         for scheme, secure in (("https", True), ("http", False)):

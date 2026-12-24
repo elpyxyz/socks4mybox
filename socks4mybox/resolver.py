@@ -121,7 +121,13 @@ class Resolver:
         addresses = list(dict.fromkeys((item[0], item[4][0]) for item in found))
         allowed = [address for address in addresses if self._allowed(address[1])]
         if addresses and not allowed:
-            raise RequestError(Reply.NOT_ALLOWED, f"{host!r} has a blocked address")
+            # The client gets the same answer as for a name that does not exist, as
+            # it is not to learn which names there are on a private network.
+            raise RequestError(
+                Reply.HOST_UNREACHABLE,
+                f"{host!r} has a blocked address",
+                Reply.NOT_ALLOWED,
+            )
         return allowed
 
     def _allowed(self, host: str) -> bool:

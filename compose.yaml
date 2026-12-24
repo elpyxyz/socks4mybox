@@ -30,6 +30,8 @@ services:
       - --block-networks=${BLOCK_NETWORKS:-}
       - --users-file=/data/users.txt
       - --control-socket=/run/socks4mybox/control.sock
+      # The web server runs as another user. Only its container sees the socket.
+      - --control-socket-mode=666
     environment:
       SOCKS4MYBOX_UI_PASSWORD: ${UI_PASSWORD:?set UI_PASSWORD in .env}
     ports:
@@ -65,15 +67,16 @@ services:
         condition: service_healthy
     volumes:
       - control:/run/socks4mybox:ro
-    # Not the proxy's network: its clients could reach this container there.
-    networks: [webui]
+      - web:/run/webui
+    # It talks over sockets in volumes only, so nobody can reach it another way.
+    network_mode: none
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/health"]
       interval: 30s
       timeout: 5s
       start_period: 20s
       start_interval: 1s
-    tmpfs: [/tmp]
+    tmpfs: ["/tmp:size=64m"]
 
   caddy:
     <<: *hardened
@@ -91,6 +94,7 @@ services:
     volumes:
       - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy:/data
+      - web:/run/webui:ro
     networks: [webui]
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8088/api/health"]
@@ -107,4 +111,5 @@ networks:
 volumes:
   data: # users.txt, with the proxy's logins
   control: # the socket between the proxy and the web UI
+  web: # the socket between the web UI and Caddy
   caddy: # HTTPS certificates and their keys
