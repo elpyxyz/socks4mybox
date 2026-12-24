@@ -18,12 +18,17 @@ from collections import deque
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 
+from .limits import Throttle, network
 from .server import Socks5Server
 from .users import check_user, save_users
 
 log = logging.getLogger(__name__)
 
 COOKIE = "socks4mybox"
+# Marks a browser that has logged in before; see _log_in.
+KNOWN_COOKIE = "socks4mybox-known"
+KNOWN_SECONDS = 365 * 24 * 60 * 60
+KNOWN_KEPT = 100
 SESSION_SECONDS = 12 * 60 * 60
 MAX_BODY = 16 * 1024
 READ_TIMEOUT = 10
@@ -45,6 +50,8 @@ class ControlServer:
         self._users_file = users_file
         self._password = password.encode()
         self._sessions: dict[str, float] = {}
+        self._known: deque[str] = deque(maxlen=KNOWN_KEPT)
+        self._wrong_logins = Throttle()
         self._started = time.time()
         # Bytes [sent, received] in each of the last seconds, oldest first.
         self._history = deque([[0, 0]] * HISTORY_SECONDS, maxlen=HISTORY_SECONDS)
@@ -78,7 +85,7 @@ class ControlServer:
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        extra = {}
+        extra = []
         try:
             async with asyncio.timeout(READ_TIMEOUT):
                 method, path, headers, body = await _read_request(reader)
@@ -100,7 +107,7 @@ class ControlServer:
             f"Content-Length: {len(content)}",
             "Cache-Control: no-store",
             "Connection: close",
-            *(f"{name}: {value}" for name, value in extra.items()),
+            *(f"{name}: {value}" for name, value in extra),
         ]
         with contextlib.suppress(OSError):
             writer.write("\r\n".join(lines).encode() + b"\r\n\r\n" + content)
@@ -109,9 +116,9 @@ class ControlServer:
 
     def _route(
         self, method: str, path: str, headers: dict[str, str], body: bytes
-    ) -> tuple[HTTPStatus, dict, dict[str, str]]:
+    ) -> tuple[HTTPStatus, dict, list[tuple[str, str]]]:
         if (method, path) == ("GET", "/api/health"):
-            return HTTPStatus.OK, {"ok": True}, {}
+            return HTTPStatus.OK, {"ok": True}, []
 
         data = {}
         if method == "POST":
@@ -127,19 +134,23 @@ class ControlServer:
                 raise HTTPError(HTTPStatus.BAD_REQUEST, "Send a JSON object.")
 
         if (method, path) == ("POST", "/api/login"):
-            cookie = _cookie(self._log_in(data), SESSION_SECONDS, headers)
-            return HTTPStatus.OK, {}, {"Set-Cookie": cookie}
+            session, known = self._log_in(data, headers)
+            cookies = [
+                _cookie(COOKIE, session, SESSION_SECONDS, headers),
+                _cookie(KNOWN_COOKIE, known, KNOWN_SECONDS, headers),
+            ]
+            return HTTPStatus.OK, {}, [("Set-Cookie", cookie) for cookie in cookies]
 
-        token = _session_token(headers)
+        token = _read_cookie(headers, COOKIE)
         if self._sessions.get(token, 0) < time.time():
             raise HTTPError(HTTPStatus.UNAUTHORIZED, "Log in first.")
 
         match method, path:
             case "GET", "/api/state":
-                return HTTPStatus.OK, self._state(), {}
+                return HTTPStatus.OK, self._state(), []
             case "POST", "/api/logout":
                 del self._sessions[token]
-                return HTTPStatus.OK, {}, {"Set-Cookie": _cookie("", 0, headers)}
+                return HTTPStatus.OK, {}, [("Set-Cookie", _cookie(COOKIE, "", 0, headers))]
             case "POST", "/api/users/save":
                 self._save_user(data)
             case "POST", "/api/users/remove":
@@ -151,19 +162,37 @@ class ControlServer:
                 self._proxy.disconnect(connection_id)
             case _:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
-        return HTTPStatus.OK, {}, {}
+        return HTTPStatus.OK, {}, []
 
-    def _log_in(self, data: dict) -> str:
-        """Check the password; return a new session's token."""
+    def _log_in(self, data: dict, headers: dict[str, str]) -> tuple[str, str]:
+        """Check the password; return tokens for the session and for the browser.
+
+        Wrong passwords are counted by visitor, but Docker can make all visitors
+        look like one. So a browser that has logged in before is counted by
+        itself, and others cannot use up its attempts.
+        """
+        known = _read_cookie(headers, KNOWN_COOKIE)
+        if known not in self._known:
+            known = ""
+        visitor = known or network(headers.get("x-real-ip", ""))
+        if self._wrong_logins.blocked(visitor):
+            raise HTTPError(
+                HTTPStatus.TOO_MANY_REQUESTS,
+                "Too many attempts. Wait a minute, then try again.",
+            )
         given = _text(data, "password").encode(errors="replace")
         if not hmac.compare_digest(given, self._password):
             log.warning("web UI: wrong password")
+            self._wrong_logins.failed(visitor)
             raise HTTPError(HTTPStatus.FORBIDDEN, "That password is not right.")
         now = time.time()
         self._sessions = {t: end for t, end in self._sessions.items() if end > now}
         token = secrets.token_urlsafe(32)
         self._sessions[token] = now + SESSION_SECONDS
-        return token
+        if not known:
+            known = secrets.token_urlsafe(32)
+            self._known.append(known)
+        return token, known
 
     def _state(self) -> dict:
         proxy = self._proxy
@@ -248,16 +277,16 @@ def _text(data: dict, name: str) -> str:
     return value
 
 
-def _session_token(headers: dict[str, str]) -> str:
+def _read_cookie(headers: dict[str, str], name: str) -> str:
     try:
-        cookie = SimpleCookie(headers.get("cookie", "")).get(COOKIE)
+        cookie = SimpleCookie(headers.get("cookie", "")).get(name)
     except CookieError:
         return ""
     return cookie.value if cookie else ""
 
 
-def _cookie(token: str, seconds: int, headers: dict[str, str]) -> str:
-    cookie = f"{COOKIE}={token}; Path=/api; Max-Age={seconds}; HttpOnly; SameSite=Strict"
+def _cookie(name: str, token: str, seconds: int, headers: dict[str, str]) -> str:
+    cookie = f"{name}={token}; Path=/api; Max-Age={seconds}; HttpOnly; SameSite=Strict"
     # Set by Caddy when the browser came over HTTPS.
     if headers.get("x-forwarded-proto") == "https":
         cookie += "; Secure"

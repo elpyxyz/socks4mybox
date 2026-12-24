@@ -92,6 +92,32 @@ class ControlTests(ServerTestCase):
                 self.assertEqual(status, 403)
                 self.assertNotIn("Set-Cookie", head)
 
+    async def try_password(self, password, visitor="192.0.2.1"):
+        body = json.dumps({"password": password}).encode()
+        return await self.raw(
+            f"POST /api/login HTTP/1.0\r\nCookie: {self.cookie}\r\nX-Real-IP: {visitor}\r\n"
+            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode()
+            + body
+        )
+
+    async def test_guessing_is_limited_but_not_for_browsers_that_logged_in(self):
+        _, head, _ = await self.try_password(PASSWORD)
+        cookies = [line for line in head.split("\r\n") if line.startswith("Set-Cookie")]
+        self.assertEqual(len(cookies), 2)
+        for _ in range(10):
+            self.assertEqual((await self.try_password("wrong"))[0], 403)
+        self.assertEqual((await self.try_password(PASSWORD))[0], 429)
+        self.assertEqual((await self.try_password(PASSWORD, "192.0.2.2"))[0], 200)
+
+        self.cookie = "; ".join(c.split(": ")[1].split(";")[0] for c in cookies)
+        self.assertEqual((await self.try_password(PASSWORD))[0], 200)
+        # Neither a made-up cookie nor a real one allows endless guesses.
+        for _ in range(10):
+            self.assertEqual((await self.try_password("wrong"))[0], 403)
+        self.assertEqual((await self.try_password(PASSWORD))[0], 429)
+        self.cookie = "socks4mybox-known=guess"
+        self.assertEqual((await self.try_password(PASSWORD))[0], 429)
+
     async def test_cookie_stays_on_https(self):
         for scheme, secure in (("https", True), ("http", False)):
             with self.subTest(scheme=scheme):

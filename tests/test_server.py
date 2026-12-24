@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import socket
 import struct
+import time
 import unittest
 from unittest import mock
 
@@ -33,6 +34,8 @@ def free_port():
 
 class ServerTestCase(unittest.IsolatedAsyncioTestCase):
     async def start_proxy(self, **options):
+        # The targets of most tests are on this machine.
+        options = {"allow_private": True} | options
         proxy = Socks5Server("127.0.0.1", 0, **options)
         await proxy.start()
         self.addAsyncCleanup(proxy.close)
@@ -175,27 +178,25 @@ class FailureTests(ServerTestCase):
 
     async def test_unresolvable_name(self):
         error = socket.gaierror(socket.EAI_NONAME, "unknown")
-        with mock.patch("asyncio.open_connection", wraps=asyncio.open_connection) as m:
-            real = m._mock_wraps
+        real = socket.getaddrinfo
 
-            async def fake(host, *args, **kwargs):
-                if host == "nowhere.invalid":
-                    raise error
-                return await real(host, *args, **kwargs)
+        def fake(host, *args, **options):
+            if host == "nowhere.invalid":
+                raise error
+            return real(host, *args, **options)
 
-            m.side_effect = fake
+        with mock.patch("socket.getaddrinfo", fake):
             await self.assert_refused(domain_request(80, b"nowhere.invalid"), 4)
 
     async def test_connect_timeout(self):
-        with mock.patch("asyncio.open_connection", wraps=asyncio.open_connection) as m:
-            real = m._mock_wraps
+        real = socket.getaddrinfo
 
-            async def fake(host, *args, **kwargs):
-                if host == "slow.invalid":
-                    await asyncio.sleep(60)
-                return await real(host, *args, **kwargs)
+        def fake(host, *args, **options):
+            if host == "slow.invalid":
+                time.sleep(0.3)
+            return real(host, *args, **options)
 
-            m.side_effect = fake
+        with mock.patch("socket.getaddrinfo", fake):
             await self.assert_refused(
                 domain_request(80, b"slow.invalid"), 4, connect_timeout=0.05
             )

@@ -16,13 +16,10 @@ async function api(path, data) {
     body: JSON.stringify(data),
   };
   const response = await fetch(`/api/${path}`, options);
-  // nginx answers with HTML when the proxy is down or it limits login attempts.
+  // nginx answers with HTML when the proxy is down.
   const answer = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const fallback =
-      response.status === 429
-        ? "Too many attempts. Wait a minute, then try again."
-        : "The proxy is not answering. Check that its container is running.";
+    const fallback = "The proxy is not answering. Check that its container is running.";
     throw new ApiError(response.status, answer.error ?? fallback);
   }
   return answer;
@@ -130,8 +127,11 @@ function showConnections() {
 function describe(event) {
   if (event.kind === "login") {
     const text =
-      { "wrong login": "Wrong username or password", "GSSAPI login refused": "Kerberos login refused" }[event.detail] ??
-      "Did not offer a login";
+      {
+        "wrong login": "Wrong username or password",
+        "too many wrong logins": "Too many wrong passwords, blocked for a minute",
+        "GSSAPI login refused": "Kerberos login refused",
+      }[event.detail] ?? "Did not offer a login";
     return element("td", { className: "bad", textContent: text });
   }
   if (event.kind === "failed") {

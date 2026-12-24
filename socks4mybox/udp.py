@@ -3,7 +3,6 @@
 import asyncio
 import contextlib
 import errno
-import ipaddress
 import logging
 import random
 import socket
@@ -12,18 +11,22 @@ from collections.abc import Callable, Sequence
 
 from . import protocol
 from .protocol import ProtocolError, Reply, RequestError
+from .resolver import Resolver
 
 log = logging.getLogger(__name__)
 
-# How long a client's port must be quiet before another port of the same
-# address may take over. NATs, Docker's included, move idle clients to a new one.
-REBIND_AFTER = 30
+# Datagrams carry no login, so all that ties them to the client is the address and
+# port they come from. The first port to send gets the relay. If another one of the
+# same address turns up soon after that, or once the first is quiet, there is no
+# telling which is the client, and the relay ends. In between, it is ignored.
+SETTLED_AFTER = 10
+QUIET_AFTER = 30
 # Datagrams are dropped, as a busy network would, rather than queued beyond this.
-SEND_BUFFER = 1024 * 1024
+SEND_BUFFER = 256 * 1024
 NAME_LIFETIME = 60
 NAMES_KEPT = 256
 LOOKUPS_AT_ONCE = 4
-WAITING_PER_NAME = 32
+WAITING_BYTES = 256 * 1024
 
 
 class _Endpoint(asyncio.DatagramProtocol):
@@ -41,27 +44,40 @@ class UdpRelay:
     """Two sides: ``port``, where the client sends, and sockets facing out.
 
     ``count_sent`` is called with a payload's size, host and port,
-    ``count_received`` with its size.
+    ``count_received`` with its size. ``end_disputed`` is called when the client
+    can no longer be told from someone else at its address. ``client_port`` is 0
+    unless the client said where it will send from, and ``owner`` is whose share
+    of the name lookups to use.
     """
 
     def __init__(
         self,
         client_host: str,
+        client_port: int,
+        resolver: Resolver,
+        owner: str,
         count_sent: Callable[[int, str, int], None],
         count_received: Callable[[int], None],
+        end_disputed: Callable[[], None],
     ) -> None:
         self.port = 0
         self._client_host = client_host
+        self._client_port = client_port
+        self._resolver = resolver
+        self._owner = owner
         self._client: tuple | None = None
+        self._first_heard = 0.0
         self._last_heard = 0.0
         self._count_sent = count_sent
         self._count_received = count_received
+        self._end_disputed = end_disputed
         self._inside: asyncio.DatagramTransport | None = None
         self._outside: dict[int, asyncio.DatagramTransport] = {}
         # Looked-up names: the address family, the address and when it expires.
         self._names: dict[str, tuple[int, str, float]] = {}
         # Datagrams, as port and payload, waiting for their name's lookup.
         self._waiting: dict[str, list[tuple[int, bytes]]] = {}
+        self._waiting_bytes = 0
         self._lookups: set[asyncio.Task] = set()
 
     async def open(
@@ -95,29 +111,41 @@ class UdpRelay:
     def _from_client(self, data: bytes, source: tuple) -> None:
         if source[0] != self._client_host:
             return
+        if self._client_port and source[1] != self._client_port:
+            return
         now = time.monotonic()
-        if source != self._client:
-            if self._client and now - self._last_heard < REBIND_AFTER:
-                return
+        if self._client is None:
             self._client = source
+            self._first_heard = now
+        elif source != self._client:
+            settled = now - self._first_heard >= SETTLED_AFTER
+            quiet = now - self._last_heard >= QUIET_AFTER
+            if quiet or not settled:
+                self.close()
+                self._end_disputed()
+            return
         self._last_heard = now
         try:
             host, port, payload = protocol.decode_datagram(data)
-        except ProtocolError as error:
+            address = self._resolver.address(host)
+        except (ProtocolError, RequestError) as error:
             log.debug("datagram dropped: %s", error)
             return
 
         # Only true addresses go straight to a socket: given a name, it would hold
         # up everyone while it looks that up.
-        if family := _address_family(host):
-            self._send(family, host, port, payload)
+        if address:
+            self._send(*address, port, payload)
         elif (known := self._names.get(host)) and known[2] > now:
             self._send(known[0], known[1], port, payload)
+        elif self._waiting_bytes + len(payload) > WAITING_BYTES:
+            return
         elif host in self._waiting:
-            if len(self._waiting[host]) < WAITING_PER_NAME:
-                self._waiting[host].append((port, payload))
+            self._waiting[host].append((port, payload))
+            self._waiting_bytes += len(payload)
         elif len(self._waiting) < LOOKUPS_AT_ONCE:
             self._waiting[host] = [(port, payload)]
+            self._waiting_bytes += len(payload)
             lookup = asyncio.create_task(self._look_up(host))
             self._lookups.add(lookup)
             lookup.add_done_callback(self._lookups.discard)
@@ -127,23 +155,21 @@ class UdpRelay:
 
     async def _look_up(self, host: str) -> None:
         try:
-            found = await asyncio.get_running_loop().getaddrinfo(
-                host, None, type=socket.SOCK_DGRAM
-            )
-        except (OSError, ValueError) as error:
-            # ValueError covers names that cannot be encoded for a DNS lookup.
+            found = await self._resolver.look_up(host, self._owner)
+        except (OSError, ValueError, RequestError) as error:
             log.debug("datagrams to %r dropped: %s", host, error)
             return
         finally:
             waiting = self._waiting.pop(host)
-        for family, _type, _protocol, _name, address in found:
+            self._waiting_bytes -= sum(len(payload) for _, payload in waiting)
+        for family, address in found:
             if family in self._outside:
                 if len(self._names) >= NAMES_KEPT:
                     self._names.clear()
                 expires = time.monotonic() + NAME_LIFETIME
-                self._names[host] = family, address[0], expires
+                self._names[host] = family, address, expires
                 for port, payload in waiting:
-                    self._send(family, address[0], port, payload)
+                    self._send(family, address, port, payload)
                 return
 
     def _send(self, family: int, host: str, port: int, payload: bytes) -> None:
@@ -156,16 +182,6 @@ class UdpRelay:
         if self._client:
             _send(self._inside, protocol.encode_datagram(*source[:2], data), self._client)
             self._count_received(len(data))
-
-
-def _address_family(host: str) -> int | None:
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return None
-    if address.version == 4:
-        return socket.AF_INET
-    return None if address.scope_id else socket.AF_INET6
 
 
 def _bind(family: int, address: tuple, ports: Sequence[int] | None) -> socket.socket:

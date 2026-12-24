@@ -27,6 +27,7 @@ Both ports are open to this machine only. `.env` can change that, and the ports:
 | `SOCKS_BIND`, `SOCKS_PORT` | `127.0.0.1`, `1080` | where the proxy listens |
 | `UDP_PORTS` | `20000-20099` | where it takes UDP (below) |
 | `UDP_ADDRESS` | same as `SOCKS_BIND` | where programs should send UDP (below) |
+| `PRIVATE_NETWORK` | `block` | `allow` lets programs reach your own network too |
 | `UI_BIND`, `UI_PORT` | `127.0.0.1`, `8088` | where the web UI listens |
 
 ### Use the web UI from elsewhere
@@ -74,11 +75,28 @@ a tool that sends all of a machine's traffic through a SOCKS5 proxy can help.
 - Traffic numbers and recent activity are kept in memory, so a restart clears
   them and logs you out of the web UI.
 - Docker may show its own gateway address instead of a client's real one.
-- Inside a container, `localhost` is the container. To reach a service on the
-  host through the proxy, use the host's own address.
+- Programs can reach the internet through the proxy, but not this machine or other
+  devices on your network. `PRIVATE_NETWORK=allow` changes that. Even then
+  `localhost` is the container: for a service on the host, use the host's own
+  address. A public address of your own counts as internet and is not blocked.
 
 The colors are all in `webui/public/palette.css`, except the two in the logo,
 `webui/public/icon.svg`.
+
+### Limits
+
+| What | Limit |
+| --- | --- |
+| Wrong passwords for one user from one address | 10 a minute, then that user is blocked from there for up to a minute |
+| Wrong passwords for the web UI from one visitor | the same, but a browser that has logged in before is counted separately until the proxy restarts |
+| Connections per user | 500 |
+| UDP ports per user | half of `UDP_PORTS` |
+| Clients from one address that have not logged in yet | 200 |
+| Memory and logs per container | 512 MB and 30 MB |
+
+UDP itself carries no login. Your program's UDP port belongs to the first sender
+at its address, and the proxy ends the session when it cannot tell the program
+from someone else there. A program that was quiet for long may have to reconnect.
 
 ### How it fits together
 
@@ -118,8 +136,8 @@ Two things to know before you expose it:
 
 - SOCKS5 does not encrypt anything, including the login. Across a network you do
   not trust, run it through a VPN or an SSH tunnel.
-- Clients can reach whatever the proxy's machine can reach, including services on
-  its own `localhost` and private network.
+- Clients can reach the internet only. With `--private-network allow` they can
+  also reach services on the machine's own `localhost` and private network.
 
 For UDP the proxy also listens on a free port for each program that asks for it.
 Behind a firewall or NAT, fix them with `--udp-ports 20000-20099`, and behind a
