@@ -611,14 +611,20 @@ th[aria-sort]:not([aria-sort="none"]) button.sort {
     color: var(--text-muted);
 }
 /* A user's row, with their connections indented under it. */
-#connections tr.group td {
+#connections tr.group td,
+#activity tr.group td {
     font-weight: 600;
 }
-#connections tr.group td small {
+#activity tr.group td small {
+    display: block;
+}
+#connections tr.group td small,
+#activity tr.group td small {
     font-weight: 400;
     color: var(--text-muted);
 }
-#connections tbody tr:not(.group, .details) td:first-child {
+#connections tbody tr:not(.group, .details) td:first-child,
+#activity tbody tr:not(.group) td:first-child {
     padding-left: 1.1rem;
 }
 @container (max-width: 45rem) {
@@ -727,6 +733,17 @@ tr.details button {
         translate: 0 -50%;
         width: auto;
     }
+    /* The fold button goes beside the group's lines, as Details does. */
+    #activity tbody tr.group {
+        padding-right: 5.5rem;
+    }
+    #activity tbody tr.group td:last-child {
+        position: absolute;
+        right: 0;
+        top: 50%;
+        translate: 0 -50%;
+        width: auto;
+    }
     /* The program and the destination each take a line of their own. */
     #connections tbody td:first-child,
     #connections tbody td:nth-child(2) {
@@ -742,7 +759,8 @@ tr.details button {
         display: inline;
     }
     /* Side by side on one line, so they need a gap between them. */
-    #connections tbody td:first-child small {
+    #connections tbody td:first-child small,
+    #activity tbody td:first-child small {
         margin-left: 0.4rem;
     }
     #connections tbody tr.group td:first-child {
