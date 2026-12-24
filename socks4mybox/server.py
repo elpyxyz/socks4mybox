@@ -167,10 +167,10 @@ class Socks5Server:
             sys.maxsize if udp_ports is None else max(1, len(udp_ports) // 2)
         )
         self._resolver = Resolver()
+        self._wrong_logins = LoginThrottle()
         self.configure(settings)
         self._password_checkers = ThreadPoolExecutor(PASSWORD_CHECKERS, "password")
         self._checking: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
-        self._wrong_logins = LoginThrottle()
         self._handshakes = Queue()
         self._crowd_logged = float("-inf")
         self._sessions = Shares()
@@ -213,6 +213,7 @@ class Socks5Server:
     def configure(self, settings: Settings) -> None:
         """Use other settings from now on. Open connections stay open."""
         self.settings = settings
+        self._wrong_logins.configure(settings.wrong_passwords)
         blocked = settings.block_networks
         if settings.udp_address and not settings.allow_private:
             # It leads to this machine, though the system may not know, as in Docker.
@@ -238,7 +239,7 @@ class Socks5Server:
         The first user also ends what was opened when nobody had to log in.
         """
         self._users[name.encode()] = Secret(password=password)
-        self._wrong_logins = LoginThrottle()
+        self._wrong_logins = LoginThrottle(self.settings.wrong_passwords)
         self._disconnect_user(name)
         self._disconnect_user(None)
 
