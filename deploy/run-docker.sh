@@ -45,7 +45,8 @@ case $(printf %s "$line" | tr -d '[:space:]') in
     ;;
 esac
 
-docker compose up -d --build --wait --wait-timeout 180 ||
+# --remove-orphans stops containers that older versions had and this one does not.
+docker compose up -d --build --remove-orphans --wait --wait-timeout 180 ||
     fail "the start failed. The reason is above, or in: docker compose logs"
 
 proxy=$(docker compose exec -T proxy sh -c \

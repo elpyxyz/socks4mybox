@@ -55,6 +55,18 @@ jobs:
         run: |
           ./deploy/run-docker.sh
           $FETCH socks5h://127.0.0.1:1080 https://example.com
+      - name: The web UI, with a visitor who claims a new address for every guess
+        run: |
+          curl -sS --fail -D- -o /dev/null http://127.0.0.1:8088/ | grep -i '^content-security-policy:'
+          for i in $(seq 11); do
+            status=$(curl -sS -o /dev/null -w '%{http_code}' -H "X-Real-IP: 192.0.2.$i" \
+              -H "X-Forwarded-For: 192.0.2.$i" --json '{"password":"wrong"}' \
+              http://127.0.0.1:8088/api/login)
+          done
+          if [ "$status" != 429 ]; then
+            echo "Faked addresses got around the limit on wrong passwords: $status"
+            exit 1
+          fi
       - name: Docker again, open to other machines but without users
         run: |
           sed -i 's/^SOCKS_BIND=.*/SOCKS_BIND=0.0.0.0/' .env

@@ -181,7 +181,7 @@ class ControlServer:
             )
             sent, received = self._proxy.sent, self._proxy.received
 
-    # HTTP: one request per connection, which is how nginx talks to us.
+    # HTTP: one request per connection, which is how Caddy talks to us.
 
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter

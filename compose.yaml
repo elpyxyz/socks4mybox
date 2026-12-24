@@ -1,7 +1,7 @@
-# The proxy, its web UI, and Caddy in front of the web UI. Start them with
+# The proxy, and Caddy, which serves the proxy's web UI. Start them with
 # deploy/run-docker.sh, or copy .env.example to .env, set UI_PASSWORD, then:
 #
-#   docker compose up -d --build
+#   docker compose up -d --build --remove-orphans
 
 name: socks4mybox
 
@@ -34,7 +34,7 @@ services:
       # From before there was a database. Its users are moved over once.
       - --users-file=/data/users.txt
       - --control-socket=/run/socks4mybox/control.sock
-      # The web server runs as another user. Only its container sees the socket.
+      # Caddy runs as another user. Only its container sees the socket.
       - --control-socket-mode=666
     environment:
       SOCKS4MYBOX_UI_PASSWORD: ${UI_PASSWORD:?set UI_PASSWORD in .env}
@@ -70,42 +70,22 @@ services:
       start_interval: 1s
     init: true
 
-  webui:
-    <<: *hardened
-    build: webui
-    depends_on:
-      proxy:
-        condition: service_healthy
-    volumes:
-      - control:/run/socks4mybox:ro
-      - web:/run/webui
-    # It talks over sockets in volumes only, so nobody can reach it another way.
-    network_mode: none
-    healthcheck:
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/api/health"]
-      interval: 30s
-      timeout: 5s
-      start_period: 20s
-      start_interval: 1s
-    tmpfs: ["/tmp:size=64m"]
-
   caddy:
     <<: *hardened
-    image: caddy:2.11-alpine
+    build: webui
     extends:
-      file: caddy/ports.yaml
+      file: webui/ports.yaml
       service: caddy${UI_DOMAIN:+-https}
     depends_on:
-      webui:
+      proxy:
         condition: service_healthy
     environment:
       UI_DOMAIN: ${UI_DOMAIN:-}
     ports:
       - "${UI_BIND:-127.0.0.1}:${UI_PORT:-8088}:8088"
     volumes:
-      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy:/data
-      - web:/run/webui:ro
+      - control:/run/socks4mybox:ro
     networks: [webui]
     healthcheck:
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8088/api/health"]
@@ -121,6 +101,5 @@ networks:
 
 volumes:
   data: # the database: users, traffic and recent activity
-  control: # the socket between the proxy and the web UI
-  web: # the socket between the web UI and Caddy
+  control: # the socket between the proxy and Caddy
   caddy: # HTTPS certificates and their keys

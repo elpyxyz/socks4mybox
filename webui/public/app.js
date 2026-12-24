@@ -20,7 +20,7 @@ async function api(path, data) {
     body: JSON.stringify(data),
   };
   const response = await fetch(`/api/${path}`, options);
-  // nginx answers with HTML when the proxy is down.
+  // Caddy answers without JSON when the proxy is down.
   const answer = await response.json().catch(() => ({}));
   if (!response.ok)
     throw new ApiError(response.status, answer.error ?? NOT_ANSWERING);
@@ -183,7 +183,7 @@ function tableRow(...cells) {
 
 /** A small button in a list; `label` also says what it is for. */
 function smallButton(text, label, click, quiet) {
-  quietStr = "quiet";
+  let quietStr = "quiet";
   if (quiet !== true) {
     quietStr = "";
   }
