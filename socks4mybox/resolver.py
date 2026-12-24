@@ -67,10 +67,8 @@ def _parse(host: str) -> Address | None:
 class Resolver:
     """Clients never reach ``block_networks``, whatever ``allow_private`` says."""
 
-    def __init__(
-        self, allow_private: bool, block_networks: Collection[Network] = ()
-    ) -> None:
-        self.configure(allow_private, block_networks)
+    def __init__(self) -> None:
+        self.configure(allow_private=False, block_networks=())
         self._local_networks: list[Network] | None = None
         self._local_until = 0.0
         self._threads = ThreadPoolExecutor(THREADS, thread_name_prefix="lookup")

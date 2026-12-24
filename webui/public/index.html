@@ -25,7 +25,7 @@
         <h2>Log in</h2>
         <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
         <p class="error" role="alert"></p>
-        <button>Log in</button>
+        <button data-submit>Log in</button>
       </div>
     </form>
 
@@ -43,7 +43,7 @@
       <p id="offline" role="alert" hidden>The proxy is not answering. These are the last known numbers; still trying.</p>
 
       <main id="dashboard">
-        <section id="traffic" data-in="now" aria-label="Traffic">
+        <section data-in="now" aria-label="Traffic">
           <canvas id="cloth" aria-hidden="true"></canvas>
           <div class="reading">
             <p class="rate received"><span></span><strong></strong></p>

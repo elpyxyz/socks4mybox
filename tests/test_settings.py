@@ -1,15 +1,10 @@
-import contextlib
-import os
-import sqlite3
-import tempfile
 import unittest
 
 from socks4mybox.control import ControlServer
 from socks4mybox.database import Database
 from socks4mybox.settings import MOST_BLOCKED_NETWORKS, Settings
-from tests import test_control
-from tests.test_control import PASSWORD
-from tests.test_server import ServerTestCase, ipv4_request
+from tests.test_control import PASSWORD, ControlTestCase
+from tests.test_server import ipv4_request
 
 NEW_PASSWORD = "a much better one"
 
@@ -50,14 +45,7 @@ class SettingsTests(unittest.TestCase):
                 Settings().changed({name: value})
 
 
-class SettingsApiTests(ServerTestCase):
-    asyncSetUp = test_control.ControlTests.asyncSetUp
-    raw = test_control.ControlTests.raw
-    call = test_control.ControlTests.call
-    log_in = test_control.ControlTests.log_in
-    socks_login = test_control.ControlTests.socks_login
-    try_password = test_control.ControlTests.try_password
-
+class SettingsApiTests(ControlTestCase):
     async def save(self, **changes):
         status, _, answer = await self.call("settings/save", changes)
         self.assertEqual(status, 200, answer)
@@ -75,7 +63,7 @@ class SettingsApiTests(ServerTestCase):
         port = await self.start_echo()
 
         async def reply():
-            stream, _ = await self.socks_login("alice", "s3cret")
+            stream, _ = await self.socks_login(self.proxy, "alice", "s3cret")
             return (await self.exchange(stream, ipv4_request(port), 10))[1]
 
         self.assertEqual(await reply(), 0)
@@ -133,8 +121,8 @@ class SettingsApiTests(ServerTestCase):
 
     async def test_no_udp_address_means_the_one_it_started_with(self):
         proxy, control = await self.restart(udp_address="192.0.2.7")
-        control._save_settings({"udp_address": "192.0.2.8"})
-        control._save_settings({"udp_address": ""})
+        await control._save_settings({"udp_address": "192.0.2.8"})
+        await control._save_settings({"udp_address": ""})
         self.assertEqual(proxy.settings.udp_address, "192.0.2.7")
 
     async def test_limits_that_no_longer_go_together_are_dropped(self):
@@ -195,19 +183,3 @@ class SettingsApiTests(ServerTestCase):
             await self.call("password", {"current": "wrong", "new": NEW_PASSWORD})
         answer = await self.call("password", {"current": PASSWORD, "new": NEW_PASSWORD})
         self.assertEqual(answer[0], 429)
-
-
-class UpgradeTests(ServerTestCase):
-    async def test_a_database_of_version_1_keeps_its_users(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, "proxy.db")
-            Database(path, lambda: {"alice": "s3cret"}).close()
-            with contextlib.closing(sqlite3.connect(path)) as old:
-                old.execute("DROP TABLE settings")
-                old.execute("PRAGMA user_version = 1")
-            with contextlib.closing(Database(path, lambda: self.fail("not new"))) as new:
-                self.assertEqual(list(new.users()), ["alice"])
-                self.assertEqual(new.settings(), {})
-                new.save_settings({"a": ("1", "2")})
-            with contextlib.closing(Database(path)) as again:
-                self.assertEqual(again.settings(), {"a": ("1", "2")})

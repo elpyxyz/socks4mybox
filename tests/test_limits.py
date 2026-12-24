@@ -14,11 +14,9 @@ from socks4mybox.local import is_own_address, local_networks
 from socks4mybox.resolver import is_public
 from socks4mybox.server import _open_first
 from tests.test_server import (
-    PASSWORD_HELLO,
     ServerTestCase,
     domain_request,
     ipv4_request,
-    login,
 )
 from tests.test_udp import ASSOCIATE, UdpTestCase, datagram
 
@@ -86,30 +84,22 @@ class PublicAddressTests(unittest.TestCase):
                 self.assertFalse(is_public(address))
 
 
-class LimitTestCase(ServerTestCase):
-    async def log_in(self, proxy, name, password):
-        stream = await self.dial(proxy)
-        await self.exchange(stream, PASSWORD_HELLO, 2)
-        answer = await self.exchange(stream, login(name.encode(), password.encode()), 2)
-        return stream, answer[1] == 0
-
-
-class LoginLimitTests(LimitTestCase):
+class LoginLimitTests(ServerTestCase):
     async def test_guessing_stops_even_the_right_password(self):
         proxy = await self.start_proxy(users=USERS)
         for number in range(10):
-            self.assertFalse((await self.log_in(proxy, "alice", f"guess{number}"))[1])
-        self.assertFalse((await self.log_in(proxy, "alice", "s3cret"))[1])
+            self.assertFalse((await self.socks_login(proxy, "alice", f"guess{number}"))[1])
+        self.assertFalse((await self.socks_login(proxy, "alice", "s3cret"))[1])
         self.assertEqual(proxy.events[-1].detail, "too many wrong logins")
         # Someone else behind the same address is not affected.
-        self.assertTrue((await self.log_in(proxy, "bob", "s3cret"))[1])
+        self.assertTrue((await self.socks_login(proxy, "bob", "s3cret"))[1])
 
     async def test_new_password_lifts_the_block(self):
         proxy = await self.start_proxy(users=USERS)
         for _ in range(10):
-            await self.log_in(proxy, "alice", "guess")
+            await self.socks_login(proxy, "alice", "guess")
         proxy.set_user("alice", "new")
-        self.assertTrue((await self.log_in(proxy, "alice", "new"))[1])
+        self.assertTrue((await self.socks_login(proxy, "alice", "new"))[1])
 
 
     async def test_a_strong_password_works_while_others_guess(self):
@@ -117,10 +107,10 @@ class LoginLimitTests(LimitTestCase):
         proxy = await self.start_proxy(users=USERS | {"carol": strong})
         for name in ("alice", "carol"):
             for number in range(15):
-                await self.log_in(proxy, name, f"guess{number}")
-        self.assertTrue((await self.log_in(proxy, "carol", strong))[1])
-        self.assertFalse((await self.log_in(proxy, "carol", strong[::-1]))[1])
-        self.assertFalse((await self.log_in(proxy, "alice", "s3cret"))[1])
+                await self.socks_login(proxy, name, f"guess{number}")
+        self.assertTrue((await self.socks_login(proxy, "carol", strong))[1])
+        self.assertFalse((await self.socks_login(proxy, "carol", strong[::-1]))[1])
+        self.assertFalse((await self.socks_login(proxy, "alice", "s3cret"))[1])
 
     def test_which_passwords_may_be_tried_more_often(self):
         for password in (b"", b"s3cret", b"a" * 40, b"password" * 3, b"Vr3xkQ9ztLm2yBw"):
@@ -146,8 +136,8 @@ class LoginLimitTests(LimitTestCase):
         password = "Password12345678"
         proxy = await self.start_proxy(users={"alice": password})
         for number in range(100):
-            await self.log_in(proxy, "alice", f"{password}-{number}")
-        self.assertFalse((await self.log_in(proxy, "alice", password))[1])
+            await self.socks_login(proxy, "alice", f"{password}-{number}")
+        self.assertFalse((await self.socks_login(proxy, "alice", password))[1])
         self.assertEqual(proxy.events[-1].detail, "too many wrong logins")
 
     def test_a_large_ipv6_network_cannot_guess_from_each_of_its_parts(self):
@@ -168,7 +158,7 @@ class LoginLimitTests(LimitTestCase):
             self.assertFalse(throttle.refuses(client, b"bob", b"guess"))
 
 
-class ShareTests(LimitTestCase):
+class ShareTests(ServerTestCase):
     async def assert_newest_wins(self):
         proxy = await self.start_proxy()
         waiting = [await self.dial(proxy) for _ in range(3)]
@@ -200,7 +190,7 @@ class ShareTests(LimitTestCase):
         for name in ("alice", "bob"):
             codes[name] = []
             for _ in range(3):
-                stream, _ = await self.log_in(proxy, name, "s3cret")
+                stream, _ = await self.socks_login(proxy, name, "s3cret")
                 reply = await self.exchange(stream, ipv4_request(port), 10)
                 codes[name].append(reply[1])
         self.assertEqual(codes, {"alice": [0, 0, 1], "bob": [0, 0, 1]})
@@ -214,9 +204,9 @@ class ShareTests(LimitTestCase):
         for name in ("alice", "bob"):
             codes[name] = []
             for _ in range(3):
-                stream, _ = await self.log_in(proxy, name, "s3cret")
+                stream, _ = await self.socks_login(proxy, name, "s3cret")
                 codes[name].append((await self.exchange(stream, ASSOCIATE, 10))[1])
-            stream, _ = await self.log_in(proxy, name, "s3cret")
+            stream, _ = await self.socks_login(proxy, name, "s3cret")
             if name == "alice":
                 self.assertEqual((await self.exchange(stream, ASSOCIATE, 10))[1], 1)
         self.assertEqual(codes["alice"], [0, 0, 0])
@@ -234,10 +224,10 @@ class ShareTests(LimitTestCase):
 
         with mock.patch("socket.getaddrinfo", fake):
             for _ in range(100):
-                stream, _ = await self.log_in(proxy, "alice", "s3cret")
+                stream, _ = await self.socks_login(proxy, "alice", "s3cret")
                 stream[1].write(domain_request(port, b"slow.example"))
             await asyncio.sleep(0.1)
-            stream, _ = await self.log_in(proxy, "bob", "s3cret")
+            stream, _ = await self.socks_login(proxy, "bob", "s3cret")
             started = time.monotonic()
             reply = await self.exchange(stream, domain_request(port, b"fast.example"), 10)
             self.assertEqual(reply[1], 0)
@@ -514,10 +504,8 @@ class TotalTests(ServerTestCase):
         port = await self.start_echo()
         proxy = await self.start_proxy(users=USERS, connections_in_total=2)
         codes = []
-        for name in (b"alice", b"bob", b"bob"):
-            stream = await self.dial(proxy)
-            await self.exchange(stream, PASSWORD_HELLO, 2)
-            await self.exchange(stream, login(name, b"s3cret"), 2)
+        for name in ("alice", "bob", "bob"):
+            stream, _ = await self.socks_login(proxy, name, "s3cret")
             codes.append((await self.exchange(stream, ipv4_request(port), 10))[1])
         self.assertEqual(codes, [0, 0, 1])
 

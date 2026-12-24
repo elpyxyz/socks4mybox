@@ -74,10 +74,17 @@ function setText(node, text) {
 
 let state;
 let pointed = null; // the second under the pointer, counted back from now
+let seconds = 1; // how many the cloth shows
 
 function showTraffic() {
-  const { perStitch, seconds } = drawCloth($("#cloth"), state.history);
-  setText($("#scale"), `The last ${counted(seconds, "second")}, one stitch is ${bytes(perStitch)}.`);
+  const drawn = drawCloth($("#cloth"), state.history);
+  seconds = drawn.seconds;
+  setText($("#scale"), `The last ${counted(seconds, "second")}, one stitch is ${bytes(drawn.perStitch)}.`);
+  showPointed();
+}
+
+/** Apart from showTraffic, because drawing the cloth is slow. */
+function showPointed() {
   const back = pointed === null ? 0 : Math.min(pointed, state.history.length - 1);
   const [sent, received] = state.history.at(-1 - back);
   const [when, unit] = pointed === null ? ["", "/s"] : [` ${back} s ago`, ""];
@@ -88,36 +95,39 @@ function showTraffic() {
 }
 
 const DAY = 86400e3;
-let days = []; // the last 30, each { day, opened, sent, received }
-let pointedDay = null; // an index in days
+const DAYS = 30; // DAYS_SHOWN in database.py
+let pointedDay = null; // an index in the days shown
 
-/** The proxy leaves out days without traffic, and all of them if it keeps no history. */
+/** The proxy leaves out days without traffic. */
 function showDays() {
   const section = $("#days");
-  section.hidden = !state.days?.length;
+  section.hidden = !state.days.length;
   if (section.hidden) return;
   const known = new Map(state.days.map((day) => [day.day, day]));
   const last = Math.max(Date.parse(state.days.at(-1).day), Math.floor((state.now * 1000) / DAY) * DAY);
-  days = Array.from({ length: 30 }, (_, index) => {
-    const day = new Date(last - (29 - index) * DAY).toISOString().slice(0, 10);
+  const days = Array.from({ length: DAYS }, (_, index) => {
+    const day = new Date(last - (DAYS - 1 - index) * DAY).toISOString().slice(0, 10);
     return known.get(day) ?? { day, opened: 0, sent: 0, received: 0 };
   });
   const canvas = $("canvas", section);
   if (!canvas.clientWidth) return; // on a phone, in another view
-  const traffic = days.map(({ sent, received }) => [sent, received]);
-  // Two stitches a day where there is room, so that they stay square.
-  const { perStitch } = drawCloth(canvas, canvas.clientWidth < 600 ? traffic : traffic.flatMap((day) => [day, day]));
-  const total = (key, list) => list.reduce((sum, day) => sum + day[key], 0);
+  const { width, height } = canvas.getBoundingClientRect();
+  ifChanged("days", [days, width, height, devicePixelRatio], () => {
+    const traffic = days.map(({ sent, received }) => [sent, received]);
+    // Two stitches a day where there is room, so that they stay square.
+    const { perStitch } = drawCloth(canvas, canvas.clientWidth < 600 ? traffic : traffic.flatMap((day) => [day, day]));
+    setText($(".scale", section), `One stitch is ${bytes(perStitch)}.`);
+  });
   const list = pointedDay === null ? days : [days[pointedDay]];
+  const total = (key) => list.reduce((sum, day) => sum + day[key], 0);
   const when =
     pointedDay === null
       ? "In all"
       : new Date(list[0].day).toLocaleDateString([], { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
   setText($(".when", section), `${when}:`);
-  setText($(".received", section), `${bytes(total("received", list))} received`);
-  setText($(".sent", section), `${bytes(total("sent", list))} sent`);
-  setText($(".opened", section), counted(total("opened", list), "connection"));
-  setText($(".scale", section), `One stitch is ${bytes(perStitch)}.`);
+  setText($(".received", section), `${bytes(total("received"))} received`);
+  setText($(".sent", section), `${bytes(total("sent"))} sent`);
+  setText($(".opened", section), counted(total("opened"), "connection"));
 }
 
 // Rows are kept between updates so that a focused button stays focused.
@@ -135,6 +145,14 @@ function tableRow(...cells) {
   const row = element("tr", {}, ...cells);
   row.setAttribute("role", "row");
   return row;
+}
+
+/** A small button in a list; `label` also says what it is for. */
+function smallButton(text, label, click) {
+  const button = element("button", { className: "quiet small", textContent: text });
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", () => click(button));
+  return button;
 }
 
 function showSection(section, filled) {
@@ -157,9 +175,7 @@ function showConnections() {
   for (const connection of connections) {
     let row = rows.get(connection.id);
     if (!row) {
-      const button = element("button", { className: "quiet small", textContent: "Disconnect" });
-      button.setAttribute("aria-label", `Disconnect ${target(connection)}`);
-      button.addEventListener("click", async () => {
+      const disconnect = smallButton("Disconnect", `Disconnect ${target(connection)}`, async (button) => {
         button.disabled = true;
         const error = await act("connections/close", { id: connection.id });
         button.disabled = false;
@@ -172,7 +188,7 @@ function showConnections() {
         cell("", { label: "Received", className: "number" }),
         cell("", { label: "Sent", className: "number" }),
         cell("", { label: "Open for", className: "number" }),
-        cell("", {}, button),
+        cell("", {}, disconnect),
       );
       rows.set(connection.id, row);
       $("tbody", section).prepend(row);
@@ -224,12 +240,8 @@ function showUsers() {
   showSection(section, state.users.length > 0);
   $("ul", section).replaceChildren(
     ...state.users.map((name) => {
-      const change = element("button", { className: "quiet small", textContent: "Change password" });
-      change.setAttribute("aria-label", `Change password of ${name}`);
-      change.addEventListener("click", () => openUserDialog(name));
-      const remove = element("button", { className: "quiet small", textContent: "Remove" });
-      remove.setAttribute("aria-label", `Remove ${name}`);
-      remove.addEventListener("click", () => openRemoveDialog(name));
+      const change = smallButton("Change password", `Change password of ${name}`, () => openUserDialog(name));
+      const remove = smallButton("Remove", `Remove ${name}`, () => openRemoveDialog(name));
       return element(
         "li",
         {},
@@ -252,7 +264,7 @@ function showUsers() {
 function showUse() {
   state.users.forEach((name, index) => {
     const open = state.connections.filter(({ user }) => user === name).length;
-    const total = state.usage?.[name];
+    const total = state.usage[name];
     const now = open ? `${counted(open, "connection")} open` : "Not connected";
     const past = total ? `, ${bytes(total.sent + total.received)} in the last year` : "";
     setText($("#users ul").children[index].querySelector(".muted"), now + past);
@@ -408,15 +420,23 @@ async function act(path, data) {
   return "";
 }
 
-$("#login").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const form = event.target;
-  $("button", form).disabled = true;
-  const error = await act("login", { password: form.elements.password.value });
-  $("button", form).disabled = false;
-  $(".error", form).textContent = error;
-  if (error) form.elements.password.select();
-  else form.reset();
+/** `submit` gets the form's fields and returns the error text to show, if any. */
+function onSubmit(form, submit) {
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = $("[data-submit]", form);
+    button.disabled = true;
+    const error = await submit(form.elements);
+    button.disabled = false;
+    $(".error", form).textContent = error;
+  });
+}
+
+onSubmit($("#login"), async ({ password }) => {
+  const error = await act("login", { password: password.value });
+  if (error) password.select();
+  else password.form.reset();
+  return error;
 });
 
 $("#logout").addEventListener("click", async () => {
@@ -430,14 +450,10 @@ function setUpDialog(dialog, submit) {
   const form = $("form", dialog);
   $("[data-cancel]", dialog).addEventListener("click", () => dialog.close());
   dialog.addEventListener("close", () => form.reset());
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const button = $("[data-submit]", dialog);
-    button.disabled = true;
-    const error = await submit(form.elements);
-    button.disabled = false;
-    $(".error", dialog).textContent = error;
+  onSubmit(form, async (fields) => {
+    const error = await submit(fields);
     if (!error) dialog.close();
+    return error;
   });
 }
 
@@ -492,31 +508,33 @@ setUpDialog(removeDialog, async () => {
 function point(event) {
   if (!state) return;
   const { width } = $("#cloth").getBoundingClientRect();
-  const { seconds } = drawCloth($("#cloth"), state.history);
   pointed = Math.max(0, seconds - 1 - Math.floor((event.offsetX / width) * seconds));
-  showTraffic();
+  showPointed();
 }
 function pointDay(event) {
   const { width } = event.target.getBoundingClientRect();
-  pointedDay = Math.max(0, Math.min(29, Math.floor((event.offsetX / width) * 30)));
+  pointedDay = Math.max(0, Math.min(DAYS - 1, Math.floor((event.offsetX / width) * DAYS)));
   showDays();
 }
-$("#days canvas").addEventListener("pointerdown", pointDay);
-$("#days canvas").addEventListener("pointermove", pointDay);
-$("#days canvas").addEventListener("pointerleave", () => {
+function onPoint(canvas, move, leave) {
+  canvas.addEventListener("pointerdown", move);
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerleave", leave);
+}
+onPoint($("#days canvas"), pointDay, () => {
   pointedDay = null;
   if (state) showDays();
 });
-$("#cloth").addEventListener("pointerdown", point);
-$("#cloth").addEventListener("pointermove", point);
-$("#cloth").addEventListener("pointerleave", () => {
+onPoint($("#cloth"), point, () => {
   pointed = null;
-  if (state) showTraffic();
+  if (state) showPointed();
 });
 addEventListener("resize", () => {
-  if (state) show();
+  if (!state) return;
+  showTraffic();
+  showDays();
 });
 
-const settings = setUpSettings({ api, act, toast, element });
+const settings = setUpSettings({ $, api, act, toast, element, onSubmit });
 showView();
 refresh();

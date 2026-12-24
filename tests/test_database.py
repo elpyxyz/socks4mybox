@@ -11,7 +11,7 @@ from socks4mybox.__main__ import open_database
 from socks4mybox.database import Database, DatabaseError
 from socks4mybox.passwords import NOBODY, Secret, hash_password
 from socks4mybox.server import Event, Usage
-from tests.test_server import PASSWORD_HELLO, ServerTestCase, login
+from tests.test_server import ServerTestCase
 
 
 class DatabaseTestCase(unittest.TestCase):
@@ -47,6 +47,7 @@ class DatabaseTests(DatabaseTestCase):
         ]
         database.record("2026-12-24", {}, events[:1])
         database.record("2026-12-24", {}, events)
+        database.record("2026-12-24", {"alice": Usage(1, 2, 3)}, None)
         self.assertEqual(database.events(), events)
 
     def test_traffic_adds_up_by_day_and_user_and_ages_out(self):
@@ -65,6 +66,18 @@ class DatabaseTests(DatabaseTestCase):
         )
         usage = database.usage()
         self.assertEqual((usage["alice"]["sent"], usage[""]["sent"]), (31, 100))
+
+    def test_a_file_of_version_1_keeps_its_users(self):
+        self.open(lambda: {"alice": "s3cret"}).close()
+        with contextlib.closing(sqlite3.connect(self.path)) as old:
+            old.execute("DROP TABLE settings")
+            old.execute("PRAGMA user_version = 1")
+        new = self.open(lambda: self.fail("not new"))
+        self.assertEqual(list(new.users()), ["alice"])
+        self.assertEqual(new.settings(), {})
+        new.save_settings({"a": ("1", "2")})
+        new.close()
+        self.assertEqual(self.open().settings(), {"a": ("1", "2")})
 
     def test_unusable_files(self):
         with self.assertRaises(DatabaseError):
@@ -116,10 +129,8 @@ class MoveTests(DatabaseTestCase):
 
 
 class HashedLoginTests(ServerTestCase):
-    async def log_in(self, proxy, name, password):
-        stream = await self.dial(proxy)
-        await self.exchange(stream, PASSWORD_HELLO, 2)
-        return (await self.exchange(stream, login(name, password), 2))[1] == 0
+    async def accepts(self, proxy, name, password):
+        return (await self.socks_login(proxy, name, password))[1]
 
     async def test_only_the_first_login_is_slow(self):
         proxy = await self.start_proxy(
@@ -130,20 +141,20 @@ class HashedLoginTests(ServerTestCase):
         ) as slow:
             # Many at once, as a browser does, need only one check.
             logins = await asyncio.gather(
-                *(self.log_in(proxy, b"alice", b"s3cret") for _ in range(20))
+                *(self.accepts(proxy, "alice", "s3cret") for _ in range(20))
             )
             self.assertTrue(all(logins))
             self.assertEqual(slow.call_count, 1)
-            self.assertFalse(await self.log_in(proxy, b"alice", b"wrong"))
-            self.assertFalse(await self.log_in(proxy, b"nobody", b"wrong"))
+            self.assertFalse(await self.accepts(proxy, "alice", "wrong"))
+            self.assertFalse(await self.accepts(proxy, "nobody", "wrong"))
             self.assertEqual(slow.call_count, 3)
-        self.assertTrue(await self.log_in(proxy, b"alice", b"s3cret"))
+        self.assertTrue(await self.accepts(proxy, "alice", "s3cret"))
 
     async def test_guesses_sent_all_at_once_are_limited_too(self):
         proxy = await self.start_proxy(
             users={"alice": Secret(hashed=hash_password("s3cret"))}
         )
-        guesses = (self.log_in(proxy, b"alice", b"guess%d" % n) for n in range(15))
+        guesses = (self.accepts(proxy, "alice", f"guess{n}") for n in range(15))
         self.assertFalse(any(await asyncio.gather(*guesses)))
         details = [event.detail for event in proxy.events]
         self.assertEqual(details.count("wrong login"), 10)

@@ -18,7 +18,7 @@ _STRONG_VARIETY = 10
 _STRONG_TIMES = 10
 
 
-def network(host: str) -> str:
+def network(host: str, size: int = 64) -> str:
     """What to count a client by: its IPv4 address, or its IPv6 network.
 
     A single IPv6 user has a whole /64 of addresses to choose from.
@@ -29,7 +29,7 @@ def network(host: str) -> str:
         return host
     if address.version == 4:
         return str(address)
-    return str(ipaddress.ip_network((address, 64), strict=False))
+    return str(ipaddress.ip_network((address, size), strict=False))
 
 
 class Throttle:
@@ -76,8 +76,8 @@ class LoginThrottle:
     separately and have a higher limit; see ``allowance``.
     """
 
-    def __init__(self) -> None:
-        self._throttle = Throttle()
+    def __init__(self, failures: int = 10) -> None:
+        self._throttle = Throttle(failures)
 
     def refuses(self, client: str, name: Hashable, password: bytes) -> bool:
         """Whether to turn a login down without looking at the password."""
@@ -94,14 +94,8 @@ class LoginThrottle:
 
 def _places(client: str) -> dict[str, int]:
     """What to count a client by, and how many times the usual limit each allows."""
-    places = {network(client): 1}
-    with contextlib.suppress(ValueError):
-        address = ipaddress.ip_address(client.partition("%")[0])
-        if address.version == 6:
-            for size, times in _LARGER_NETWORKS.items():
-                larger = ipaddress.ip_network((address, size), strict=False)
-                places[str(larger)] = times
-    return places
+    larger = {network(client, size): times for size, times in _LARGER_NETWORKS.items()}
+    return larger | {network(client): 1}  # the only one if it is not an IPv6 address
 
 
 class LimitReached(Exception):

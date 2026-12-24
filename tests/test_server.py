@@ -75,6 +75,13 @@ class ServerTestCase(unittest.IsolatedAsyncioTestCase):
         async with asyncio.timeout(5):
             return await reader.readexactly(size)
 
+    async def socks_login(self, proxy, name, password):
+        """Return the stream and whether the login was accepted."""
+        stream = await self.dial(proxy)
+        await self.exchange(stream, PASSWORD_HELLO, 2)
+        answer = await self.exchange(stream, login(name.encode(), password.encode()), 2)
+        return stream, answer[1] == 0
+
     async def assert_closed(self, stream):
         async with asyncio.timeout(5):
             with contextlib.suppress(ConnectionResetError):

@@ -18,18 +18,7 @@ h3 { margin: 0; font-size: 1.125rem; font-weight: 600; line-height: 1.4; }
 #proxy-settings { margin-top: 1rem; }
 #proxy-settings .error { padding-bottom: 1rem; }
 #proxy-settings .actions { padding-top: 1.25rem; border-top: 1px solid var(--border); }
-textarea {
-  display: block;
-  width: 100%;
-  min-height: 6rem;
-  padding: 0.5rem 0.75rem;
-  resize: vertical;
-  font: inherit;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface-2);
-  color: var(--text);
-}
+textarea { display: block; min-height: 6rem; padding-block: 0.5rem; resize: vertical; }
 .choices label { display: flex; align-items: center; gap: 0.75rem; min-height: 2rem; cursor: pointer; }
 input[type="radio"] { flex: none; width: 1.25rem; min-height: 0; height: 1.25rem; margin: 0; accent-color: var(--accent); }
 @media (max-width: 639px), (pointer: coarse) {
@@ -40,7 +29,7 @@ input[type="radio"] { flex: none; width: 1.25rem; min-height: 0; height: 1.25rem
 }
 
 #docker dl { margin: 1rem 0; border-bottom: 1px solid var(--border); }
-#docker dt { width: auto; flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1rem; color: var(--text); }
+#docker dt { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1rem; color: var(--text); }
 #docker dt span { flex: 1 1 12rem; }
 #docker dt code { flex: 0 1 8rem; margin: 0; padding: 0; background: none; color: var(--text-muted); }
 #docker dd { flex: 0 1 auto; text-align: right; }
@@ -52,7 +41,6 @@ input[type="radio"] { flex: none; width: 1.25rem; min-height: 0; height: 1.25rem
 
 #password-form { display: grid; gap: 1rem; margin-top: 0.8rem; }
 @media (min-width: 640px) {
-  #password { background: var(--surface-1); border-radius: 14px; padding: 1.5rem; }
   #password-form button { justify-self: start; }
 }
 /* The header has no room for a second button there, and the tabs do the same. */
