@@ -3,7 +3,6 @@
 import asyncio
 import contextlib
 import errno
-import hmac
 import ipaddress
 import itertools
 import logging
@@ -11,14 +10,17 @@ import socket
 import struct
 import sys
 import time
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Coroutine, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from weakref import WeakValueDictionary
 
 from . import protocol
 from .gssapi_login import GssapiLogin, LoginRefused, ProtectedWriter, Reader, Writer
 from .limits import LimitReached, Shares, Throttle, network
 from .local import Network
+from .passwords import NOBODY, Secret
 from .protocol import Command, Method, ProtocolError, Reply, RequestError
 from .resolver import Address, Resolver
 from .udp import UdpRelay
@@ -46,6 +48,8 @@ CONNECTIONS_PER_USER = 500
 # of these stop reading, they take about 400 of the 512 MB the container may use.
 CONNECTIONS_IN_TOTAL = 750
 HANDSHAKES_PER_CLIENT = 200
+# Each takes a processor core and 16 MB while it checks a password.
+PASSWORD_CHECKERS = 2
 
 _TCP_NOTSENT_LOWAT = 25  # from Linux's tcp.h; Python has no name for it
 
@@ -96,12 +100,22 @@ class Event:
     time: float = field(default_factory=time.time)
 
 
+@dataclass
+class Usage:
+    """How much a user has used the proxy."""
+
+    opened: int = 0
+    sent: int = 0
+    received: int = 0
+
+
 class Socks5Server:
     """A SOCKS5 server supporting the CONNECT and UDP ASSOCIATE commands.
 
     With neither ``users`` nor ``gssapi`` anyone may connect. Otherwise clients
     must log in, with a username and password from ``users`` or through
-    ``gssapi``, whichever of the two are set.
+    ``gssapi``, whichever of the two are set. A password can be given as it is, or
+    as a ``Secret``.
 
     Each UDP relay listens on a port of its own: one of ``udp_ports``, or any free
     port. Clients are told to send to ``udp_address``, by default the address they
@@ -116,7 +130,7 @@ class Socks5Server:
         host: str = "127.0.0.1",
         port: int = 1080,
         *,
-        users: Mapping[str, str] | None = None,
+        users: Mapping[str, str | Secret] | None = None,
         gssapi: GssapiLogin | None = None,
         handshake_timeout: float = 10,
         connect_timeout: float = 10,
@@ -130,7 +144,12 @@ class Socks5Server:
         self._users = (
             None
             if users is None
-            else {name.encode(): password.encode() for name, password in users.items()}
+            else {
+                name.encode(): (
+                    password if isinstance(password, Secret) else Secret(password=password)
+                )
+                for name, password in users.items()
+            }
         )
         self._gssapi = gssapi
         self._handshake_timeout = handshake_timeout
@@ -147,6 +166,8 @@ class Socks5Server:
             block_networks = [*block_networks, own]
         self._resolver = Resolver(allow_private, block_networks)
         self._wrong_logins = Throttle()
+        self._password_checkers = ThreadPoolExecutor(PASSWORD_CHECKERS, "password")
+        self._checking: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self._handshakes = Shares()
         self._sessions = Shares()
         self._relays = Shares()
@@ -158,6 +179,8 @@ class Socks5Server:
         self.opened = 0
         self.sent = 0
         self.received = 0
+        # By user, since whoever keeps count last replaced it.
+        self.usage: defaultdict[str | None, Usage] = defaultdict(Usage)
 
     @property
     def addresses(self) -> list[tuple]:
@@ -181,10 +204,11 @@ class Socks5Server:
         await asyncio.gather(*clients, return_exceptions=True)
         self._udp_ports.close()
         self._resolver.close()
+        self._password_checkers.shutdown(wait=False, cancel_futures=True)
 
     def set_user(self, name: str, password: str) -> None:
         """Add a user or change their password, ending what the old one opened."""
-        self._users[name.encode()] = password.encode()
+        self._users[name.encode()] = Secret(password=password)
         self._wrong_logins = Throttle()
         self._disconnect_user(name)
 
@@ -272,7 +296,7 @@ class Socks5Server:
                 )
 
             def check_login() -> None:
-                if login is None or self._users.get(login[0]) == login[1]:
+                if login is None or self._users.get(login[0]) is login[1]:
                     return
                 # Removed or given a new password since logging in.
                 raise RequestError(Reply.NOT_ALLOWED, "login no longer valid")
@@ -408,6 +432,7 @@ class Socks5Server:
         """List a connection as open, and afterwards as closed."""
         self.connections[connection.id] = connection
         self.opened += 1
+        self.usage[connection.user].opened += 1
         try:
             yield
         finally:
@@ -429,6 +454,9 @@ class Socks5Server:
         connection.received += received
         self.sent += sent
         self.received += received
+        usage = self.usage[connection.user]
+        usage.sent += sent
+        usage.received += received
 
     async def _choose_method(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
@@ -466,17 +494,15 @@ class Socks5Server:
 
     async def _log_in(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
-    ) -> tuple[bytes, bytes] | None:
-        """Return the username and password the client logged in with, if valid."""
+    ) -> tuple[bytes, Secret] | None:
+        """Return the username and what its password matched, if the login is valid."""
         username, password = await protocol.read_login(reader)
-        expected = self._users.get(username)
+        secret = self._users.get(username)
         # Counted by name too: others behind the same address keep their access.
         guesser = network(writer.get_extra_info("peername")[0]), username
         if blocked := self._wrong_logins.blocked(guesser):
-            expected = None
-        # Compare for unknown users too, so timing does not reveal who exists.
-        matches = hmac.compare_digest(password, expected or b"")
-        accepted = expected is not None and matches
+            secret = None
+        accepted = await self._matches(secret or NOBODY, password, guesser[0])
         writer.write(bytes([protocol.LOGIN_VERSION, 0 if accepted else 1]))
         await writer.drain()
         if not accepted:
@@ -486,7 +512,20 @@ class Socks5Server:
             log.warning("%s: login failed for %r: %s", peer, username, detail)
             name = username.decode(errors="replace")
             self.events.append(Event("login", peer, name, detail=detail))
-        return (username, password) if accepted else None
+        return (username, secret) if accepted else None
+
+    async def _matches(self, secret: Secret, password: bytes, client: str) -> bool:
+        if secret.matches_known(password):
+            return True
+        # One at a time per client, so that guessing does not hold up the others.
+        lock = self._checking.setdefault(client, asyncio.Lock())
+        async with lock:
+            # A program that opens many connections at once needs only one check.
+            if secret.matches_known(password):
+                return True
+            return await asyncio.get_running_loop().run_in_executor(
+                self._password_checkers, secret.matches, password
+            )
 
     async def _connect(
         self, host: str, port: int, owner: str

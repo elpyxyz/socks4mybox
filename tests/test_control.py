@@ -7,7 +7,8 @@ import stat
 import tempfile
 
 from socks4mybox.control import ControlServer
-from socks4mybox.users import check_user, load_users, save_users
+from socks4mybox.database import Database
+from socks4mybox.users import check_user
 from tests.test_server import (
     PASSWORD_HELLO,
     ServerTestCase,
@@ -23,12 +24,12 @@ class ControlTests(ServerTestCase):
     async def asyncSetUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.users_file = os.path.join(folder.name, "users.txt")
+        self.path = os.path.join(folder.name, "proxy.db")
         self.socket = os.path.join(folder.name, "control.sock")
-        users = {"alice": "s3cret"}
-        save_users(self.users_file, users)
-        self.proxy = await self.start_proxy(users=users)
-        self.control = ControlServer(self.proxy, users, self.users_file, PASSWORD)
+        self.database = Database(self.path, lambda: {"alice": "s3cret"})
+        self.addCleanup(self.database.close)
+        self.proxy = await self.start_proxy(users=self.database.users())
+        self.control = ControlServer(self.proxy, self.database, PASSWORD)
         await self.control.start(self.socket)
         self.addAsyncCleanup(self.control.close)
         self.cookie = ""
@@ -191,8 +192,8 @@ class ControlTests(ServerTestCase):
         user = {"name": "bob", "password": "a:b c"}
         self.assertEqual((await self.call("users/save", user))[0], 200)
         self.assertTrue((await self.socks_login("bob", "a:b c"))[1])
-        self.assertEqual(load_users(self.users_file)["bob"], "a:b c")
-        self.assertEqual(stat.S_IMODE(os.stat(self.users_file).st_mode), 0o600)
+        self.assertTrue(self.database.users()["bob"].matches(b"a:b c"))
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
         # Adding is not changing, so an existing user is safe from a typo.
         self.assertEqual((await self.call("users/save", user))[0], 409)
 
@@ -219,13 +220,51 @@ class ControlTests(ServerTestCase):
 
     async def test_failed_save_changes_nothing(self):
         await self.log_in()
-        self.control._users_file = "/nonexistent/users.txt"
-        status, _, answer = await self.call("users/remove", {"name": "alice"})
-        self.assertEqual(status, 500)
-        self.assertIn("Nothing changed", answer["error"])
+        self.database._db.execute("PRAGMA query_only = ON")
+        for path, data in (
+            ("users/remove", {"name": "alice"}),
+            ("users/save", {"name": "bob", "password": "x"}),
+        ):
+            status, _, answer = await self.call(path, data)
+            self.assertEqual(status, 500)
+            self.assertIn("Nothing changed", answer["error"])
+        self.assertEqual((await self.state())["users"], ["alice"])
         self.assertTrue((await self.socks_login("alice", "s3cret"))[1])
 
-    async def test_names_the_file_cannot_hold(self):
+    async def test_a_restart_keeps_users_traffic_and_events(self):
+        await self.log_in()
+        port = await self.start_echo()
+        for _ in range(2):
+            stream = await self.open_connection(port)
+            await self.exchange(stream, b"hello", 5)
+            stream[1].write_eof()
+            await self.assert_closed(stream)
+            await asyncio.sleep(0.05)
+            await self.control.save()
+        await self.call("users/save", {"name": "bob", "password": "x"})
+        before = await self.state()
+        self.assertEqual(before["usage"], {"alice": {"opened": 2, "sent": 10, "received": 10}})
+
+        database = Database(self.path, lambda: self.fail("not new"))
+        self.addCleanup(database.close)
+        proxy = await self.start_proxy(users=database.users())
+        after = ControlServer(proxy, database, PASSWORD)._state()
+        self.assertEqual(len(after["events"]), 2)
+        for key in ("users", "events", "days", "usage"):
+            self.assertEqual(after[key], before[key], key)
+
+    async def test_traffic_is_kept_until_it_can_be_saved(self):
+        await self.open_connection(await self.start_echo())
+        self.database._db.execute("PRAGMA query_only = ON")
+        with self.assertLogs("socks4mybox.control", "ERROR"):
+            await self.control.save()
+        self.assertEqual(self.database.usage(), {})
+        self.database._db.execute("PRAGMA query_only = OFF")
+        await self.control.save()
+        await self.control.save()
+        self.assertEqual(self.database.usage()["alice"]["opened"], 1)
+
+    async def test_names_a_login_cannot_have(self):
         for name, password in (
             ("", "x"),
             ("x", ""),

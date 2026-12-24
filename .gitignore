@@ -5,3 +5,4 @@ dist/
 .venv/
 users.txt
 .env
+*.db*

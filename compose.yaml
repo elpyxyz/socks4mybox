@@ -28,6 +28,8 @@ services:
       - --udp-address=${UDP_ADDRESS:-${SOCKS_BIND:-127.0.0.1}}
       - --private-network=${PRIVATE_NETWORK:-block}
       - --block-networks=${BLOCK_NETWORKS:-}
+      - --database=/data/socks4mybox.db
+      # From before there was a database. Its users are moved over once.
       - --users-file=/data/users.txt
       - --control-socket=/run/socks4mybox/control.sock
     environment:
@@ -105,6 +107,6 @@ networks:
   webui:
 
 volumes:
-  data: # users.txt, with the proxy's logins
+  data: # the database: users, traffic and recent activity
   control: # the socket between the proxy and the web UI
   caddy: # HTTPS certificates and their keys

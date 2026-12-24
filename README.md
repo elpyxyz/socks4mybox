@@ -71,10 +71,7 @@ a tool that sends all of a machine's traffic through a SOCKS5 proxy can help.
 - Without a domain the web UI speaks plain HTTP, so do not open `UI_BIND` on a
   network you do not trust.
 - Ports that Docker publishes usually bypass host firewalls such as `ufw`.
-- Users are kept in the `data` volume, passwords in plain text, in a file only
-  the proxy can read. `docker compose down -v` deletes them.
-- Traffic numbers and recent activity are kept in memory, so a restart clears
-  them and logs you out of the web UI.
+- A restart logs you out of the web UI and starts the numbers at its top over.
 - Docker may show its own gateway address instead of a client's real one.
 - Programs can reach the internet through the proxy, but not this machine or other
   devices on your network. `PRIVATE_NETWORK=allow` changes that. Even then
@@ -84,6 +81,38 @@ a tool that sends all of a machine's traffic through a SOCKS5 proxy can help.
   it, such as `203.0.113.7` or `203.0.113.7,2001:db8:1::/48`. Otherwise programs
   can use it to get behind your firewall, because Docker hides that address from
   the proxy. If you have set it as `UDP_ADDRESS`, that is enough.
+
+### What it remembers
+
+The proxy keeps its data in one SQLite database file, `socks4mybox.db` in the
+`data` volume. SQLite is part of Python, so there is no database server to run.
+
+| What | How long |
+| --- | --- |
+| Users | until you remove them |
+| Recent activity, with who connected where | the latest 100 entries |
+| Traffic per user and day | one year, also for removed users |
+
+- Passwords are stored as scrypt hashes, so the file does not reveal them. If
+  someone forgets theirs, set a new one.
+- Traffic and activity are saved every 10 seconds and when the proxy stops, so a
+  crash or power cut can lose the last 10 seconds. Users are saved at once.
+- `docker compose down -v` deletes everything, `docker compose down` does not.
+
+To make a backup while the proxy runs:
+
+```sh
+docker compose exec proxy python -c "import sqlite3; sqlite3.connect('/data/socks4mybox.db').execute(\"VACUUM INTO '/data/backup.db'\")"
+docker compose cp proxy:/data/backup.db . && docker compose exec proxy rm /data/backup.db
+```
+
+**If you used a version without the database**, your users move over by themselves
+at the first start, with the same passwords. The old file stays, with the passwords
+in plain text. Once your logins work, delete it:
+
+```sh
+docker compose exec proxy rm /data/users.txt
+```
 
 The colors are all in `webui/public/palette.css`, except the two in the logo,
 `webui/public/icon.svg`.
@@ -158,6 +187,9 @@ For UDP the proxy also listens on a free port for each program that asks for it.
 Behind a firewall or NAT, fix them with `--udp-ports 20000-20099`, and behind a
 NAT add `--udp-address` with the public IP address. A fixed range also lets the proxy
 notice who tries ports they were not given.
+
+The database belongs to the web UI: without `--control-socket` the proxy uses the
+users file as it is, and remembers nothing.
 
 Run `python3 -m socks4mybox --help` for all options.
 
