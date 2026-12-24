@@ -15,11 +15,11 @@ h3 { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.4; }
   padding: 1.25rem 0;
   border-top: 1px solid var(--border);
 }
-#proxy-settings { margin-top: 1rem; }
+#proxy-settings, #restart-form { margin-top: 1rem; }
 /* Until the settings have loaded. */
 #proxy-settings[inert] .setting > :last-child { animation: pulse 0.6s 0.2s ease-in-out infinite alternate; }
-#proxy-settings .error { padding-bottom: 1rem; }
-#proxy-settings .actions { padding-top: 1.25rem; border-top: 1px solid var(--border); }
+#proxy-settings .error, #restart-form .error { padding-bottom: 1rem; }
+#proxy-settings .actions, #restart-form .actions { padding-top: 1.25rem; border-top: 1px solid var(--border); }
 textarea { display: block; min-height: 6rem; padding-block: 0.5rem; resize: vertical; }
 .choices label { display: flex; align-items: center; gap: 0.75rem; min-height: 2rem; cursor: pointer; }
 input[type="radio"] { flex: none; width: 1.25rem; min-height: 0; height: 1.25rem; margin: 0; accent-color: var(--accent); }
@@ -29,6 +29,11 @@ input[type="radio"] { flex: none; width: 1.25rem; min-height: 0; height: 1.25rem
 @container (max-width: 40rem) {
   .setting { grid-template-columns: minmax(0, 1fr); padding: 1rem 0; }
 }
+
+#restart-form .error, #waiting-text { overflow-wrap: anywhere; }
+#waiting { display: grid; justify-items: start; gap: 1rem; margin-top: 1rem; }
+#waiting p { margin: 0; }
+#waiting .command { justify-self: stretch; }
 
 #docker dl { margin: 1rem 0; border-bottom: 1px solid var(--border); }
 #docker dt { flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 1rem; color: var(--text); }
@@ -46,5 +51,5 @@ input[type="radio"] { flex: none; width: 1.25rem; min-height: 0; height: 1.25rem
 /* The header has no room for a second button there, and the tabs do the same. */
 @media (max-width: 639px) {
   #switch { display: none; }
-  #proxy-settings .actions button { flex: 1; }
+  #proxy-settings .actions button, #restart-form button { flex: 1; }
 }

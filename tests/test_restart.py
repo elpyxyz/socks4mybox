@@ -1,0 +1,257 @@
+import asyncio
+import os
+import shutil
+import socket
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from socks4mybox import restart
+from socks4mybox.control import ControlServer
+from socks4mybox.restart import RestartRequests, check_domain, check_memory
+from tests.test_control import PASSWORD, ControlTestCase
+
+SCRIPT = Path(__file__).parent.parent / "deploy" / "apply-settings.sh"
+REQUEST = "UI_DOMAIN=proxy.example.com\nPROXY_MEMORY=1024\n"
+
+BAD_DOMAINS = (
+    "localhost",
+    "192.0.2.1",
+    "a..example.com",
+    "-a.example.com",
+    "https://example.com",
+    "example.com:443",
+    "a.example.com b.example.com",
+    "example.com\nUI_PASSWORD=x",
+    "example.com{",
+    "$(id).example.com",
+    f"{'a' * 64}.com",
+    "a." * 126 + "com",
+)
+
+
+class CheckTests(unittest.TestCase):
+    def test_domains(self):
+        for text, domain in (
+            ("", ""),
+            (" Proxy.Example.com. ", "proxy.example.com"),
+            ("xn--bcher-kva.example", "xn--bcher-kva.example"),
+        ):
+            self.assertEqual(check_domain(text), domain)
+        for text in BAD_DOMAINS:
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                check_domain(text)
+
+    def test_memory(self):
+        self.assertEqual(check_memory(256), 256)
+        for value in (255, 4097, True, "512", 512.5, None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                check_memory(value)
+
+
+class RequestTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.requests = RestartRequests(folder.name)
+
+    def test_from_asking_to_done(self):
+        self.assertEqual(
+            self.requests.state(), {"request": None, "watched": False, "error": ""}
+        )
+        self.assertEqual(self.requests.take(), "")
+        self.requests.ask("proxy.example.com", 1024)
+        self.assertFalse(self.requests.state()["request"]["applying"])
+        self.assertEqual(self.requests.wait(), REQUEST)
+        self.assertEqual(
+            self.requests.state(),
+            {
+                "request": {
+                    "domain": "proxy.example.com",
+                    "memory": 1024,
+                    "applying": True,
+                },
+                "watched": True,
+                "error": "",
+            },
+        )
+        # The shell drops the last line's end.
+        self.requests.finish(REQUEST.strip())
+        self.assertIsNone(self.requests.state()["request"])
+
+    def test_failure_is_shown_until_the_next_request(self):
+        self.requests.ask("", 512)
+        self.requests.finish(self.requests.take(), "port taken")
+        self.assertEqual(self.requests.state()["error"], "port taken")
+        self.requests.ask("", 512)
+        self.assertEqual(self.requests.state()["error"], "")
+
+    def test_a_newer_request_is_not_finished_with_the_old_one(self):
+        self.requests.ask("", 512)
+        old = self.requests.take()
+        self.requests.ask("", 1024)
+        self.requests.finish(old)
+        self.assertEqual(self.requests.state()["request"]["memory"], 1024)
+
+    def test_waiting_ends(self):
+        with mock.patch.object(restart, "WAIT_SECONDS", -1):
+            self.assertEqual(self.requests.wait(), "")
+
+
+class RestartApiTests(ControlTestCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.requests = RestartRequests(os.path.dirname(self.path))
+        self.control._restarts = self.requests
+        await self.log_in()
+
+    def lookup(self, **outcome):
+        loop = asyncio.get_running_loop()
+        return mock.patch.object(loop, "getaddrinfo", mock.AsyncMock(**outcome))
+
+    async def test_asking_and_cancelling(self):
+        with self.lookup(return_value=[]):
+            status, _, _ = await self.call(
+                "restart", {"domain": "Proxy.example.com", "memory": 1024}
+            )
+        self.assertEqual(status, 200)
+        _, _, answer = await self.call("settings")
+        self.assertEqual(answer["restart"]["request"]["domain"], "proxy.example.com")
+        await self.call("restart/cancel", {})
+        self.assertIsNone(self.requests.state()["request"])
+
+    async def test_what_is_refused(self):
+        with self.lookup(side_effect=socket.gaierror):
+            for data in (
+                {},
+                {"domain": "", "memory": 1},
+                {"domain": "a b", "memory": 512},
+                {"domain": "typo.example.com", "memory": 512},
+            ):
+                with self.subTest(data=data):
+                    self.assertEqual((await self.call("restart", data))[0], 400)
+        self.assertIsNone(self.requests.state()["request"])
+
+    async def test_not_without_docker(self):
+        self.control._restarts = None
+        answer = await self.call("restart", {"domain": "", "memory": 512})
+        self.assertEqual(answer[0], 404)
+        self.assertIsNone((await self.call("settings"))[2]["restart"])
+
+    async def test_memory_decides_how_many_connections_there_can_be(self):
+        def start(memory):
+            return ControlServer(
+                self.proxy, self.database, PASSWORD, {"PROXY_MEMORY": str(memory)}
+            )
+
+        first = self.proxy.settings
+        control = start(1024)
+        await control._save_settings(
+            {"connections_in_total": 1710, "block_networks": ["9.9.9.9"]}
+        )
+        self.proxy.configure(first)
+        start(512)
+        self.assertEqual(self.proxy.settings.connections_in_total, 750)
+        self.assertEqual(len(self.proxy.settings.block_networks), 1)
+        self.proxy.configure(first)
+        start(256)
+        self.assertEqual(self.proxy.settings.connections_in_total, 270)
+        self.assertEqual(self.proxy.settings.connections_per_user, 270)
+        self.assertEqual(len(self.proxy.settings.block_networks), 1)
+
+    async def test_wrong_passwords(self):
+        await self.call("settings/save", {"wrong_passwords": 3})
+        for expected in (403, 403, 403, 429):
+            self.assertEqual((await self.try_password("wrong"))[0], expected)
+        for _ in range(3):
+            self.assertFalse((await self.socks_login(self.proxy, "alice", "bad"))[1])
+        self.assertFalse((await self.socks_login(self.proxy, "alice", "s3cret"))[1])
+
+
+FAKE_DOCKER = """#!/bin/sh
+echo "$*" >>calls
+case "$*" in
+*"restart /data take"*) cat request ;;
+*"restart /data finish"*) shift 9; printf '%s|' "$@" >finished ;;
+*" up "*) cp .env "env-$(grep -c ' up ' calls)"
+    if grep -q "$FAIL_WITH" .env; then echo "caddy-1 (7bd0f680ba1eb62d): port is taken"; exit 1; fi ;;
+esac
+"""
+
+
+@unittest.skipUnless(os.name == "posix", "needs a shell")
+class ScriptTests(unittest.TestCase):
+    """The script on the machine, with a stand-in for Docker."""
+
+    ENV = "# mine\nUI_PASSWORD=a$b\\c&\nUI_DOMAIN=old.example.com\nUI_PORT=8088\n"
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        (self.folder / "deploy").mkdir()
+        shutil.copy(SCRIPT, self.folder / "deploy")
+        docker = self.folder / "docker"
+        docker.write_text(FAKE_DOCKER)
+        docker.chmod(0o755)
+        self.env = self.folder / ".env"
+        self.env.write_text(self.ENV)
+        self.env.chmod(0o600)
+
+    def run_script(self, request, fail_with="^$"):
+        (self.folder / "request").write_text(request)
+        return subprocess.run(
+            [self.folder / "deploy" / SCRIPT.name],
+            env={
+                "PATH": f"{self.folder}:{os.environ['PATH']}",
+                "FAIL_WITH": fail_with,
+            },
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+
+    def test_applies(self):
+        done = self.run_script(REQUEST)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(
+            self.env.read_text(),
+            self.ENV.replace("old.", "proxy.") + "PROXY_MEMORY=1024\n",
+        )
+        self.assertEqual(stat.S_IMODE(self.env.stat().st_mode), 0o600)
+        self.assertEqual((self.folder / "finished").read_text(), REQUEST.strip() + "|")
+
+    def test_no_domain(self):
+        self.assertEqual(
+            self.run_script("UI_DOMAIN=\nPROXY_MEMORY=512\n").returncode, 0
+        )
+        self.assertIn("\nUI_DOMAIN=\n", self.env.read_text())
+
+    def test_goes_back_if_the_start_fails(self):
+        done = self.run_script(REQUEST, fail_with="proxy.example.com")
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(self.env.read_text(), self.ENV)
+        self.assertEqual((self.folder / "env-2").read_text(), self.ENV)
+        self.assertIn("caddy-1: port is taken", (self.folder / "finished").read_text())
+
+    def test_does_not_trust_the_container(self):
+        requests = [f"UI_DOMAIN={domain}\nPROXY_MEMORY=512\n" for domain in BAD_DOMAINS]
+        requests.remove("UI_DOMAIN=example.com\nUI_PASSWORD=x\nPROXY_MEMORY=512\n")
+        for memory in ("", "255", "4097", "0512", "1e3", "512m", "512\nPROXY_MEMORY=600"):
+            requests.append(f"UI_DOMAIN=\nPROXY_MEMORY={memory}\n")
+        requests.append("UI_DOMAIN=a.example\nUI_DOMAIN=b.example\nPROXY_MEMORY=512\n")
+        for request in requests:
+            with self.subTest(request=request):
+                self.assertEqual(self.run_script(request).returncode, 1)
+                self.assertEqual(self.env.read_text(), self.ENV)
+        # Other names are left out.
+        self.run_script(REQUEST + "UI_PASSWORD=x\nSOCKS_BIND=0.0.0.0\n")
+        self.assertNotIn("SOCKS_BIND", self.env.read_text())
+        self.assertIn("UI_PASSWORD=a$b\\c&\n", self.env.read_text())
+
+    def test_nothing_waiting(self):
+        self.assertEqual(self.run_script("").returncode, 1)
+        self.assertNotIn(" up ", (self.folder / "calls").read_text())

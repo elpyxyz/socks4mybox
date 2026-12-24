@@ -447,6 +447,30 @@
                                         aria-describedby="in-total-note"
                                     />
                                 </div>
+                                <div class="setting">
+                                    <div>
+                                        <h3>
+                                            <label for="wrong-passwords"
+                                                >Wrong passwords a minute</label
+                                            >
+                                        </h3>
+                                        <p class="muted" id="wrong-note">
+                                            After this many from one address,
+                                            it has to wait, in the proxy and in
+                                            this web UI. Long passwords may be
+                                            tried ten times as often.
+                                        </p>
+                                    </div>
+                                    <input
+                                        id="wrong-passwords"
+                                        name="wrong_passwords"
+                                        type="number"
+                                        min="3"
+                                        max="100"
+                                        required
+                                        aria-describedby="wrong-note"
+                                    />
+                                </div>
                                 <p class="error" role="alert"></p>
                                 <div class="actions end">
                                     <button type="button" id="defaults">
@@ -454,6 +478,101 @@
                                     ><button data-submit>Save changes</button>
                                 </div>
                             </form>
+                        </section>
+                        <section id="restart" hidden>
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#connect" /></svg
+                                ><span>Domain and memory</span>
+                            </h2>
+                            <p class="muted">
+                                These need a restart, which ends all
+                                connections and logs you out. It takes a few
+                                seconds.
+                            </p>
+                            <form id="restart-form">
+                                <div class="setting">
+                                    <div>
+                                        <h3>
+                                            <label for="domain"
+                                                >Web UI domain</label
+                                            >
+                                        </h3>
+                                        <p class="muted" id="domain-note">
+                                            Opens this web UI to everyone at
+                                            https:// and the domain, so use a
+                                            long password. Its DNS must point
+                                            to this machine, and ports 80 and
+                                            443 must be open. Empty means no
+                                            domain.
+                                        </p>
+                                    </div>
+                                    <input
+                                        id="domain"
+                                        name="domain"
+                                        placeholder="none"
+                                        maxlength="254"
+                                        autocomplete="off"
+                                        spellcheck="false"
+                                        autocapitalize="none"
+                                        inputmode="url"
+                                        aria-describedby="domain-note"
+                                    />
+                                </div>
+                                <div class="setting">
+                                    <div>
+                                        <h3>
+                                            <label for="memory"
+                                                >Memory limit in MB</label
+                                            >
+                                        </h3>
+                                        <p class="muted" id="memory-note">
+                                            How much the proxy may use. More
+                                            memory allows more connections in
+                                            total: 512 is enough for 750, and
+                                            1024 for 1710.
+                                        </p>
+                                    </div>
+                                    <input
+                                        id="memory"
+                                        name="memory"
+                                        type="number"
+                                        min="256"
+                                        max="4096"
+                                        required
+                                        aria-describedby="memory-note"
+                                    />
+                                </div>
+                                <p class="error" role="alert"></p>
+                                <div class="actions end">
+                                    <button data-submit>
+                                        Save and restart
+                                    </button>
+                                </div>
+                            </form>
+                            <div id="waiting" hidden>
+                                <p id="waiting-text" role="status"></p>
+                                <div class="command">
+                                    <code id="apply"
+                                        >./deploy/apply-settings.sh</code
+                                    ><button
+                                        class="quiet small"
+                                        data-copy="apply"
+                                        aria-label="Copy the command"
+                                    >
+                                        <svg class="icon" aria-hidden="true">
+                                            <use href="icons.svg#copy" /></svg
+                                        ><span>Copy</span>
+                                    </button>
+                                </div>
+                                <button
+                                    type="button"
+                                    class="quiet"
+                                    id="cancel-restart"
+                                >
+                                    Cancel the restart
+                                </button>
+                            </div>
                         </section>
                         <section id="docker" hidden>
                             <h2>

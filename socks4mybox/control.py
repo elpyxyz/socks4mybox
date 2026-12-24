@@ -23,8 +23,9 @@ from .database import Database
 from .limits import LoginThrottle
 from .passwords import Secret, check_new_password, hash_password
 from .public_address import PublicAddress
+from .restart import DEFAULT_MEMORY, RestartRequests, check_domain, check_memory
 from .server import Socks5Server
-from .settings import MOST_CONNECTIONS
+from .settings import Settings, most_connections
 from .users import check_user
 
 log = logging.getLogger(__name__)
@@ -37,7 +38,9 @@ KNOWN_KEPT = 100
 SESSION_SECONDS = 12 * 60 * 60
 MAX_BODY = 16 * 1024
 READ_TIMEOUT = 10
-WRONG_LOGINS_IN_TOTAL = 100
+LOOKUP_TIMEOUT = 5
+# For all visitors together, this many times what one may get wrong.
+WRONG_LOGINS_IN_TOTAL = 10
 HISTORY_SECONDS = 120
 SAVE_SECONDS = 10
 # Its name in the database, next to those of the proxy's settings.
@@ -56,7 +59,8 @@ class ControlServer:
     Settings changed in the web UI are kept in the database and replace those the
     proxy was started with, including ``password``. If one it is started with is
     another one than when it was changed, that is the later change, and counts.
-    ``docker`` holds settings only to show, by their name in .env.
+    ``docker`` holds settings only Docker can change, by their name in .env. The web
+    UI can ask for another domain and memory limit through ``restarts``.
     """
 
     def __init__(
@@ -66,6 +70,7 @@ class ControlServer:
         password: str,
         docker: Mapping[str, str] = {},
         public_address: PublicAddress | None = None,
+        restarts: RestartRequests | None = None,
     ) -> None:
         self._proxy = proxy
         self._database = database
@@ -73,17 +78,20 @@ class ControlServer:
         self._saved_event = proxy.events[-1] if proxy.events else None
         self._days = database.days()
         self._usage = database.usage()
-        self._defaults = proxy.settings
         self._docker = docker
+        self._restarts = restarts
+        self._memory = int(docker.get("PROXY_MEMORY") or DEFAULT_MEMORY)
+        self._most_connections = most_connections(self._memory)
+        self._defaults = self._fitting(proxy.settings)
         self._default_password = password
         self._password = Secret(password=password)
         self._checking = asyncio.Lock()
         self._changing = asyncio.Lock()
+        self._wrong_logins = LoginThrottle()
+        self._wrong_in_total = LoginThrottle()
         self._restore_settings()
         self._sessions: dict[str, float] = {}
         self._known: deque[str] = deque(maxlen=KNOWN_KEPT)
-        self._wrong_logins = LoginThrottle()
-        self._wrong_in_total = LoginThrottle(WRONG_LOGINS_IN_TOTAL)
         self._started = time.time()
         self._public_address = public_address or PublicAddress()
         # Bytes [sent, received] in each of the last seconds, oldest first.
@@ -91,6 +99,20 @@ class ControlServer:
         self._server: asyncio.Server | None = None
         self._sampler: asyncio.Task | None = None
         self._saver: asyncio.Task | None = None
+
+    def _fitting(self, settings: Settings) -> Settings:
+        """With no more connections than there is memory for."""
+        most = min(settings.connections_in_total, self._most_connections)
+        return dataclasses.replace(
+            settings,
+            connections_in_total=most,
+            connections_per_user=min(settings.connections_per_user, most),
+        )
+
+    def _configure(self, settings: Settings) -> None:
+        self._proxy.configure(settings)
+        self._wrong_logins.configure(settings.wrong_passwords)
+        self._wrong_in_total.configure(settings.wrong_passwords * WRONG_LOGINS_IN_TOTAL)
 
     def _restore_settings(self) -> None:
         saved = self._database.settings()
@@ -107,13 +129,17 @@ class ControlServer:
         for name, (value, instead_of) in saved.items():
             if name in defaults and json.loads(instead_of) == defaults[name]:
                 changes[name] = json.loads(value)
+                if name.startswith("connections_"):
+                    # There may have been more memory then.
+                    changes[name] = min(changes[name], self._most_connections)
             else:
                 outdated.append(name)
         try:
-            self._proxy.configure(self._defaults.changed(changes))
+            self._configure(self._defaults.changed(changes, self._most_connections))
         except ValueError as error:
             # Such as two limits that no longer go together.
             log.warning("not using the settings made in the web UI: %s", error)
+            self._configure(self._defaults)
             outdated += changes
         else:
             if changes:
@@ -259,6 +285,13 @@ class ControlServer:
                 async with self._changing:
                     await self._save_settings(data)
                 return HTTPStatus.OK, self._settings(), []
+            case "POST", "/api/restart":
+                async with self._changing:
+                    await self._ask_for_restart(data)
+            case "POST", "/api/restart/cancel":
+                async with self._changing:
+                    if self._restarts:
+                        self._restarts.cancel()
             case "POST", "/api/password":
                 async with self._changing:
                     await self._change_password(data, headers, token)
@@ -357,9 +390,40 @@ class ControlServer:
         return {
             "settings": settings.to_json(),
             "defaults": self._defaults.to_json(),
-            "most_connections": MOST_CONNECTIONS,
+            "most_connections": self._most_connections,
             "docker": dict(self._docker),
+            "memory": self._memory,
+            "restart": self._restarts.state() if self._restarts else None,
         }
+
+    async def _ask_for_restart(self, data: dict) -> None:
+        """Have the machine start the containers again with this domain and memory."""
+        if not self._restarts:
+            raise HTTPError(HTTPStatus.NOT_FOUND, "Only Docker can restart the proxy.")
+        try:
+            domain = check_domain(_text(data, "domain"))
+            memory = check_memory(data.get("memory"))
+        except ValueError as error:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
+        if domain and domain != self._docker.get("UI_DOMAIN"):
+            # Catches typing errors, which could lock out who came by the old domain.
+            try:
+                async with asyncio.timeout(LOOKUP_TIMEOUT):
+                    await asyncio.get_running_loop().getaddrinfo(domain, 443)
+            except OSError:  # also when it takes too long
+                raise HTTPError(
+                    HTTPStatus.BAD_REQUEST,
+                    f"There is no DNS entry for “{domain}” yet. Point it at this "
+                    "machine first.",
+                ) from None
+        try:
+            self._restarts.ask(domain, memory)
+        except OSError as error:
+            log.error("cannot save the request to restart: %s", error)
+            raise HTTPError(
+                HTTPStatus.INTERNAL_SERVER_ERROR, f"Nothing changed: {error}."
+            ) from error
+        log.info("web UI: restart with domain %s, %d MB", domain or "none", memory)
 
     async def _save_settings(self, data: dict) -> None:
         """Change the settings in ``data`` and leave the others."""
@@ -367,7 +431,7 @@ class ControlServer:
             # In Docker, the proxy's own guess would be wrong.
             data = {**data, "udp_address": self._defaults.udp_address or ""}
         try:
-            settings = self._proxy.settings.changed(data)
+            settings = self._proxy.settings.changed(data, self._most_connections)
         except ValueError as error:
             raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
         defaults = self._defaults.to_json()
@@ -380,7 +444,7 @@ class ControlServer:
                 for name, value in settings.to_json().items()
             },
         )
-        self._proxy.configure(settings)
+        self._configure(settings)
         log.info("web UI: settings are now %s", settings.to_json())
 
     def _state(self) -> dict:

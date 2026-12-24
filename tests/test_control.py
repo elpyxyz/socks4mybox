@@ -101,6 +101,8 @@ class ControlTests(ControlTestCase):
             "connections/close",
             "settings/save",
             "password",
+            "restart",
+            "restart/cancel",
         ):
             with self.subTest(path=path):
                 self.assertEqual((await self.call(path, {}))[0], 401)
