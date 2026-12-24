@@ -20,7 +20,8 @@ async function api(path, data) {
   // nginx answers with HTML when the proxy is down.
   const answer = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const fallback = "The proxy is not answering. Check that its container is running.";
+    const fallback =
+      "The proxy is not answering. Check that its container is running.";
     throw new ApiError(response.status, answer.error ?? fallback);
   }
   return answer;
@@ -52,12 +53,19 @@ function duration(seconds) {
 /** The time, with the date in front if that was not today. */
 function clock(time) {
   const date = new Date(time * 1000);
-  const today = date.toDateString() === new Date(state.now * 1000).toDateString();
-  return today ? date.toLocaleTimeString() : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  const today =
+    date.toDateString() === new Date(state.now * 1000).toDateString();
+  return today
+    ? date.toLocaleTimeString()
+    : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
-const address = ({ host, port }) => (host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`);
+const address = ({ host, port }) =>
+  host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
 // A UDP relay has many destinations over time, or none yet; this is the latest.
-const target = (connection) => (connection.udp ? `UDP ${connection.host && address(connection)}` : address(connection));
+const target = (connection) =>
+  connection.udp
+    ? `UDP ${connection.host && address(connection)}`
+    : address(connection);
 const counted = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 function element(tag, properties = {}, ...children) {
@@ -79,13 +87,17 @@ let seconds = 1; // how many the cloth shows
 function showTraffic() {
   const drawn = drawCloth($("#cloth"), state.history);
   seconds = drawn.seconds;
-  setText($("#scale"), `The last ${counted(seconds, "second")}, one stitch is ${bytes(drawn.perStitch)}.`);
+  setText(
+    $("#scale"),
+    `The last ${counted(seconds, "second")}, one stitch is ${bytes(drawn.perStitch)}.`,
+  );
   showPointed();
 }
 
 /** Apart from showTraffic, because drawing the cloth is slow. */
 function showPointed() {
-  const back = pointed === null ? 0 : Math.min(pointed, state.history.length - 1);
+  const back =
+    pointed === null ? 0 : Math.min(pointed, state.history.length - 1);
   const [sent, received] = state.history.at(-1 - back);
   const [when, unit] = pointed === null ? ["", "/s"] : [` ${back} s ago`, ""];
   setText($(".received span"), `Received${when}`);
@@ -104,9 +116,14 @@ function showDays() {
   section.hidden = !state.days.length;
   if (section.hidden) return;
   const known = new Map(state.days.map((day) => [day.day, day]));
-  const last = Math.max(Date.parse(state.days.at(-1).day), Math.floor((state.now * 1000) / DAY) * DAY);
+  const last = Math.max(
+    Date.parse(state.days.at(-1).day),
+    Math.floor((state.now * 1000) / DAY) * DAY,
+  );
   const days = Array.from({ length: DAYS }, (_, index) => {
-    const day = new Date(last - (DAYS - 1 - index) * DAY).toISOString().slice(0, 10);
+    const day = new Date(last - (DAYS - 1 - index) * DAY)
+      .toISOString()
+      .slice(0, 10);
     return known.get(day) ?? { day, opened: 0, sent: 0, received: 0 };
   });
   const canvas = $("canvas", section);
@@ -115,7 +132,10 @@ function showDays() {
   ifChanged("days", [days, width, height, devicePixelRatio], () => {
     const traffic = days.map(({ sent, received }) => [sent, received]);
     // Two stitches a day where there is room, so that they stay square.
-    const { perStitch } = drawCloth(canvas, canvas.clientWidth < 600 ? traffic : traffic.flatMap((day) => [day, day]));
+    const { perStitch } = drawCloth(
+      canvas,
+      canvas.clientWidth < 600 ? traffic : traffic.flatMap((day) => [day, day]),
+    );
     setText($(".scale", section), `One stitch is ${bytes(perStitch)}.`);
   });
   const list = pointedDay === null ? days : [days[pointedDay]];
@@ -123,7 +143,12 @@ function showDays() {
   const when =
     pointedDay === null
       ? "In all"
-      : new Date(list[0].day).toLocaleDateString([], { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
+      : new Date(list[0].day).toLocaleDateString([], {
+          timeZone: "UTC",
+          weekday: "short",
+          day: "numeric",
+          month: "short",
+        });
   setText($(".when", section), `${when}:`);
   setText($(".received", section), `${bytes(total("received"))} received`);
   setText($(".sent", section), `${bytes(total("sent"))} sent`);
@@ -149,7 +174,10 @@ function tableRow(...cells) {
 
 /** A small button in a list; `label` also says what it is for. */
 function smallButton(text, label, click) {
-  const button = element("button", { className: "quiet small", textContent: text });
+  const button = element("button", {
+    className: "quiet small",
+    textContent: text,
+  });
   button.setAttribute("aria-label", label);
   button.addEventListener("click", () => click(button));
   return button;
@@ -164,7 +192,10 @@ function showConnections() {
   const { connections, now } = state;
   const section = $("#connections");
   showSection(section, connections.length > 0);
-  setText($("h2 span", section), `${connections.length ? counted(connections.length, "connection") : "No connections"} open`);
+  setText(
+    $("h2 span", section),
+    `${connections.length ? counted(connections.length, "connection") : "No connections"} open`,
+  );
   const open = new Set(connections.map(({ id }) => id));
   for (const [id, row] of rows) {
     if (!open.has(id)) {
@@ -175,12 +206,16 @@ function showConnections() {
   for (const connection of connections) {
     let row = rows.get(connection.id);
     if (!row) {
-      const disconnect = smallButton("Disconnect", `Disconnect ${target(connection)}`, async (button) => {
-        button.disabled = true;
-        const error = await act("connections/close", { id: connection.id });
-        button.disabled = false;
-        toast(error || `Disconnected ${target(connection)}`);
-      });
+      const disconnect = smallButton(
+        "Disconnect",
+        `Disconnect ${target(connection)}`,
+        async (button) => {
+          button.disabled = true;
+          const error = await act("connections/close", { id: connection.id });
+          button.disabled = false;
+          toast(error || `Disconnected ${target(connection)}`);
+        },
+      );
       row = tableRow(
         cell(""),
         cell(connection.user ?? ""),
@@ -205,13 +240,16 @@ function describe(event) {
     const text =
       {
         "wrong login": "Wrong username or password",
-        "too many wrong logins": "Too many wrong passwords, blocked for a minute",
+        "too many wrong logins":
+          "Too many wrong passwords, blocked for a minute",
         "GSSAPI login refused": "Kerberos login refused",
       }[event.detail] ?? "Did not offer a login";
     return cell(text, { className: "bad" });
   }
   if (event.kind === "failed") {
-    const text = event.target ? `${event.target}: ${event.detail}` : `Bad request: ${event.detail}`;
+    const text = event.target
+      ? `${event.target}: ${event.detail}`
+      : `Bad request: ${event.detail}`;
     return cell(text, { className: "warn" });
   }
   return cell(`${event.target}, open for ${duration(event.seconds)}`);
@@ -227,8 +265,14 @@ function showEvents() {
         describe(event),
         cell(event.user ?? ""),
         cell(event.client),
-        cell(moved ? bytes(event.received) : "", { label: "Received", className: "number" }),
-        cell(moved ? bytes(event.sent) : "", { label: "Sent", className: "number" }),
+        cell(moved ? bytes(event.received) : "", {
+          label: "Received",
+          className: "number",
+        }),
+        cell(moved ? bytes(event.sent) : "", {
+          label: "Sent",
+          className: "number",
+        }),
         cell(clock(event.time), { className: "number" }),
       );
     }),
@@ -239,7 +283,9 @@ function showEvents() {
 function monogram(name) {
   const [first = "", second] = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const [a = "?", b = ""] = first;
-  return a.toUpperCase() + (second ? [...second][0].toUpperCase() : b.toLowerCase());
+  return (
+    a.toUpperCase() + (second ? [...second][0].toUpperCase() : b.toLowerCase())
+  );
 }
 
 function showUsers() {
@@ -247,23 +293,40 @@ function showUsers() {
   showSection(section, state.users.length > 0);
   $("ul", section).replaceChildren(
     ...state.users.map((name) => {
-      const change = smallButton("Change password", `Change password of ${name}`, () => openUserDialog(name));
-      const remove = smallButton("Remove", `Remove ${name}`, () => openRemoveDialog(name));
+      const change = smallButton(
+        "Change password",
+        `Change password of ${name}`,
+        () => openUserDialog(name),
+      );
+      const remove = smallButton("Remove", `Remove ${name}`, () =>
+        openRemoveDialog(name),
+      );
       return element(
         "li",
         {},
         element(
           "div",
           { className: "user" },
-          element("span", { className: "monogram", textContent: monogram(name), ariaHidden: "true" }),
-          element("div", {}, element("div", { className: "name", textContent: name }), element("div", { className: "muted" })),
+          element("span", {
+            className: "monogram",
+            textContent: monogram(name),
+            ariaHidden: "true",
+          }),
+          element(
+            "div",
+            {},
+            element("div", { className: "name", textContent: name }),
+            element("div", { className: "muted" }),
+          ),
         ),
         element("div", { className: "actions" }, change, remove),
       );
     }),
   );
   const host = location.hostname;
-  const user = /^[\w.-]+$/.test(state.users[0] ?? "") ? state.users[0] : "USERNAME";
+  const user = /^[\w.-]+$/.test(state.users[0] ?? "")
+    ? state.users[0]
+    : "USERNAME";
   setText($("#server"), host.replace(/^\[|\]$/g, ""));
   setText($("#port"), String(state.port));
   setText(
@@ -278,7 +341,9 @@ function showUse() {
     const open = state.connections.filter(({ user }) => user === name).length;
     const total = state.usage[name];
     const now = open ? `${counted(open, "connection")} open` : "Not connected";
-    const past = total ? `, ${bytes(total.sent + total.received)} in the last year` : "";
+    const past = total
+      ? `, ${bytes(total.sent + total.received)} in the last year`
+      : "";
     setText($("#users ul").children[index].querySelector(".muted"), now + past);
   });
 }
@@ -295,8 +360,14 @@ function ifChanged(key, value, show) {
 function show() {
   const { now, started, opened, sent, received } = state;
   const offline = $("#app").classList.contains("offline");
-  setText($("#app .status"), offline ? "Not answering" : `Running for ${duration(now - started)}`);
-  setText($("#total"), `${bytes(sent + received)} in ${counted(opened, "connection")} since the start.`);
+  setText(
+    $("#app .status"),
+    offline ? "Not answering" : `Running for ${duration(now - started)}`,
+  );
+  setText(
+    $("#total"),
+    `${bytes(sent + received)} in ${counted(opened, "connection")} since the start.`,
+  );
   showTraffic();
   showConnections();
   ifChanged("events", state.events, showEvents);
@@ -314,7 +385,10 @@ function showView() {
   current.setAttribute("aria-current", "page");
   $("#app").dataset.view = current.hash.slice(1);
   $("#switch span").textContent = inSettings() ? "Dashboard" : "Settings";
-  $("#switch use").setAttribute("href", `icons.svg#${inSettings() ? "dashboard" : "settings"}`);
+  $("#switch use").setAttribute(
+    "href",
+    `icons.svg#${inSettings() ? "dashboard" : "settings"}`,
+  );
   scrollTo(0, 0);
   if (state) {
     show();
@@ -350,7 +424,10 @@ async function copy(button) {
   if (!text) return;
   let copied;
   if (navigator.clipboard) {
-    copied = await navigator.clipboard.writeText(text).then(() => true, () => false);
+    copied = await navigator.clipboard.writeText(text).then(
+      () => true,
+      () => false,
+    );
   } else {
     // Browsers offer the clipboard only over HTTPS and on localhost. The field
     // goes next to the button, because an open dialog lets nothing else focus.
@@ -367,7 +444,8 @@ async function copy(button) {
   words.textContent = copied ? "Copied" : "Not copied";
   setTimeout(() => (words.textContent = label), 2000);
 }
-for (const button of document.querySelectorAll("[data-copy]")) button.addEventListener("click", () => copy(button));
+for (const button of document.querySelectorAll("[data-copy]"))
+  button.addEventListener("click", () => copy(button));
 
 // Talking to the proxy
 
@@ -377,7 +455,8 @@ function showLogin(problem = "") {
   // Connection ids start over when the proxy restarts, which also ends our login.
   for (const row of rows.values()) row.remove();
   rows.clear();
-  for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  for (const dialog of document.querySelectorAll("dialog[open]"))
+    dialog.close();
   settings.clear();
   $("#app").hidden = true;
   $("#login").hidden = false;
@@ -414,7 +493,9 @@ async function refresh() {
       showOffline(true);
       show();
     } else {
-      showLogin("The proxy is not answering. Check that its container is running.");
+      showLogin(
+        "The proxy is not answering. Check that its container is running.",
+      );
     }
   }
   if (state) timer = setTimeout(refresh, document.hidden ? 10_000 : 1000);
@@ -429,7 +510,9 @@ async function act(path, data) {
     await api(path, data);
   } catch (error) {
     if (error.status === 401) showLogin();
-    return error instanceof ApiError ? error.message : "Could not reach the web UI. Try again.";
+    return error instanceof ApiError
+      ? error.message
+      : "Could not reach the web UI. Try again.";
   }
   await refresh();
   return "";
@@ -480,8 +563,10 @@ const removeDialog = $("#remove-dialog");
 function openUserDialog(name = null) {
   editing = name;
   const { name: nameInput, password } = $("form", userDialog).elements;
-  $("h2", userDialog).textContent = name === null ? "Add user" : "Change password";
-  $("[data-submit]", userDialog).textContent = name === null ? "Add user" : "Change password";
+  $("h2", userDialog).textContent =
+    name === null ? "Add user" : "Change password";
+  $("[data-submit]", userDialog).textContent =
+    name === null ? "Add user" : "Change password";
   $("#user-note").textContent =
     name === null
       ? "Copy the password before you save. It is not shown again."
@@ -504,13 +589,20 @@ $("#add-user").addEventListener("click", () => openUserDialog());
 $("#generate").addEventListener("click", () => {
   const random = crypto.getRandomValues(new Uint8Array(15));
   // Letters and digits only, so it can be pasted into any program or URL.
-  const text = btoa(String.fromCharCode(...random)).replace(/\+/g, "x").replace(/\//g, "y");
+  const text = btoa(String.fromCharCode(...random))
+    .replace(/\+/g, "x")
+    .replace(/\//g, "y");
   $("form", userDialog).elements.password.value = text;
 });
 setUpDialog(userDialog, async ({ name, password }) => {
   const [user, replace] = [name.value, editing !== null];
-  const error = await act("users/save", { name: user, password: password.value, replace });
-  if (!error) toast(replace ? `Changed the password of ${user}` : `Added ${user}`);
+  const error = await act("users/save", {
+    name: user,
+    password: password.value,
+    replace,
+  });
+  if (!error)
+    toast(replace ? `Changed the password of ${user}` : `Added ${user}`);
   return error;
 });
 setUpDialog(removeDialog, async () => {
@@ -523,12 +615,18 @@ setUpDialog(removeDialog, async () => {
 function point(event) {
   if (!state) return;
   const { width } = $("#cloth").getBoundingClientRect();
-  pointed = Math.max(0, seconds - 1 - Math.floor((event.offsetX / width) * seconds));
+  pointed = Math.max(
+    0,
+    seconds - 1 - Math.floor((event.offsetX / width) * seconds),
+  );
   showPointed();
 }
 function pointDay(event) {
   const { width } = event.target.getBoundingClientRect();
-  pointedDay = Math.max(0, Math.min(DAYS - 1, Math.floor((event.offsetX / width) * DAYS)));
+  pointedDay = Math.max(
+    0,
+    Math.min(DAYS - 1, Math.floor((event.offsetX / width) * DAYS)),
+  );
   showDays();
 }
 function onPoint(canvas, move, leave) {
