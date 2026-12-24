@@ -1,0 +1,41 @@
+# The web UI: serves the page, and passes /api/ to the proxy over a Unix socket.
+# If UI_DOMAIN is set, Caddy gets and renews its HTTPS certificate by itself and
+# sends http:// visitors to https://.
+{
+	admin off
+	persist_config off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 10s
+		}
+	}
+}
+
+http://:8088 {$UI_DOMAIN} {
+	encode
+	header {
+		Content-Security-Policy "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+
+	handle /api/* {
+		# The proxy takes no larger requests either.
+		request_body {
+			max_size 16KiB
+		}
+		reverse_proxy unix//run/socks4mybox/control.sock {
+			# The proxy limits wrong passwords by this. It replaces whatever the
+			# visitor sent, so nobody can claim to be someone else.
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle {
+		root /srv
+		# Check for a new version on every load, so an upgrade shows at once.
+		header Cache-Control no-cache
+		file_server
+	}
+}
