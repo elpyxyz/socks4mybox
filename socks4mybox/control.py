@@ -13,14 +13,17 @@ import json
 import logging
 import os
 import secrets
+import sqlite3
 import time
 from collections import deque
+from collections.abc import Callable
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 
+from .database import Database
 from .limits import LoginThrottle, Throttle, allowance
 from .server import Socks5Server
-from .users import check_user, save_users
+from .users import check_user
 
 log = logging.getLogger(__name__)
 
@@ -34,6 +37,7 @@ MAX_BODY = 16 * 1024
 READ_TIMEOUT = 10
 WRONG_LOGINS_IN_TOTAL = 100
 HISTORY_SECONDS = 120
+SAVE_SECONDS = 10
 
 
 class HTTPError(Exception):
@@ -43,12 +47,16 @@ class HTTPError(Exception):
 
 
 class ControlServer:
-    def __init__(
-        self, proxy: Socks5Server, users: dict[str, str], users_file: str, password: str
-    ) -> None:
+    """The API, which also saves what the proxy did to the database."""
+
+    def __init__(self, proxy: Socks5Server, database: Database, password: str) -> None:
         self._proxy = proxy
-        self._users = dict(users)
-        self._users_file = users_file
+        self._database = database
+        self._users = set(database.users())
+        proxy.events.extend(database.events())
+        self._saved_event = proxy.events[-1] if proxy.events else None
+        self._days = database.days()
+        self._usage = database.usage()
         self._password = password.encode()
         self._sessions: dict[str, float] = {}
         self._known: deque[str] = deque(maxlen=KNOWN_KEPT)
@@ -59,18 +67,58 @@ class ControlServer:
         self._history = deque([[0, 0]] * HISTORY_SECONDS, maxlen=HISTORY_SECONDS)
         self._server: asyncio.Server | None = None
         self._sampler: asyncio.Task | None = None
+        self._saver: asyncio.Task | None = None
 
     async def start(self, path: str, mode: int = 0o600) -> None:
         """Listen on ``path``. ``mode`` decides which other accounts can connect."""
         self._server = await asyncio.start_unix_server(self._serve, path)
         os.chmod(path, mode)
         self._sampler = asyncio.create_task(self._sample())
+        self._saver = asyncio.create_task(self._save_regularly())
 
     async def close(self) -> None:
+        """Stop answering. Call ``save`` once the proxy has ended its connections."""
         self._server.close()
-        self._sampler.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await self._sampler
+        for task in (self._sampler, self._saver):
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    async def _save_regularly(self) -> None:
+        while True:
+            await asyncio.sleep(SAVE_SECONDS)
+            # Not cut short by close(), so that nothing is saved twice or lost.
+            saving = asyncio.create_task(self.save())
+            try:
+                await asyncio.shield(saving)
+            except asyncio.CancelledError:
+                await saving
+                raise
+
+    async def save(self) -> None:
+        """Save events and traffic. If that fails, the next call tries again."""
+        proxy = self._proxy
+        events = list(proxy.events)
+        latest = events[-1] if events else None
+        usage = proxy.usage.copy()
+        if latest is self._saved_event and not usage:
+            return
+        proxy.usage.clear()
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+        try:
+            # In a thread, so that a slow disk does not hold up the traffic.
+            await asyncio.to_thread(self._database.record, day, usage, events)
+        except sqlite3.Error as error:
+            log.error("cannot save traffic and events: %s", error)
+            for user, used in usage.items():
+                total = proxy.usage[user]
+                total.opened += used.opened
+                total.sent += used.sent
+                total.received += used.received
+            return
+        self._saved_event = latest
+        self._days = await asyncio.to_thread(self._database.days)
+        self._usage = await asyncio.to_thread(self._database.usage)
 
     async def _sample(self) -> None:
         sent, received = self._proxy.sent, self._proxy.received
@@ -224,6 +272,8 @@ class ControlServer:
                 for connection in proxy.connections.values()
             ],
             "events": [dataclasses.asdict(event) for event in reversed(proxy.events)],
+            "days": self._days,
+            "usage": self._usage,
         }
 
     def _save_user(self, data: dict) -> None:
@@ -237,26 +287,27 @@ class ControlServer:
             raise HTTPError(HTTPStatus.CONFLICT, f"There is already a user “{name}”.")
         if data.get("replace") is True and not exists:
             raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
-        self._store(self._users | {name: password})
+        self._store(self._database.save_user, name, password)
+        self._users.add(name)
         self._proxy.set_user(name, password)
 
     def _remove_user(self, name: str) -> None:
         if name not in self._users:
             raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
-        self._store({n: p for n, p in self._users.items() if n != name})
+        self._store(self._database.remove_user, name)
+        self._users.remove(name)
         self._proxy.remove_user(name)
 
-    def _store(self, users: dict[str, str]) -> None:
+    def _store(self, change: Callable[..., None], *values: str) -> None:
         """Save first, so that a full disk leaves everything as it was."""
         try:
-            save_users(self._users_file, users)
-        except OSError as error:
-            log.error("cannot save %s: %s", self._users_file, error)
+            change(*values)
+        except sqlite3.Error as error:
+            log.error("cannot save users: %s", error)
             raise HTTPError(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
-                f"Nothing changed: the users file could not be saved ({error.strerror}).",
+                f"Nothing changed: the database could not be written ({error}).",
             ) from error
-        self._users = users
 
 
 async def _read_request(

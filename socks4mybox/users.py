@@ -1,9 +1,5 @@
 """The users file: one ``username:password`` per line."""
 
-import os
-import tempfile
-from collections.abc import Mapping
-
 MAX_CREDENTIAL_BYTES = 255
 
 
@@ -41,31 +37,14 @@ def load_users(path: str) -> dict[str, str]:
 
 
 def check_user(name: str, password: str) -> None:
-    """Raise ValueError, worded for the web UI, for what the file cannot hold."""
+    """Raise ValueError, worded for the web UI, for what a login cannot have."""
     if not name or not password:
         raise ValueError("Enter both a username and a password.")
     if name != name.strip() or name.startswith("#") or ":" in name:
         raise ValueError(
             "A username cannot contain “:”, start with “#”, or start or end with a space."
         )
-    # Covers line breaks, which would let one entry smuggle in another.
     if not (name.isprintable() and password.isprintable()):
         raise ValueError("Usernames and passwords cannot contain control characters.")
     if max(len(name.encode()), len(password.encode())) > MAX_CREDENTIAL_BYTES:
         raise ValueError("Usernames and passwords can be at most 255 bytes long.")
-
-
-def save_users(path: str, users: Mapping[str, str]) -> None:
-    """Replace the file in one step, readable by its owner only."""
-    folder = os.path.dirname(os.path.abspath(path))
-    handle, temporary = tempfile.mkstemp(dir=folder, prefix=".users-")
-    try:
-        with os.fdopen(handle, "w", encoding="utf-8") as file:
-            file.write("# Managed by the web UI\n")
-            file.writelines(f"{name}:{password}\n" for name, password in users.items())
-            file.flush()
-            os.fsync(file.fileno())
-        os.replace(temporary, path)
-    except BaseException:
-        os.unlink(temporary)
-        raise
