@@ -468,7 +468,7 @@ async function findPublicAddress(button) {
   showPublicAddress();
 }
 
-/** The address, next to the name and in Connect a program. */
+/** The address, under the status and in Connect a program. */
 function showPublicAddress() {
   const found = state.public_address;
   setText($("#public-ip"), found);

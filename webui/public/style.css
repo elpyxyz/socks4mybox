@@ -68,23 +68,6 @@ h1 {
     line-height: 1.15;
     letter-spacing: -0.01em;
 }
-/* The public address, quieter and smaller, next to the name. */
-#public-ip:not(:empty) {
-    margin-left: 0.7rem;
-    font-size: 1rem;
-    font-weight: 400;
-    letter-spacing: 0;
-    color: var(--text-muted);
-    white-space: nowrap;
-}
-/* Too little room beside the name on a phone, so it goes under it. */
-@media (max-width: 639px) {
-    #public-ip:not(:empty) {
-        display: block;
-        margin-left: 0;
-        font-size: 0.875rem;
-    }
-}
 h2 {
     font-size: 1.375rem;
     font-weight: 600;
@@ -346,6 +329,18 @@ header button + button {
     margin-right: 0.45em;
     border-radius: 50%;
     background: var(--good);
+}
+/* The public address, under the status and in its style. It has no dot of its
+   own, because that one says whether the proxy is running. */
+#public-ip {
+    color: var(--text-muted);
+    font-size: clamp(1rem, 2.5vw, 1.125rem);
+    line-height: 1.35;
+    padding-left: 1em;
+    overflow-wrap: anywhere;
+}
+#public-ip:empty {
+    display: none;
 }
 .offline .status::before {
     background: var(--warn);
