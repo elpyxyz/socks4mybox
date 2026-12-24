@@ -212,6 +212,7 @@ label {
 .actions.end {
     justify-content: flex-end;
 }
+
 @media (max-width: 639px), (pointer: coarse) {
     :root {
         --control: 2.75rem;

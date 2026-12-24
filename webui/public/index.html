@@ -1,215 +1,574 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#0f1115" />
-    <title>SOCKS4MyBOX</title>
-    <link rel="icon" href="icon.svg" />
-    <link rel="preload" href="fonts/funnel-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="palette.css" />
-    <link rel="stylesheet" href="style.css" />
-    <link rel="stylesheet" href="settings.css" />
-    <script src="app.js" type="module"></script>
-    <link rel="modulepreload" href="cloth.js" />
-    <link rel="modulepreload" href="settings.js" />
-  </head>
-  <body>
-    <div id="loading" role="status" aria-label="Loading"><img src="icon.svg" alt="" /><p>This is taking long. Try to reload the page. If that does not help, check that the proxy’s containers are running.</p></div>
-
-    <form id="login" hidden>
-      <header>
-        <img src="icon.svg" alt="" />
-        <div>
-          <h1>SOCKS4MyBOX</h1>
-          <p class="status"></p>
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, viewport-fit=cover"
+        />
+        <meta name="theme-color" content="#0f1115" />
+        <title>SOCKS4MyBOX</title>
+        <link rel="icon" href="icon.svg" />
+        <link
+            rel="preload"
+            href="fonts/funnel-sans-latin.woff2"
+            as="font"
+            type="font/woff2"
+            crossorigin
+        />
+        <link rel="stylesheet" href="palette.css" />
+        <link rel="stylesheet" href="style.css" />
+        <link rel="stylesheet" href="settings.css" />
+        <script src="app.js" type="module"></script>
+        <link rel="modulepreload" href="cloth.js" />
+        <link rel="modulepreload" href="settings.js" />
+    </head>
+    <body>
+        <div id="loading" role="status" aria-label="Loading">
+            <img src="icon.svg" alt="" />
+            <p>
+                This is taking long. Try to reload the page. If that does not
+                help, check that the proxy’s containers are running.
+            </p>
         </div>
-      </header>
-      <div class="fields">
-        <h2>Log in</h2>
-        <label>Password <input name="password" type="password" autocomplete="current-password" required /></label>
-        <p class="error" role="alert"></p>
-        <button data-submit>Log in</button>
-      </div>
-    </form>
 
-    <!-- On a phone this shows one view at a time, picked with the tabs. -->
-    <div id="app" data-view="now" hidden>
-      <header>
-        <img src="icon.svg" alt="" />
-        <div>
-          <h1>SOCKS4MyBOX</h1>
-          <p class="status"></p>
-        </div>
-        <button id="switch" class="quiet"><svg class="icon" aria-hidden="true"><use href="icons.svg#settings" /></svg><span>Settings</span></button>
-        <button id="logout" class="quiet"><svg class="icon" aria-hidden="true"><use href="icons.svg#leave" /></svg><span>Log out</span></button>
-      </header>
-      <p id="offline" role="alert" hidden>The proxy is not answering. These are the last known numbers; still trying.</p>
-
-      <main id="dashboard">
-        <section data-in="now" aria-label="Traffic">
-          <div id="cloth"><canvas aria-hidden="true"></canvas></div>
-          <div class="reading">
-            <p class="rate received"><span></span><strong></strong></p>
-            <p class="rate sent"><span></span><strong></strong></p>
-            <p class="muted"><span id="scale"></span> <span id="total"></span></p>
-          </div>
-        </section>
-
-        <div class="work">
-          <div class="lists">
-            <section id="connections" data-in="now">
-              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#now" /></svg><span></span></h2>
-              <p class="empty">Programs that use the proxy show up here while they are connected.</p>
-              <table role="table">
-                <thead role="rowgroup">
-                  <tr role="row"><th role="columnheader">Destination</th><th role="columnheader">User</th><th role="columnheader">From</th><th role="columnheader" class="number">Received</th><th role="columnheader" class="number">Sent</th><th role="columnheader" class="number">Open for</th><td role="cell"></td></tr>
-                </thead>
-                <tbody role="rowgroup"></tbody>
-              </table>
-            </section>
-            <section id="days" data-in="activity" hidden>
-              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#days" /></svg><span>The last 30 days</span></h2>
-              <canvas aria-hidden="true"></canvas>
-              <p class="muted"><span class="when"></span><span class="key received"></span><span class="key sent"></span><span class="opened"></span><span class="scale"></span></p>
-            </section>
-            <section id="activity" data-in="activity">
-              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#activity" /></svg><span>Recent activity</span></h2>
-              <p class="empty">Finished connections, failed requests and wrong logins show up here.</p>
-              <table role="table">
-                <thead role="rowgroup">
-                  <tr role="row"><th role="columnheader">What happened</th><th role="columnheader">User</th><th role="columnheader">From</th><th role="columnheader" class="number">Received</th><th role="columnheader" class="number">Sent</th><th role="columnheader" class="number">Time</th></tr>
-                </thead>
-                <tbody role="rowgroup"></tbody>
-              </table>
-            </section>
-          </div>
-          <div class="panel">
-            <section id="users" data-in="users">
-              <div class="title"><h2><svg class="icon" aria-hidden="true"><use href="icons.svg#users" /></svg><span>Users</span></h2><button id="add-user"><svg class="icon" aria-hidden="true"><use href="icons.svg#add" /></svg><span>Add user</span></button></div>
-              <p class="empty">Nobody can use the proxy yet. Add a user to let the first program in.</p>
-              <ul></ul>
-            </section>
-            <section id="connect" data-in="connect">
-              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#connect" /></svg><span>Connect a program</span></h2>
-              <dl>
-                <div><dt>Type</dt><dd>SOCKS5</dd></div>
-                <div><dt>Server</dt><dd id="server"></dd><button class="quiet small" data-copy="server" aria-label="Copy the server"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy" /></svg><span>Copy</span></button></div>
-                <div><dt>Port</dt><dd id="port"></dd><button class="quiet small" data-copy="port" aria-label="Copy the port"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy" /></svg><span>Copy</span></button></div>
-              </dl>
-              <p class="muted">Or try it with curl, which asks for the password:</p>
-              <div class="command"><code id="command"></code><button class="quiet small" data-copy="command" aria-label="Copy the command"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy" /></svg><span>Copy</span></button></div>
-            </section>
-          </div>
-        </div>
-      </main>
-
-      <main id="settings">
-        <div class="work">
-          <div class="lists">
-            <section>
-              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#shield" /></svg><span>Proxy</span></h2>
-              <p class="muted">Changes apply as soon as you save, to connections opened from then on. If you later change one in the .env file, that replaces it.</p>
-              <form id="proxy-settings" inert>
-                <div class="setting" role="radiogroup" aria-labelledby="private-label" aria-describedby="private-note">
-                  <div>
-                    <h3 id="private-label">Your own network</h3>
-                    <p class="muted" id="private-note">Whether programs can also reach this machine, your router and other computers on its network.</p>
-                  </div>
-                  <div class="choices">
-                    <label><input type="radio" name="private_network" value="block" /> Blocked, internet only</label>
-                    <label><input type="radio" name="private_network" value="allow" /> Allowed</label>
-                  </div>
+        <form id="login" hidden>
+            <header>
+                <img src="icon.svg" alt="" />
+                <div>
+                    <h1>SOCKS4MyBOX</h1>
+                    <p class="status"></p>
                 </div>
-                <div class="setting">
-                  <div>
-                    <h3><label for="block-networks">Blocked addresses</label></h3>
-                    <p class="muted" id="block-note">Programs never reach these, one address or network per line. If this machine or your router has a public IP address, add it here.</p>
-                  </div>
-                  <textarea id="block-networks" name="block_networks" rows="3" spellcheck="false" autocapitalize="none" aria-describedby="block-note"></textarea>
-                </div>
-                <div class="setting">
-                  <div>
-                    <h3><label for="udp-address">Address for UDP</label></h3>
-                    <p class="muted" id="udp-note">The IP address programs reach this machine at. Change it only if TCP works from another machine but UDP does not.</p>
-                  </div>
-                  <input id="udp-address" name="udp_address" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="udp-note" />
-                </div>
-                <div class="setting">
-                  <div>
-                    <h3><label for="per-user">Connections per user</label></h3>
-                    <p class="muted" id="per-user-note">How many one user can have open at once.</p>
-                  </div>
-                  <input id="per-user" name="connections_per_user" type="number" min="1" required aria-describedby="per-user-note" />
-                </div>
-                <div class="setting">
-                  <div>
-                    <h3><label for="in-total">Connections in total</label></h3>
-                    <p class="muted" id="in-total-note">For all users together. <span id="most"></span></p>
-                  </div>
-                  <input id="in-total" name="connections_in_total" type="number" min="1" required aria-describedby="in-total-note" />
-                </div>
+            </header>
+            <div class="fields">
+                <h2>Log in</h2>
+                <label
+                    >Password
+                    <input
+                        name="password"
+                        type="password"
+                        autocomplete="current-password"
+                        required
+                /></label>
                 <p class="error" role="alert"></p>
-                <div class="actions end"><button type="button" class="quiet" id="defaults">Back to defaults</button><button data-submit>Save changes</button></div>
-              </form>
-            </section>
-            <section id="docker" hidden>
-              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#ports" /></svg><span>Addresses and ports</span></h2>
-              <p class="muted">Docker opens these when it starts the containers, so they can only be changed in the .env file next to compose.yaml.</p>
-              <dl></dl>
-              <p class="muted">After editing the file, run this in the same folder:</p>
-              <div class="command"><code id="up">docker compose up -d</code><button class="quiet small" data-copy="up" aria-label="Copy the command"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy" /></svg><span>Copy</span></button></div>
-            </section>
-          </div>
-          <div class="panel">
-            <section id="password">
-              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#lock" /></svg><span>Web UI password</span></h2>
-              <form id="password-form">
-                <label>Current password <input name="current" type="password" autocomplete="current-password" required /></label>
-                <label>New password <input name="new" type="password" autocomplete="new-password" minlength="12" maxlength="1000" required /></label>
-                <label>New password again <input name="again" type="password" autocomplete="new-password" required /></label>
-                <p class="muted">At least 12 characters. Other browsers are logged out. If you forget it, set a different UI_PASSWORD in the .env file.</p>
+                <button data-submit>Log in</button>
+            </div>
+        </form>
+
+        <!-- On a phone this shows one view at a time, picked with the tabs. -->
+        <div id="app" data-view="now" hidden>
+            <header>
+                <img src="icon.svg" alt="" />
+                <div>
+                    <h1>SOCKS4MyBOX</h1>
+                    <p class="status"></p>
+                </div>
+                <button id="switch" class="quiet">
+                    <svg class="icon" aria-hidden="true">
+                        <use href="icons.svg#settings" /></svg
+                    ><span>Settings</span>
+                </button>
+                <button id="logout" class="logout-button">
+                    <svg class="icon" aria-hidden="true">
+                        <use href="icons.svg#leave" /></svg
+                    ><span>Log out</span>
+                </button>
+            </header>
+            <p id="offline" role="alert" hidden>
+                The proxy is not answering. These are the last known numbers;
+                still trying.
+            </p>
+
+            <main id="dashboard">
+                <section data-in="now" aria-label="Traffic">
+                    <div id="cloth"><canvas aria-hidden="true"></canvas></div>
+                    <div class="reading">
+                        <p class="rate received">
+                            <span></span><strong></strong>
+                        </p>
+                        <p class="rate sent"><span></span><strong></strong></p>
+                        <p class="muted">
+                            <span id="scale"></span> <span id="total"></span>
+                        </p>
+                    </div>
+                </section>
+
+                <div class="work">
+                    <div class="lists">
+                        <section id="connections" data-in="now">
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#now" /></svg
+                                ><span></span>
+                            </h2>
+                            <p class="empty">
+                                Programs that use the proxy show up here while
+                                they are connected.
+                            </p>
+                            <table role="table">
+                                <thead role="rowgroup">
+                                    <tr role="row">
+                                        <th role="columnheader">Destination</th>
+                                        <th role="columnheader">User</th>
+                                        <th role="columnheader">From</th>
+                                        <th role="columnheader" class="number">
+                                            Received
+                                        </th>
+                                        <th role="columnheader" class="number">
+                                            Sent
+                                        </th>
+                                        <th role="columnheader" class="number">
+                                            Open for
+                                        </th>
+                                        <td role="cell"></td>
+                                    </tr>
+                                </thead>
+                                <tbody role="rowgroup"></tbody>
+                            </table>
+                        </section>
+                        <section id="days" data-in="activity" hidden>
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#days" /></svg
+                                ><span>The last 30 days</span>
+                            </h2>
+                            <canvas aria-hidden="true"></canvas>
+                            <p class="muted">
+                                <span class="when"></span
+                                ><span class="key received"></span
+                                ><span class="key sent"></span
+                                ><span class="opened"></span
+                                ><span class="scale"></span>
+                            </p>
+                        </section>
+                        <section id="activity" data-in="activity">
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#activity" /></svg
+                                ><span>Recent activity</span>
+                            </h2>
+                            <p class="empty">
+                                Finished connections, failed requests and wrong
+                                logins show up here.
+                            </p>
+                            <table role="table">
+                                <thead role="rowgroup">
+                                    <tr role="row">
+                                        <th role="columnheader">
+                                            What happened
+                                        </th>
+                                        <th role="columnheader">User</th>
+                                        <th role="columnheader">From</th>
+                                        <th role="columnheader" class="number">
+                                            Received
+                                        </th>
+                                        <th role="columnheader" class="number">
+                                            Sent
+                                        </th>
+                                        <th role="columnheader" class="number">
+                                            Time
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody role="rowgroup"></tbody>
+                            </table>
+                        </section>
+                    </div>
+                    <div class="panel">
+                        <section id="users" data-in="users">
+                            <div class="title">
+                                <h2>
+                                    <svg class="icon" aria-hidden="true">
+                                        <use href="icons.svg#users" /></svg
+                                    ><span>Users</span>
+                                </h2>
+                                <button id="add-user">
+                                    <svg class="icon" aria-hidden="true">
+                                        <use href="icons.svg#add" /></svg
+                                    ><span>Add user</span>
+                                </button>
+                            </div>
+                            <p class="empty">
+                                Nobody can use the proxy yet. Add a user to let
+                                the first program in.
+                            </p>
+                            <ul></ul>
+                        </section>
+                        <section id="connect" data-in="connect">
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#connect" /></svg
+                                ><span>Connect a program</span>
+                            </h2>
+                            <dl>
+                                <div>
+                                    <dt>Type</dt>
+                                    <dd>SOCKS5</dd>
+                                </div>
+                                <div>
+                                    <dt>Server</dt>
+                                    <dd id="server"></dd>
+                                    <button
+                                        class="quiet small"
+                                        data-copy="server"
+                                        aria-label="Copy the server"
+                                    >
+                                        <svg class="icon" aria-hidden="true">
+                                            <use href="icons.svg#copy" /></svg
+                                        ><span>Copy</span>
+                                    </button>
+                                </div>
+                                <div>
+                                    <dt>Port</dt>
+                                    <dd id="port"></dd>
+                                    <button
+                                        class="quiet small"
+                                        data-copy="port"
+                                        aria-label="Copy the port"
+                                    >
+                                        <svg class="icon" aria-hidden="true">
+                                            <use href="icons.svg#copy" /></svg
+                                        ><span>Copy</span>
+                                    </button>
+                                </div>
+                            </dl>
+                            <p class="muted">
+                                Or try it with curl, which asks for the
+                                password:
+                            </p>
+                            <div class="command">
+                                <code id="command"></code
+                                ><button
+                                    class="quiet small"
+                                    data-copy="command"
+                                    aria-label="Copy the command"
+                                >
+                                    <svg class="icon" aria-hidden="true">
+                                        <use href="icons.svg#copy" /></svg
+                                    ><span>Copy</span>
+                                </button>
+                            </div>
+                        </section>
+                    </div>
+                </div>
+            </main>
+
+            <main id="settings">
+                <div class="work">
+                    <div class="lists">
+                        <section>
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#shield" /></svg
+                                ><span>Proxy</span>
+                            </h2>
+                            <p class="muted">
+                                Changes apply as soon as you save, to
+                                connections opened from then on. If you later
+                                change one in the .env file, that replaces it.
+                            </p>
+                            <form id="proxy-settings" inert>
+                                <div
+                                    class="setting"
+                                    role="radiogroup"
+                                    aria-labelledby="private-label"
+                                    aria-describedby="private-note"
+                                >
+                                    <div>
+                                        <h3 id="private-label">
+                                            Your own network
+                                        </h3>
+                                        <p class="muted" id="private-note">
+                                            Whether programs can also reach this
+                                            machine, your router and other
+                                            computers on its network.
+                                        </p>
+                                    </div>
+                                    <div class="choices">
+                                        <label
+                                            ><input
+                                                type="radio"
+                                                name="private_network"
+                                                value="block"
+                                            />
+                                            Blocked, internet only</label
+                                        >
+                                        <label
+                                            ><input
+                                                type="radio"
+                                                name="private_network"
+                                                value="allow"
+                                            />
+                                            Allowed</label
+                                        >
+                                    </div>
+                                </div>
+                                <div class="setting">
+                                    <div>
+                                        <h3>
+                                            <label for="block-networks"
+                                                >Blocked addresses</label
+                                            >
+                                        </h3>
+                                        <p class="muted" id="block-note">
+                                            Programs never reach these, one
+                                            address or network per line. If this
+                                            machine or your router has a public
+                                            IP address, add it here.
+                                        </p>
+                                    </div>
+                                    <textarea
+                                        id="block-networks"
+                                        name="block_networks"
+                                        rows="3"
+                                        spellcheck="false"
+                                        autocapitalize="none"
+                                        aria-describedby="block-note"
+                                    ></textarea>
+                                </div>
+                                <div class="setting">
+                                    <div>
+                                        <h3>
+                                            <label for="udp-address"
+                                                >Address for UDP</label
+                                            >
+                                        </h3>
+                                        <p class="muted" id="udp-note">
+                                            The IP address programs reach this
+                                            machine at. Change it only if TCP
+                                            works from another machine but UDP
+                                            does not.
+                                        </p>
+                                    </div>
+                                    <input
+                                        id="udp-address"
+                                        name="udp_address"
+                                        autocomplete="off"
+                                        spellcheck="false"
+                                        autocapitalize="none"
+                                        aria-describedby="udp-note"
+                                    />
+                                </div>
+                                <div class="setting">
+                                    <div>
+                                        <h3>
+                                            <label for="per-user"
+                                                >Connections per user</label
+                                            >
+                                        </h3>
+                                        <p class="muted" id="per-user-note">
+                                            How many one user can have open at
+                                            once.
+                                        </p>
+                                    </div>
+                                    <input
+                                        id="per-user"
+                                        name="connections_per_user"
+                                        type="number"
+                                        min="1"
+                                        required
+                                        aria-describedby="per-user-note"
+                                    />
+                                </div>
+                                <div class="setting">
+                                    <div>
+                                        <h3>
+                                            <label for="in-total"
+                                                >Connections in total</label
+                                            >
+                                        </h3>
+                                        <p class="muted" id="in-total-note">
+                                            For all users together.
+                                            <span id="most"></span>
+                                        </p>
+                                    </div>
+                                    <input
+                                        id="in-total"
+                                        name="connections_in_total"
+                                        type="number"
+                                        min="1"
+                                        required
+                                        aria-describedby="in-total-note"
+                                    />
+                                </div>
+                                <p class="error" role="alert"></p>
+                                <div class="actions end">
+                                    <button type="button" id="defaults">
+                                        Back to defaults</button
+                                    ><button data-submit>Save changes</button>
+                                </div>
+                            </form>
+                        </section>
+                        <section id="docker" hidden>
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#ports" /></svg
+                                ><span>Addresses and ports</span>
+                            </h2>
+                            <p class="muted">
+                                Docker opens these when it starts the
+                                containers, so they can only be changed in the
+                                .env file next to compose.yaml.
+                            </p>
+                            <dl></dl>
+                            <p class="muted">
+                                After editing the file, run this in the same
+                                folder:
+                            </p>
+                            <div class="command">
+                                <code id="up">docker compose up -d</code
+                                ><button
+                                    class="quiet small"
+                                    data-copy="up"
+                                    aria-label="Copy the command"
+                                >
+                                    <svg class="icon" aria-hidden="true">
+                                        <use href="icons.svg#copy" /></svg
+                                    ><span>Copy</span>
+                                </button>
+                            </div>
+                        </section>
+                    </div>
+                    <div class="panel">
+                        <section id="password">
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#lock" /></svg
+                                ><span>Web UI password</span>
+                            </h2>
+                            <form id="password-form">
+                                <label
+                                    >Current password
+                                    <input
+                                        name="current"
+                                        type="password"
+                                        autocomplete="current-password"
+                                        required
+                                /></label>
+                                <label
+                                    >New password
+                                    <input
+                                        name="new"
+                                        type="password"
+                                        autocomplete="new-password"
+                                        minlength="12"
+                                        maxlength="1000"
+                                        required
+                                /></label>
+                                <label
+                                    >New password again
+                                    <input
+                                        name="again"
+                                        type="password"
+                                        autocomplete="new-password"
+                                        required
+                                /></label>
+                                <p class="muted">
+                                    At least 12 characters. Other browsers are
+                                    logged out. If you forget it, set a
+                                    different UI_PASSWORD in the .env file.
+                                </p>
+                                <p class="error" role="alert"></p>
+                                <button data-submit>Change password</button>
+                            </form>
+                        </section>
+                    </div>
+                </div>
+            </main>
+
+            <nav aria-label="Views">
+                <a href="#now"
+                    ><svg class="icon" aria-hidden="true">
+                        <use href="icons.svg#now" /></svg
+                    ><span>Now</span></a
+                >
+                <a href="#activity"
+                    ><svg class="icon" aria-hidden="true">
+                        <use href="icons.svg#activity" /></svg
+                    ><span>Activity</span></a
+                >
+                <a href="#users"
+                    ><svg class="icon" aria-hidden="true">
+                        <use href="icons.svg#users" /></svg
+                    ><span>Users</span></a
+                >
+                <a href="#connect"
+                    ><svg class="icon" aria-hidden="true">
+                        <use href="icons.svg#connect" /></svg
+                    ><span>Connect</span></a
+                >
+                <a href="#settings"
+                    ><svg class="icon" aria-hidden="true">
+                        <use href="icons.svg#settings" /></svg
+                    ><span>Settings</span></a
+                >
+            </nav>
+        </div>
+
+        <p id="toast" role="status"></p>
+
+        <dialog id="user-dialog" aria-labelledby="user-title">
+            <form>
+                <h2 id="user-title"></h2>
+                <label
+                    >Username
+                    <input
+                        name="name"
+                        autocomplete="off"
+                        spellcheck="false"
+                        autocapitalize="none"
+                        maxlength="255"
+                        required
+                /></label>
+                <label
+                    >Password
+                    <input
+                        name="password"
+                        id="new-password"
+                        autocomplete="off"
+                        spellcheck="false"
+                        autocapitalize="none"
+                        maxlength="255"
+                        required
+                /></label>
+                <div class="actions">
+                    <button type="button" class="small" id="generate">
+                        Generate password
+                    </button>
+                    <button
+                        type="button"
+                        class="quiet small"
+                        data-copy="new-password"
+                    >
+                        <svg class="icon" aria-hidden="true">
+                            <use href="icons.svg#copy" /></svg
+                        ><span>Copy password</span>
+                    </button>
+                </div>
+                <p class="muted" id="user-note"></p>
                 <p class="error" role="alert"></p>
-                <button data-submit>Change password</button>
-              </form>
-            </section>
-          </div>
-        </div>
-      </main>
+                <div class="actions end">
+                    <button type="button" class="quiet" data-cancel>
+                        Cancel</button
+                    ><button data-submit></button>
+                </div>
+            </form>
+        </dialog>
 
-      <nav aria-label="Views">
-        <a href="#now"><svg class="icon" aria-hidden="true"><use href="icons.svg#now" /></svg><span>Now</span></a>
-        <a href="#activity"><svg class="icon" aria-hidden="true"><use href="icons.svg#activity" /></svg><span>Activity</span></a>
-        <a href="#users"><svg class="icon" aria-hidden="true"><use href="icons.svg#users" /></svg><span>Users</span></a>
-        <a href="#connect"><svg class="icon" aria-hidden="true"><use href="icons.svg#connect" /></svg><span>Connect</span></a>
-        <a href="#settings"><svg class="icon" aria-hidden="true"><use href="icons.svg#settings" /></svg><span>Settings</span></a>
-      </nav>
-    </div>
-
-    <p id="toast" role="status"></p>
-
-    <dialog id="user-dialog" aria-labelledby="user-title">
-      <form>
-        <h2 id="user-title"></h2>
-        <label>Username <input name="name" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="255" required /></label>
-        <label>Password <input name="password" id="new-password" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="255" required /></label>
-        <div class="actions">
-          <button type="button" class="quiet small" id="generate">Generate password</button>
-          <button type="button" class="quiet small" data-copy="new-password"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy" /></svg><span>Copy password</span></button>
-        </div>
-        <p class="muted" id="user-note"></p>
-        <p class="error" role="alert"></p>
-        <div class="actions end"><button type="button" class="quiet" data-cancel>Cancel</button><button data-submit></button></div>
-      </form>
-    </dialog>
-
-    <dialog id="remove-dialog" aria-labelledby="remove-title">
-      <form>
-        <h2 id="remove-title"></h2>
-        <p>Their login stops working and their open connections end now.</p>
-        <p class="error" role="alert"></p>
-        <div class="actions end"><button type="button" class="quiet" data-cancel>Cancel</button><button data-submit>Remove user</button></div>
-      </form>
-    </dialog>
-  </body>
+        <dialog id="remove-dialog" aria-labelledby="remove-title">
+            <form>
+                <h2 id="remove-title"></h2>
+                <p>
+                    Their login stops working and their open connections end
+                    now.
+                </p>
+                <p class="error" role="alert"></p>
+                <div class="actions end">
+                    <button type="button" class="quiet" data-cancel>
+                        Cancel</button
+                    ><button data-submit>Remove user</button>
+                </div>
+            </form>
+        </dialog>
+    </body>
 </html>
