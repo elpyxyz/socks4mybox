@@ -8,21 +8,15 @@ import tempfile
 
 from socks4mybox.control import ControlServer
 from socks4mybox.database import Database
-from socks4mybox.limits import Throttle
+from socks4mybox.limits import LoginThrottle
 from socks4mybox.passwords import Secret
 from socks4mybox.users import check_user
-from tests.test_server import (
-    PASSWORD_HELLO,
-    ServerTestCase,
-    free_port,
-    ipv4_request,
-    login,
-)
+from tests.test_server import ServerTestCase, free_port, ipv4_request
 
 PASSWORD = "ui password ž"
 
 
-class ControlTests(ServerTestCase):
+class ControlTestCase(ServerTestCase):
     async def asyncSetUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -45,12 +39,19 @@ class ControlTests(ServerTestCase):
         head, _, body = response.partition(b"\r\n\r\n")
         return int(head.split()[1]), head.decode(), json.loads(body)
 
-    async def call(self, path, data=None, content_type="application/json", scheme="http"):
+    async def call(
+        self,
+        path,
+        data=None,
+        content_type="application/json",
+        scheme="http",
+        visitor="",
+    ):
         body = b"" if data is None else json.dumps(data).encode()
         method = "GET" if data is None else "POST"
         return await self.raw(
             f"{method} /api/{path} HTTP/1.0\r\nCookie: {self.cookie}\r\n"
-            f"X-Forwarded-Proto: {scheme}\r\n"
+            f"X-Forwarded-Proto: {scheme}\r\nX-Real-IP: {visitor}\r\n"
             f"Content-Type: {content_type}\r\nContent-Length: {len(body)}\r\n\r\n".encode()
             + body
         )
@@ -66,19 +67,18 @@ class ControlTests(ServerTestCase):
         self.assertEqual(status, 200)
         return state
 
-    async def socks_login(self, name, password):
-        stream = await self.dial(self.proxy)
-        await self.exchange(stream, PASSWORD_HELLO, 2)
-        answer = await self.exchange(stream, login(name.encode(), password.encode()), 2)
-        return stream, answer[1] == 0
-
     async def open_connection(self, port):
-        stream, accepted = await self.socks_login("alice", "s3cret")
+        stream, accepted = await self.socks_login(self.proxy, "alice", "s3cret")
         self.assertTrue(accepted)
         reply = await self.exchange(stream, ipv4_request(port), 10)
         self.assertEqual(reply[1], 0)
         return stream
 
+    async def try_password(self, password, visitor="192.0.2.1"):
+        return await self.call("login", {"password": password}, visitor=visitor)
+
+
+class ControlTests(ControlTestCase):
     async def test_everything_but_health_needs_a_login(self):
         self.assertEqual((await self.call("health"))[0], 200)
         self.assertEqual((await self.call("state"))[0], 401)
@@ -102,14 +102,6 @@ class ControlTests(ServerTestCase):
                 status, head, _ = await self.call("login", {"password": password})
                 self.assertEqual(status, 403)
                 self.assertNotIn("Set-Cookie", head)
-
-    async def try_password(self, password, visitor="192.0.2.1"):
-        body = json.dumps({"password": password}).encode()
-        return await self.raw(
-            f"POST /api/login HTTP/1.0\r\nCookie: {self.cookie}\r\nX-Real-IP: {visitor}\r\n"
-            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n".encode()
-            + body
-        )
 
     async def test_guessing_is_limited_but_not_for_browsers_that_logged_in(self):
         _, head, _ = await self.try_password(PASSWORD)
@@ -155,12 +147,18 @@ class ControlTests(ServerTestCase):
         self.assertEqual((codes.count(403), codes.count(429)), (100, 5))
 
     async def test_long_guesses_from_made_up_addresses_are_limited_too(self):
-        self.control._wrong_in_total = Throttle(2)
+        self.control._wrong_in_total = LoginThrottle(2)
         codes = [
             (await self.try_password(f"Password12345678-{n}", f"192.0.2.{n}"))[0]
             for n in range(25)
         ]
         self.assertEqual((codes.count(403), codes.count(429)), (20, 5))
+
+    async def test_changes_sent_at_once_are_made_one_after_the_other(self):
+        await self.log_in()
+        new = {"name": "bob", "password": "pw"}
+        answers = await asyncio.gather(*(self.call("users/save", new) for _ in range(5)))
+        self.assertEqual(sorted(status for status, _, _ in answers), [200] + [409] * 4)
 
     async def test_socket_is_private_unless_told_otherwise(self):
         self.assertEqual(stat.S_IMODE(os.stat(self.socket).st_mode), 0o600)
@@ -223,8 +221,8 @@ class ControlTests(ServerTestCase):
 
     async def test_failures_are_listed(self):
         await self.log_in()
-        await self.socks_login("alice", "wrong")
-        stream, _ = await self.socks_login("alice", "s3cret")
+        await self.socks_login(self.proxy, "alice", "wrong")
+        stream, _ = await self.socks_login(self.proxy, "alice", "s3cret")
         await self.exchange(stream, ipv4_request(free_port()), 10)
         failed, wrong = (await self.state())["events"]
         self.assertEqual((failed["kind"], failed["detail"]), ("failed", "connection refused"))
@@ -241,7 +239,7 @@ class ControlTests(ServerTestCase):
         await self.log_in()
         user = {"name": "bob", "password": "a:b c"}
         self.assertEqual((await self.call("users/save", user))[0], 200)
-        self.assertTrue((await self.socks_login("bob", "a:b c"))[1])
+        self.assertTrue((await self.socks_login(self.proxy, "bob", "a:b c"))[1])
         self.assertTrue(self.database.users()["bob"].matches(b"a:b c"))
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
         # Adding is not changing, so an existing user is safe from a typo.
@@ -253,19 +251,19 @@ class ControlTests(ServerTestCase):
         user = {"name": "alice", "password": "new", "replace": True}
         self.assertEqual((await self.call("users/save", user))[0], 200)
         await self.assert_closed(stream)
-        self.assertFalse((await self.socks_login("alice", "s3cret"))[1])
-        self.assertTrue((await self.socks_login("alice", "new"))[1])
+        self.assertFalse((await self.socks_login(self.proxy, "alice", "s3cret"))[1])
+        self.assertTrue((await self.socks_login(self.proxy, "alice", "new"))[1])
 
     async def test_removed_user_is_out(self):
         await self.log_in()
         port = await self.start_echo()
         stream = await self.open_connection(port)
-        waiting, _ = await self.socks_login("alice", "s3cret")
+        waiting, _ = await self.socks_login(self.proxy, "alice", "s3cret")
         self.assertEqual((await self.call("users/remove", {"name": "alice"}))[0], 200)
         await self.assert_closed(stream)
         # Logged in before the removal, but had not asked for anything yet.
         self.assertEqual((await self.exchange(waiting, ipv4_request(port), 10))[1], 2)
-        self.assertFalse((await self.socks_login("alice", "s3cret"))[1])
+        self.assertFalse((await self.socks_login(self.proxy, "alice", "s3cret"))[1])
         self.assertEqual((await self.state())["users"], [])
 
     async def test_failed_save_changes_nothing(self):
@@ -279,7 +277,7 @@ class ControlTests(ServerTestCase):
             self.assertEqual(status, 500)
             self.assertIn("Nothing changed", answer["error"])
         self.assertEqual((await self.state())["users"], ["alice"])
-        self.assertTrue((await self.socks_login("alice", "s3cret"))[1])
+        self.assertTrue((await self.socks_login(self.proxy, "alice", "s3cret"))[1])
 
     async def test_a_restart_keeps_users_traffic_and_events(self):
         await self.log_in()

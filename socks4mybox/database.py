@@ -89,16 +89,9 @@ class Database:
     @contextlib.contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
         """Everything in the block is saved, or nothing is."""
-        with self._lock:
+        with self._lock, self._db:  # commits, or rolls back after an error
             self._db.execute("BEGIN IMMEDIATE")
-            try:
-                yield self._db
-                self._db.execute("COMMIT")
-            except BaseException:
-                # Some errors, such as a full disk, have already ended it.
-                if self._db.in_transaction:
-                    self._db.execute("ROLLBACK")
-                raise
+            yield self._db
 
     def close(self) -> None:
         with self._lock:
@@ -144,9 +137,15 @@ class Database:
         return [Event(*row) for row in rows]
 
     def record(
-        self, day: str, usage: Mapping[str | None, Usage], events: Sequence[Event]
+        self,
+        day: str,
+        usage: Mapping[str | None, Usage],
+        events: Sequence[Event] | None,
     ) -> None:
-        """Add to the traffic of a day (as in 2026-12-24) and replace the events."""
+        """Add to the traffic of a day (as in 2026-12-24) and replace the events.
+
+        None leaves the events as they are.
+        """
         with self._transaction() as db:
             db.executemany(
                 """INSERT INTO traffic VALUES (?, ?, ?, ?, ?)
@@ -160,6 +159,8 @@ class Database:
             db.execute(
                 "DELETE FROM traffic WHERE day <= date(?, ?)", (day, f"-{DAYS_KEPT} days")
             )
+            if events is None:
+                return
             db.execute("DELETE FROM events")
             db.executemany(
                 f"INSERT INTO events ({_EVENT_FIELDS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

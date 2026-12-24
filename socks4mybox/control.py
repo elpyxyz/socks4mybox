@@ -20,8 +20,8 @@ from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 
 from .database import Database
-from .limits import LoginThrottle, Throttle, allowance
-from .passwords import Secret, hash_password
+from .limits import LoginThrottle
+from .passwords import Secret, check_new_password, hash_password
 from .server import Socks5Server
 from .settings import MOST_CONNECTIONS
 from .users import check_user
@@ -39,8 +39,6 @@ READ_TIMEOUT = 10
 WRONG_LOGINS_IN_TOTAL = 100
 HISTORY_SECONDS = 120
 SAVE_SECONDS = 10
-SHORTEST_PASSWORD = 12
-LONGEST_PASSWORD = 1000
 # Its name in the database, next to those of the proxy's settings.
 PASSWORD_SETTING = "ui_password"
 
@@ -69,7 +67,6 @@ class ControlServer:
     ) -> None:
         self._proxy = proxy
         self._database = database
-        self._users = set(database.users())
         proxy.events.extend(database.events())
         self._saved_event = proxy.events[-1] if proxy.events else None
         self._days = database.days()
@@ -79,11 +76,12 @@ class ControlServer:
         self._default_password = password
         self._password = Secret(password=password)
         self._checking = asyncio.Lock()
+        self._changing = asyncio.Lock()
         self._restore_settings()
         self._sessions: dict[str, float] = {}
         self._known: deque[str] = deque(maxlen=KNOWN_KEPT)
         self._wrong_logins = LoginThrottle()
-        self._wrong_in_total = Throttle(WRONG_LOGINS_IN_TOTAL)
+        self._wrong_in_total = LoginThrottle(WRONG_LOGINS_IN_TOTAL)
         self._started = time.time()
         # Bytes [sent, received] in each of the last seconds, oldest first.
         self._history = deque([[0, 0]] * HISTORY_SECONDS, maxlen=HISTORY_SECONDS)
@@ -153,8 +151,10 @@ class ControlServer:
         events = list(proxy.events)
         latest = events[-1] if events else None
         usage = proxy.usage.copy()
-        if latest is self._saved_event and not usage:
-            return
+        if latest is self._saved_event:
+            if not usage:
+                return
+            events = None  # they are in the database already
         proxy.usage.clear()
         day = time.strftime("%Y-%m-%d", time.gmtime())
         try:
@@ -252,17 +252,21 @@ class ControlServer:
             case "GET", "/api/settings":
                 return HTTPStatus.OK, self._settings(), []
             case "POST", "/api/settings/save":
-                self._save_settings(data)
+                async with self._changing:
+                    await self._save_settings(data)
                 return HTTPStatus.OK, self._settings(), []
             case "POST", "/api/password":
-                await self._change_password(data, headers, token)
+                async with self._changing:
+                    await self._change_password(data, headers, token)
             case "POST", "/api/logout":
                 self._sessions.pop(token, None)
                 return HTTPStatus.OK, {}, [("Set-Cookie", _cookie(COOKIE, "", 0, headers))]
             case "POST", "/api/users/save":
-                self._save_user(data)
+                async with self._changing:
+                    await self._save_user(data)
             case "POST", "/api/users/remove":
-                self._remove_user(_text(data, "name"))
+                async with self._changing:
+                    await self._remove_user(_text(data, "name"))
             case "POST", "/api/connections/close":
                 connection_id = data.get("id")
                 if not isinstance(connection_id, int):
@@ -300,11 +304,10 @@ class ControlServer:
             known = ""
         visitor = known or headers.get("x-real-ip", "")
         given = password.encode(errors="replace")
-        kind = allowance(given)
         # One at a time, so that guesses sent all at once are all counted.
         async with self._checking:
             if self._wrong_logins.refuses(visitor, None, given) or (
-                not known and self._wrong_in_total.blocked(kind, times=kind)
+                not known and self._wrong_in_total.refuses("", None, given)
             ):
                 raise HTTPError(
                     HTTPStatus.TOO_MANY_REQUESTS,
@@ -318,7 +321,7 @@ class ControlServer:
                 log.warning("web UI: wrong password")
                 self._wrong_logins.failed(visitor, None, given)
                 if not known:
-                    self._wrong_in_total.failed(kind)
+                    self._wrong_in_total.failed("", None, given)
                 raise HTTPError(HTTPStatus.FORBIDDEN, "That password is not right.")
         return known
 
@@ -327,21 +330,18 @@ class ControlServer:
     ) -> None:
         """Needs the current one, so that an unattended browser is not enough."""
         new = _text(data, "new")
-        if len(new) < SHORTEST_PASSWORD:
-            raise HTTPError(
-                HTTPStatus.BAD_REQUEST,
-                f"The new password needs at least {SHORTEST_PASSWORD} characters.",
-            )
-        if len(new) > LONGEST_PASSWORD or not new.isprintable():
-            raise HTTPError(
-                HTTPStatus.BAD_REQUEST,
-                f"A password can have at most {LONGEST_PASSWORD} characters, "
-                "and no control characters.",
-            )
+        try:
+            check_new_password(new)
+        except ValueError as error:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
         await self._check_password(_text(data, "current"), headers)
-        hashed = await asyncio.to_thread(hash_password, new)
-        instead_of = await asyncio.to_thread(hash_password, self._default_password)
-        self._store(self._database.save_settings, {PASSWORD_SETTING: (hashed, instead_of)})
+        hashed, instead_of = await asyncio.gather(
+            asyncio.to_thread(hash_password, new),
+            asyncio.to_thread(hash_password, self._default_password),
+        )
+        await self._store(
+            self._database.save_settings, {PASSWORD_SETTING: (hashed, instead_of)}
+        )
         self._password = Secret(password=new)
         self._sessions = {t: end for t, end in self._sessions.items() if t == token}
         log.info("web UI: password changed")
@@ -355,7 +355,7 @@ class ControlServer:
             "docker": dict(self._docker),
         }
 
-    def _save_settings(self, data: dict) -> None:
+    async def _save_settings(self, data: dict) -> None:
         """Change the settings in ``data`` and leave the others."""
         if data.get("udp_address") == "":
             # In Docker, the proxy's own guess would be wrong.
@@ -365,7 +365,7 @@ class ControlServer:
         except ValueError as error:
             raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
         defaults = self._defaults.to_json()
-        self._store(
+        await self._store(
             self._database.save_settings,
             {
                 name: None
@@ -387,7 +387,7 @@ class ControlServer:
             "sent": proxy.sent,
             "received": proxy.received,
             "history": list(self._history),
-            "users": sorted(self._users, key=str.casefold),
+            "users": sorted(self._proxy.user_names, key=str.casefold),
             "connections": [
                 {
                     field.name: getattr(connection, field.name)
@@ -401,32 +401,34 @@ class ControlServer:
             "usage": self._usage,
         }
 
-    def _save_user(self, data: dict) -> None:
+    async def _save_user(self, data: dict) -> None:
         name, password = _text(data, "name"), _text(data, "password")
         try:
             check_user(name, password)
         except ValueError as error:
             raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
-        exists = name in self._users
+        exists = name in self._proxy.user_names
         if exists and data.get("replace") is not True:
             raise HTTPError(HTTPStatus.CONFLICT, f"There is already a user “{name}”.")
         if data.get("replace") is True and not exists:
             raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
-        self._store(self._database.save_user, name, password)
-        self._users.add(name)
+        await self._store(self._database.save_user, name, password)
         self._proxy.set_user(name, password)
 
-    def _remove_user(self, name: str) -> None:
-        if name not in self._users:
+    async def _remove_user(self, name: str) -> None:
+        if name not in self._proxy.user_names:
             raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
-        self._store(self._database.remove_user, name)
-        self._users.remove(name)
+        await self._store(self._database.remove_user, name)
         self._proxy.remove_user(name)
 
-    def _store(self, change: Callable[..., None], *values: object) -> None:
-        """Save first, so that a full disk leaves everything as it was."""
+    async def _store(self, change: Callable[..., None], *values: object) -> None:
+        """Save first, so that a full disk leaves everything as it was.
+
+        In a thread, so that hashing or a slow disk does not hold up the traffic.
+        Hold ``_changing`` from checking a change until it is made.
+        """
         try:
-            change(*values)
+            await asyncio.to_thread(change, *values)
         except sqlite3.Error as error:
             log.error("cannot save to the database: %s", error)
             raise HTTPError(

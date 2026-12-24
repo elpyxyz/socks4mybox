@@ -43,7 +43,7 @@ h2 { font-size: 1.625rem; font-weight: 600; line-height: 1.25; }
 
 /* Controls */
 
-button, input { font: inherit; border: 1px solid var(--border); border-radius: 8px; }
+button, input, textarea { font: inherit; border: 1px solid var(--border); border-radius: 8px; }
 button {
   min-height: var(--control);
   padding: 0.25rem 1.1rem;
@@ -63,7 +63,7 @@ button.small { padding-inline: 0.8rem; }
 }
 button:active { translate: 0 1px; }
 button:disabled { opacity: 0.5; cursor: default; }
-input {
+input, textarea {
   width: 100%;
   min-height: var(--control);
   padding: 0.25rem 0.75rem;
@@ -152,7 +152,7 @@ h2 + :not(button), .title + *, .empty[hidden] + * { margin-top: 0.8rem; }
   .lists { background: var(--surface-2); border-radius: 8px; padding: 0.75rem; box-shadow: var(--shadow); }
   .lists section { padding: 1.5rem; background: var(--surface-1); }
   .panel { gap: 1.75rem 2rem; padding-top: 0.75rem; align-items: start; }
-  #users { background: var(--surface-1); border-radius: 14px; padding: 1.5rem; }
+  #users, #password { background: var(--surface-1); border-radius: 14px; padding: 1.5rem; }
   #connect dl div { margin-bottom: 1rem; }
   #connect dl div:last-child { margin-bottom: 0; }
 }
@@ -212,7 +212,8 @@ li .name { font-size: 1.125rem; font-weight: 600; overflow-wrap: anywhere; white
 #users li:last-child { padding-bottom: 0; }
 
 dl div { display: flex; align-items: center; gap: 0.75rem; min-height: calc(var(--control) + 0.6rem); border-top: 1px solid var(--border); }
-dt { width: 3.75rem; flex: none; color: var(--text-muted); }
+dt { color: var(--text-muted); }
+#connect dt { width: 3.75rem; flex: none; }
 dd { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 #connect dl { border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
 code {

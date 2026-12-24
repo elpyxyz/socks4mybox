@@ -1,5 +1,3 @@
-const $ = (selector, root = document) => root.querySelector(selector);
-
 // The names in .env, in the order they are shown.
 const DOCKER = {
   SOCKS_BIND: "Proxy listens on",
@@ -11,21 +9,21 @@ const DOCKER = {
 };
 
 /** The settings page; `tools` are the functions of app.js it uses. */
-export function setUpSettings({ api, act, toast, element }) {
+export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
   const form = $("#proxy-settings");
   const passwordForm = $("#password-form");
   let answer; // what the proxy said last
   let filled; // what the form held after it was filled in
 
+  /** What the form holds, in the shape of `answer.settings`. */
   function read() {
-    const { private_network, block_networks, udp_address, connections_per_user, connections_in_total } = form.elements;
-    return {
-      private_network: private_network.value,
-      block_networks: block_networks.value.split(/[\s,]+/).filter(Boolean),
-      udp_address: udp_address.value.trim(),
-      connections_per_user: connections_per_user.valueAsNumber,
-      connections_in_total: connections_in_total.valueAsNumber,
+    const parse = (value, field) => {
+      if (Array.isArray(value)) return field.value.split(/[\s,]+/).filter(Boolean);
+      return typeof value === "number" ? field.valueAsNumber : field.value.trim();
     };
+    return Object.fromEntries(
+      Object.entries(answer.settings).map(([name, value]) => [name, parse(value, form.elements[name])]),
+    );
   }
 
   function fill(settings) {
@@ -61,9 +59,7 @@ export function setUpSettings({ api, act, toast, element }) {
       return;
     }
     $("#most").textContent = answer.most_connections;
-    for (const name of ["connections_per_user", "connections_in_total"]) {
-      form.elements[name].max = answer.most_connections;
-    }
+    for (const field of form.querySelectorAll("[type=number]")) field.max = answer.most_connections;
     showDocker(answer.docker);
     if (unsaved()) return;
     fill(answer.settings);
@@ -78,18 +74,15 @@ export function setUpSettings({ api, act, toast, element }) {
     for (const error of [$(".error", form), $(".error", passwordForm)]) error.textContent = "";
   }
 
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const button = $("[data-submit]", form);
-    button.disabled = true;
+  onSubmit(form, async () => {
+    if (!answer) return "The settings have not loaded yet. Open this page again.";
     const error = await act("settings/save", read());
     if (!error) {
       filled = undefined;
       await load();
       toast("Saved the settings");
     }
-    button.disabled = false;
-    $(".error", form).textContent = error;
+    return error;
   });
 
   $("#defaults").addEventListener("click", () => {
@@ -98,23 +91,17 @@ export function setUpSettings({ api, act, toast, element }) {
     toast(unsaved() ? "Filled in the defaults. Save to use them." : "These are the defaults already.");
   });
 
-  passwordForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const { current, new: chosen, again } = passwordForm.elements;
-    const problem = $(".error", passwordForm);
+  onSubmit(passwordForm, async ({ current, new: chosen, again }) => {
     if (chosen.value !== again.value) {
-      problem.textContent = "The two new passwords are not the same.";
       again.select();
-      return;
+      return "The two new passwords are not the same.";
     }
-    const button = $("[data-submit]", passwordForm);
-    button.disabled = true;
     const error = await act("password", { current: current.value, new: chosen.value });
-    button.disabled = false;
-    problem.textContent = error;
-    if (error) return;
-    passwordForm.reset();
-    toast("Changed the web UI’s password");
+    if (!error) {
+      passwordForm.reset();
+      toast("Changed the web UI’s password");
+    }
+    return error;
   });
 
   return { load, clear };

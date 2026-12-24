@@ -161,7 +161,7 @@ class Socks5Server:
         self._relays_per_user = (
             sys.maxsize if udp_ports is None else max(1, len(udp_ports) // 2)
         )
-        self._resolver = Resolver(settings.allow_private)
+        self._resolver = Resolver()
         self.configure(settings)
         self._password_checkers = ThreadPoolExecutor(PASSWORD_CHECKERS, "password")
         self._checking: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
@@ -214,6 +214,10 @@ class Socks5Server:
             own = ipaddress.ip_network(settings.udp_address.partition("%")[0])
             blocked = (*blocked, own)
         self._resolver.configure(settings.allow_private, blocked)
+
+    @property
+    def user_names(self) -> set[str]:
+        return {name.decode() for name in self._users or ()}
 
     def set_user(self, name: str, password: str) -> None:
         """Add a user or change their password, ending what the old one opened."""

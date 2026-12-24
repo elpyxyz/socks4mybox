@@ -8,6 +8,9 @@ import secrets
 # cannot try billions of them.
 _COST = {"n": 2**14, "r": 8, "p": 1}
 
+SHORTEST_PASSWORD = 12
+LONGEST_PASSWORD = 1000
+
 # Known to this process only, so digests made with it are worth nothing outside.
 _KEY = secrets.token_bytes(32)
 
@@ -17,6 +20,19 @@ def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(password.encode(), salt=salt, **_COST)
     return "$".join(["scrypt", *map(str, _COST.values()), salt.hex(), digest.hex()])
+
+
+def check_new_password(password: str) -> None:
+    """Raise ValueError, worded for the web UI, for what its own password cannot be."""
+    if len(password) < SHORTEST_PASSWORD:
+        raise ValueError(
+            f"The new password needs at least {SHORTEST_PASSWORD} characters."
+        )
+    if len(password) > LONGEST_PASSWORD or not password.isprintable():
+        raise ValueError(
+            f"A password can have at most {LONGEST_PASSWORD} characters, "
+            "and no control characters."
+        )
 
 
 def _digest(password: bytes) -> bytes:
@@ -57,6 +73,7 @@ class Secret:
         return True
 
 
-_NOBODY = hash_password(secrets.token_hex())
-# Stands in for users who do not exist, so that timing does not tell them apart.
+# Stands in for users who do not exist, so that timing does not tell them apart. As
+# slow to check as a real hash, but not computed, which would slow down every start.
+_NOBODY = "$".join(["scrypt", *map(str, _COST.values()), "00" * 16, "00" * 64])
 NOBODY = Secret()
