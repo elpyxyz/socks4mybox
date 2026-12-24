@@ -209,23 +209,16 @@ function showConnections() {
   for (const connection of connections) {
     let row = rows.get(connection.id);
     if (!row) {
-<<<<<<< HEAD
       const disconnect = smallButton(
         "Disconnect",
         `Disconnect ${target(connection)}`,
         async (button) => {
-          button.disabled = true;
-          const error = await act("connections/close", { id: connection.id });
-          button.disabled = false;
+          const error = await whileBusy(button, () =>
+            act("connections/close", { id: connection.id }),
+          );
           toast(error || `Disconnected ${target(connection)}`);
         },
       );
-=======
-      const disconnect = smallButton("Disconnect", `Disconnect ${target(connection)}`, async (button) => {
-        const error = await whileBusy(button, () => act("connections/close", { id: connection.id }));
-        toast(error || `Disconnected ${target(connection)}`);
-      });
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
       row = tableRow(
         cell(""),
         cell(connection.user ?? ""),
@@ -340,9 +333,19 @@ function showUsers() {
   setText($("#server"), host.replace(/^\[|\]$/g, ""));
   setText($("#port"), String(state.port));
   // On one line, so that it works in any shell; it breaks between the arguments.
-  const command = ["curl", "--proxy", `socks5h://${host}:${state.port}`, "--proxy-user", user, "https://example.com"];
+  const command = [
+    "curl",
+    "--proxy",
+    `socks5h://${host}:${state.port}`,
+    "--proxy-user",
+    user,
+    "https://example.com",
+  ];
   $("#command").replaceChildren(
-    ...command.flatMap((argument, index) => [index ? " " : "", element("span", { textContent: argument })]),
+    ...command.flatMap((argument, index) => [
+      index ? " " : "",
+      element("span", { textContent: argument }),
+    ]),
   );
 }
 
@@ -492,7 +495,8 @@ async function refresh() {
     const answer = await api("state");
     if (mine !== latest) return;
     state = answer;
-    const returned = $("#app").hidden || $("#app").classList.contains("offline");
+    const returned =
+      $("#app").hidden || $("#app").classList.contains("offline");
     $("#loading").hidden = true;
     $("#login").hidden = true;
     $("#app").hidden = false;
@@ -545,7 +549,9 @@ async function whileBusy(button, work) {
 function onSubmit(form, submit) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const error = await whileBusy($("[data-submit]", form), () => submit(form.elements));
+    const error = await whileBusy($("[data-submit]", form), () =>
+      submit(form.elements),
+    );
     $(".error", form).textContent = error;
   });
 }
@@ -634,16 +640,11 @@ setUpDialog(removeDialog, async () => {
 
 function point(event) {
   if (!state) return;
-<<<<<<< HEAD
-  const { width } = $("#cloth").getBoundingClientRect();
+  const { left, width } = $("#cloth").getBoundingClientRect();
   pointed = Math.max(
     0,
-    seconds - 1 - Math.floor((event.offsetX / width) * seconds),
+    seconds - 1 - Math.floor(((event.clientX - left) / width) * seconds),
   );
-=======
-  const { left, width } = $("#cloth").getBoundingClientRect();
-  pointed = Math.max(0, seconds - 1 - Math.floor(((event.clientX - left) / width) * seconds));
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
   showPointed();
 }
 function pointDay(event) {

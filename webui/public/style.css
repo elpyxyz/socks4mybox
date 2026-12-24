@@ -20,11 +20,9 @@
 }
 
 :root {
-<<<<<<< HEAD
     color-scheme: dark;
     --control: 2.5rem; /* the height of buttons and fields */
     --control-small: 2.25rem; /* and of those in a list */
-    --inset: 1.5rem; /* between the border of a card and what is in it */
     /* The padding of the page. On a very wide screen it grows, so that lines stay readable. */
     --edge: max(clamp(2rem, 4vw, 4.5rem), (100vw - 88rem) / 2);
     --round: 0.875rem;
@@ -36,16 +34,6 @@
 }
 [hidden] {
     display: none !important;
-=======
-  color-scheme: dark;
-  --control: 2.5rem; /* the height of buttons and fields */
-  --control-small: 2.25rem; /* and of those in a list */
-  /* The padding of the page. On a very wide screen it grows, so that lines stay readable. */
-  --edge: max(clamp(2rem, 4vw, 4.5rem), (100vw - 88rem) / 2);
-  --round: 0.875rem;
-  --round-card: 1.5rem;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
 }
 /* All sizes are in rem, so from 1440 pixels up the page grows with the screen. */
 html {
@@ -105,7 +93,6 @@ h2 {
 
 /* Icons and monograms, both after the logo */
 
-<<<<<<< HEAD
 .icon {
     flex: none;
     width: 1.25em;
@@ -123,14 +110,14 @@ h2:has(.icon) {
 }
 h2 .icon,
 .monogram {
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: 0.75rem;
     background: var(--surface-2);
     color: var(--accent);
 }
 h2 .icon {
+    width: 2.25rem;
+    height: 2.25rem;
     padding: 0.5rem;
+    border-radius: 0.75rem;
 }
 .monogram {
     flex: none;
@@ -138,16 +125,9 @@ h2 .icon {
     place-items: center;
     width: 2.75rem;
     height: 2.75rem;
-    border-radius: 0.875rem;
+    border-radius: var(--round);
     font-weight: 700;
 }
-=======
-.icon { flex: none; width: 1.25em; height: 1.25em; fill: none; stroke: currentcolor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-h2:has(.icon) { display: flex; align-items: center; gap: 0.75rem; }
-h2 .icon, .monogram { background: var(--surface-2); color: var(--accent); }
-h2 .icon { width: 2.25rem; height: 2.25rem; padding: 0.5rem; border-radius: 0.75rem; }
-.monogram { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--round); font-weight: 700; }
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
 
 /* Controls */
 
@@ -247,27 +227,40 @@ label {
    see cloth.js: 120 of them where there is room, or else each 10 pixels wide. */
 
 #cloth {
-<<<<<<< HEAD
-    display: block;
-    width: calc(100% - 2 * var(--edge));
+    overflow: hidden;
     height: max(170px, (100vw - 2 * var(--edge)) * 17 / 120);
     margin-inline: var(--edge);
     border-radius: var(--round-card);
     touch-action: pan-y;
-=======
-  overflow: hidden;
-  height: max(170px, (100vw - 2 * var(--edge)) * 17 / 120);
-  margin-inline: var(--edge);
-  border-radius: var(--round-card);
-  touch-action: pan-y;
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
 }
-#cloth canvas { display: block; height: 100%; }
+#cloth canvas {
+    display: block;
+    height: 100%;
+}
 
 /* Before the first answer. It shows only if that takes a moment. */
 
-#loading { position: fixed; inset: 0; display: grid; place-items: center; animation: fade 0.3s 0.3s backwards; }
-#loading img { width: 4.5rem; animation: pulse 0.8s ease-in-out infinite alternate; }
+#loading {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 1.5rem;
+    animation: fade 0.3s 0.3s backwards;
+}
+#loading img {
+    width: 4.5rem;
+    animation: pulse 0.8s ease-in-out infinite alternate;
+}
+
+/* If no answer comes, or the page cannot start. */
+#loading p {
+    max-width: 24rem;
+    margin-inline: var(--edge);
+    text-align: center;
+    animation: fade 0.3s 8s backwards;
+}
 
 /* Logging in */
 
@@ -288,22 +281,19 @@ label {
     font-size: 1.75rem;
     font-weight: 700;
 }
-<<<<<<< HEAD
-@media (min-width: 640px) {
-    #login .fields {
-        padding: 2rem;
-        border-radius: var(--round-card);
-        background: var(--surface-1);
-    }
-}
-=======
-#login h2 { font-size: 1.75rem; font-weight: 700; }
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
 
 /* The page. It fills the screen, and so do the cards. */
 
-#app { min-height: 100dvh; display: flex; flex-direction: column; }
-main { flex: 1; display: flex; flex-direction: column; }
+#app {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+}
+main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
 
 header {
     display: flex;
@@ -346,17 +336,9 @@ header button + button {
 }
 #offline {
     margin: 0 var(--edge) 1rem;
-    padding: 0.6rem 1rem;
-    border-radius: var(--round);
     background: var(--surface-2);
     color: var(--warn);
 }
-<<<<<<< HEAD
-=======
-.offline .status::before { background: var(--warn); }
-.offline #cloth { filter: grayscale(1); opacity: 0.5; }
-#offline { margin: 0 var(--edge) 1rem; background: var(--surface-2); color: var(--warn); }
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
 
 .reading {
     display: flex;
@@ -405,18 +387,22 @@ header button + button {
 }
 
 .work {
-<<<<<<< HEAD
     display: grid;
-    grid-template-columns: minmax(0, 1fr) clamp(20rem, 26vw, 24rem);
-    align-items: start;
+    grid-template-columns: minmax(0, 1fr) clamp(21rem, 27vw, 25rem);
+    flex: 1;
     gap: 2rem;
     padding: 2.25rem var(--edge) 4rem;
 }
 .lists,
 .panel {
-    display: grid;
+    display: flex;
+    flex-direction: column;
     gap: 2.5rem;
     min-width: 0;
+}
+/* The last card of a column takes what is left of its height. */
+:is(.lists, .panel) > :nth-last-child(1 of :not([hidden])) {
+    flex: 1;
 }
 section {
     min-width: 0;
@@ -427,63 +413,46 @@ section {
     align-items: center;
     gap: 1rem;
 }
-h2 + :not(button),
+section > h2 + *,
 .title + *,
 .empty[hidden] + * {
     margin-top: 1rem;
 }
 
-/* Cards, except on a phone, where they would only take up room. Those on the
-   left lie together on a tray, whose corners follow theirs. */
+/* The containers. Everything lies on the same card. The cards of a page lie on
+   trays, whose corners follow theirs. A phone has no room for either, except in
+   dialogs. */
+
+dialog,
+.work section,
+#login .fields {
+    padding: 1.5rem;
+    border-radius: var(--round-card);
+    background: var(--surface-1);
+}
+@media (max-width: 639px) {
+    .work section,
+    #login .fields {
+        padding: 0;
+        background: none;
+    }
+}
 @media (min-width: 640px) {
-    .lists {
+    .lists,
+    .panel {
         gap: 0.5rem;
         padding: 0.5rem;
         border-radius: calc(var(--round-card) + 0.5rem);
         background: var(--surface-2);
     }
-    .lists section,
-    #users,
-    #password #connect {
-        padding: var(--inset);
-        border-radius: var(--round-card);
-        background: var(--surface-1);
-    }
-    .panel {
-        gap: 2rem;
-        align-items: start;
-    }
-    #connect {
-        padding-inline: var(--inset);
-    }
-=======
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(21rem, 27vw, 25rem);
-  flex: 1;
-  gap: 2rem;
-  padding: 2.25rem var(--edge) 4rem;
-}
-.lists, .panel { display: flex; flex-direction: column; gap: 2.5rem; min-width: 0; }
-/* The last card of a column takes what is left of its height. */
-:is(.lists, .panel) > :nth-last-child(1 of :not([hidden])) { flex: 1; }
-section { min-width: 0; }
-.title { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
-section > h2 + *, .title + *, .empty[hidden] + * { margin-top: 1rem; }
-
-/* The containers. Everything lies on the same card. The cards of a page lie on
-   trays, whose corners follow theirs. A phone has no room for either, except in
-   dialogs. */
-
-dialog, .work section, #login .fields { padding: 1.5rem; border-radius: var(--round-card); background: var(--surface-1); }
-@media (max-width: 639px) {
-  .work section, #login .fields { padding: 0; background: none; }
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
-}
-@media (min-width: 640px) {
-  .lists, .panel { gap: 0.5rem; padding: 0.5rem; border-radius: calc(var(--round-card) + 0.5rem); background: var(--surface-2); }
 }
 /* The small ones: notices and commands. */
-#offline, #toast, .command { padding: 0.6rem 0.9rem; border-radius: var(--round); }
+#offline,
+#toast,
+.command {
+    padding: 0.6rem 0.9rem;
+    border-radius: var(--round);
+}
 
 /* The two tables. Where one gets too narrow for columns, whatever the size of
    the screen, each row becomes a small block of its own. */
@@ -660,7 +629,6 @@ li .name {
     padding-bottom: 0;
 }
 
-<<<<<<< HEAD
 dl div {
     display: flex;
     align-items: center;
@@ -685,34 +653,27 @@ dd {
     margin-bottom: 1rem;
 }
 code {
-    display: block;
-    margin: 0.6rem 0;
-    padding: 0.75rem 0.9rem;
-    border-radius: var(--round);
-    background: var(--surface-1);
     font: 0.875rem/1.6 var(--mono);
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
 }
-
-/* On a card, which has that color itself. */
-@media (min-width: 640px) {
-    .lists code {
-        background: var(--bg);
-    }
-}
-=======
-dl div { display: flex; align-items: center; gap: 0.75rem; min-height: calc(var(--control) + 0.6rem); border-top: 1px solid var(--border); }
-dt { color: var(--text-muted); }
-#connect dt { width: 3.75rem; flex: none; }
-dd { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-#connect dl { border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
-code { font: 0.875rem/1.6 var(--mono); overflow-wrap: anywhere; }
 /* The button goes below the command where they do not fit side by side. */
-.command { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; margin-top: 0.6rem; padding-right: 0.6rem; background: var(--bg); }
-.command code { flex: 1 1 14rem; min-width: 0; }
-.command code span { display: inline-block; } /* so that lines break between arguments only */
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
+.command {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+    padding-right: 0.6rem;
+    background: var(--bg);
+}
+.command code {
+    flex: 1 1 14rem;
+    min-width: 0;
+}
+.command code span {
+    display: inline-block;
+} /* so that lines break between arguments only */
 
 nav {
     display: none;
@@ -720,29 +681,20 @@ nav {
 
 /* Without room for two columns, users and connecting go below the tables. */
 @media (max-width: 1023px) {
-<<<<<<< HEAD
     .work {
         grid-template-columns: minmax(0, 1fr);
     }
     .panel {
+        display: grid;
         grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr));
     }
 }
 
-/* The header has no room for both, and on a phone not even for the words. */
-@media (max-width: 767px) {
+/* The header has no room for both here; on a phone it shows only the icons. */
+@media (min-width: 640px) and (max-width: 767px) {
     header button .icon {
         display: none;
     }
-=======
-  .work { grid-template-columns: minmax(0, 1fr); }
-  .panel { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); }
-}
-
-/* The header has no room for both here; on a phone it shows only the icons. */
-@media (min-width: 640px) and (max-width: 767px) {
-  header button .icon { display: none; }
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
 }
 
 @media (max-width: 899px) {
@@ -754,15 +706,6 @@ nav {
 
 /* On a phone: one view at a time, with tabs in reach of the thumb. */
 @media (max-width: 639px) {
-<<<<<<< HEAD
-    #app {
-        min-height: 100dvh;
-        display: flex;
-        flex-direction: column;
-    }
-    main {
-        flex: 1;
-    }
     #app[data-view="now"] [data-in]:not([data-in="now"]),
     #app[data-view="activity"] [data-in]:not([data-in="activity"]),
     #app[data-view="users"] [data-in]:not([data-in="users"]),
@@ -777,9 +720,6 @@ nav {
     #app:not([data-view="now"]) .work {
         padding-top: 0.5rem;
     }
-    header button .icon {
-        display: block;
-    }
     header button {
         width: var(--control);
         padding: 0;
@@ -790,6 +730,9 @@ nav {
         width: 1px;
         height: 1px;
         overflow: hidden;
+    }
+    .command {
+        background: var(--surface-1);
     }
     code {
         font-size: 0.8125rem;
@@ -838,64 +781,42 @@ nav {
     nav a:focus-visible {
         outline-offset: -4px;
     }
-=======
-  #app[data-view="now"] [data-in]:not([data-in="now"]),
-  #app[data-view="activity"] [data-in]:not([data-in="activity"]),
-  #app[data-view="users"] [data-in]:not([data-in="users"]),
-  #app[data-view="connect"] [data-in]:not([data-in="connect"]),
-  #app:is([data-view="users"], [data-view="connect"]) .lists,
-  #app:is([data-view="now"], [data-view="activity"]) .panel { display: none; }
-  .work { padding-block: 2rem 2.5rem; }
-  #app:not([data-view="now"]) .work { padding-top: 0.5rem; }
-  header button { width: var(--control); padding: 0; }
-  header button span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .command { background: var(--surface-1); }
-  code { font-size: 0.8125rem; }
-  .reading { column-gap: 1.5rem; }
-  .rate { min-width: 8rem; }
-  .rate strong { font-size: 2rem; }
-  nav {
-    display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    position: sticky;
-    bottom: 0;
-    background: var(--surface-1);
-    border-top: 1px solid var(--border);
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  nav a {
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 0.15rem;
-    min-height: 4rem;
-    border-top: 3px solid transparent;
-    color: var(--text-muted);
-    font-size: 0.8125rem;
-    text-decoration: none;
-  }
-  nav a[aria-current] { border-top-color: var(--accent); color: var(--text); font-weight: 600; }
-  nav .icon { width: 1.5rem; height: 1.5rem; }
-  nav a[aria-current] .icon { color: var(--accent); }
-  nav a:focus-visible { outline-offset: -4px; }
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
 }
 
 /* Dialogs and messages */
 
 dialog {
-<<<<<<< HEAD
     width: min(27rem, 100% - 2rem);
     max-height: calc(100dvh - 2rem);
     overflow: auto;
-    background: var(--surface-1);
     color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: var(--round-card);
-    padding: var(--inset);
+    border: 0;
 }
 dialog::backdrop {
     background: color-mix(in srgb, var(--bg) 78%, transparent);
+}
+dialog,
+dialog::backdrop {
+    opacity: 0;
+    transition: 0.18s ease-out allow-discrete;
+    transition-property: opacity, translate, overlay, display;
+}
+dialog {
+    translate: 0 0.75rem;
+}
+dialog[open],
+dialog[open]::backdrop {
+    opacity: 1;
+    translate: none;
+}
+@starting-style {
+    dialog[open],
+    dialog[open]::backdrop {
+        opacity: 0;
+    }
+    dialog[open] {
+        translate: 0 0.75rem;
+    }
 }
 dialog form {
     display: grid;
@@ -904,28 +825,6 @@ dialog form {
 dialog h2 {
     overflow-wrap: anywhere;
 }
-dialog h2 + *,
-#login h2 + * {
-    margin-top: 0;
-}
-=======
-  width: min(27rem, 100% - 2rem);
-  max-height: calc(100dvh - 2rem);
-  overflow: auto;
-  color: var(--text);
-  border: 0;
-}
-dialog::backdrop { background: color-mix(in srgb, var(--bg) 78%, transparent); }
-dialog, dialog::backdrop { opacity: 0; transition: 0.18s ease-out allow-discrete; transition-property: opacity, translate, overlay, display; }
-dialog { translate: 0 0.75rem; }
-dialog[open], dialog[open]::backdrop { opacity: 1; translate: none; }
-@starting-style {
-  dialog[open], dialog[open]::backdrop { opacity: 0; }
-  dialog[open] { translate: 0 0.75rem; }
-}
-dialog form { display: grid; gap: 1rem; }
-dialog h2 { overflow-wrap: anywhere; }
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
 /* Near the top on a phone, where the keyboard does not cover it. */
 @media (max-width: 639px) {
     dialog {
@@ -937,7 +836,6 @@ dialog h2 { overflow-wrap: anywhere; }
 }
 
 #toast {
-<<<<<<< HEAD
     position: fixed;
     z-index: 1;
     left: 50%;
@@ -945,8 +843,6 @@ dialog h2 { overflow-wrap: anywhere; }
     translate: -50% 0;
     width: max-content;
     max-width: calc(100% - 2rem);
-    padding: 0.6rem 1rem;
-    border-radius: var(--round);
     background: var(--text);
     color: var(--bg);
     overflow-wrap: anywhere;
@@ -957,18 +853,6 @@ dialog h2 { overflow-wrap: anywhere; }
 .clipboard {
     position: fixed;
     opacity: 0;
-=======
-  position: fixed;
-  z-index: 1;
-  left: 50%;
-  bottom: calc(1.25rem + env(safe-area-inset-bottom));
-  translate: -50% 0;
-  width: max-content;
-  max-width: calc(100% - 2rem);
-  background: var(--text);
-  color: var(--bg);
-  overflow-wrap: anywhere;
->>>>>>> 61748a59808c305d54f39303644f3679705904fe
 }
 @media (max-width: 639px) {
     #toast {
@@ -978,29 +862,72 @@ dialog h2 { overflow-wrap: anywhere; }
 
 /* Movement. What appears slides in: the cards of a view, a new connection, a message. */
 
-@keyframes appear { from { opacity: 0; translate: 0 0.5rem; } }
-@keyframes fade { from { opacity: 0; } }
-@keyframes pulse { to { opacity: 0.4; } }
-@keyframes turn { to { rotate: 1turn; } }
-@keyframes blank { to { color: transparent; } }
-main section, #login .fields, #connections tbody tr { animation: appear 0.3s ease-out; }
-#toast { animation: fade 0.2s ease-out; }
+@keyframes appear {
+    from {
+        opacity: 0;
+        translate: 0 0.5rem;
+    }
+}
+@keyframes fade {
+    from {
+        opacity: 0;
+    }
+}
+@keyframes pulse {
+    to {
+        opacity: 0.4;
+    }
+}
+@keyframes turn {
+    to {
+        rotate: 1turn;
+    }
+}
+@keyframes blank {
+    to {
+        color: transparent;
+    }
+}
+main section,
+#login .fields,
+#connections tbody tr {
+    animation: appear 0.3s ease-out;
+}
+#toast {
+    animation: fade 0.2s ease-out;
+}
 
 /* A button that waits for the proxy turns its words into a ring, unless the answer is quick. */
-button[aria-busy="true"] { position: relative; opacity: 1; animation: blank 0s 0.2s forwards; }
-button[aria-busy="true"]::after {
-  content: "";
-  position: absolute;
-  width: 1.1em;
-  height: 1.1em;
-  border: 2px solid var(--accent-ink);
-  border-top-color: transparent;
-  border-radius: 50%;
-  animation: turn 0.7s linear infinite, fade 0.01s 0.2s backwards;
+button[aria-busy="true"] {
+    position: relative;
+    opacity: 1;
+    animation: blank 0s 0.2s forwards;
 }
-button.quiet[aria-busy="true"]::after { border-color: transparent var(--text) var(--text); }
+button[aria-busy="true"]::after {
+    content: "";
+    position: absolute;
+    width: 1.1em;
+    height: 1.1em;
+    border: 2px solid var(--accent-ink);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation:
+        turn 0.7s linear infinite,
+        fade 0.01s 0.2s backwards;
+}
+button.quiet[aria-busy="true"]::after {
+    border-color: transparent var(--text) var(--text);
+}
 
 @media (prefers-reduced-motion: reduce) {
-  main section, #login .fields, #connections tbody tr, #toast { animation: none; }
-  dialog, dialog::backdrop { transition: none; }
+    main section,
+    #login .fields,
+    #connections tbody tr,
+    #toast {
+        animation: none;
+    }
+    dialog,
+    dialog::backdrop {
+        transition: none;
+    }
 }
