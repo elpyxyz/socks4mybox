@@ -1,0 +1,26 @@
+# Security
+
+## Before you let other machines in
+
+- **SOCKS5 encrypts nothing, not even the login.** Across a network you do not trust,
+  use the proxy through a VPN or an SSH tunnel.
+- **Use long random passwords,** such as those the web UI suggests.
+- **UDP carries no login.** The proxy tells your program from others by its address, so
+  do not open the UDP ports to people who share an address with you.
+
+## With Docker
+
+- **The web UI is plain HTTP without `UI_DOMAIN`.** Do not open `UI_BIND` on a network
+  you do not trust.
+- **Docker bypasses host firewalls** such as `ufw` for the ports it publishes.
+- **Before version 28, Docker also let other machines on the same local network reach
+  ports that are only open on `127.0.0.1`.** With an older one, add a user.
+
+## Limits
+
+- After 10 wrong passwords in a minute from one address, that user is blocked from there
+  for up to a minute. If the password has 16 or more characters it takes 100, so it is
+  harder for others to lock you out.
+- A user can have 500 connections open, and all users together 750. With Docker, you can
+  change both on the web UI's settings page.
+- With Docker, each container may use up to 512 MB of memory.
