@@ -65,7 +65,8 @@ _REPLY_BY_ERRNO = {
 class Connection:
     """One relayed connection, or UDP relay with the destination it last sent to.
 
-    ``sent`` and ``received`` are the client's view.
+    ``sent`` and ``received`` are the client's view. ``host`` is what the client asked
+    for, and ``ip`` the address that led to, or "" while that is being looked up.
     """
 
     id: int
@@ -78,6 +79,7 @@ class Connection:
     sent: int = 0
     received: int = 0
     udp: bool = False
+    ip: str = ""
 
     @property
     def target(self) -> str:
@@ -390,7 +392,13 @@ class Socks5Server:
         try:
             check_login()
             connection = Connection(
-                next(self._ids), peer, username, host, port, asyncio.current_task()
+                next(self._ids),
+                peer,
+                username,
+                host,
+                port,
+                asyncio.current_task(),
+                ip=(upstream_writer.get_extra_info("peername") or ("",))[0],
             )
             with self._track(connection):
                 # %r keeps control characters in a client-supplied name out of the log.
@@ -434,7 +442,9 @@ class Socks5Server:
             next(self._ids), peer, username, "", 0, asyncio.current_task(), udp=True
         )
 
-        def count_sent(size: int, host: str, port: int) -> None:
+        def count_sent(size: int, host: str, port: int, ip: str) -> None:
+            if ip or host != connection.host:
+                connection.ip = ip
             connection.host, connection.port = host, port
             self._count(connection, sent=size)
 

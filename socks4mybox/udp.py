@@ -56,7 +56,8 @@ class _Endpoint(asyncio.DatagramProtocol):
 class UdpRelay:
     """Two sides: ``port``, where the client sends, and sockets facing out.
 
-    ``count_sent`` is called with a payload's size, host and port,
+    ``count_sent`` is called with a payload's size, host and port, and the address
+    of the host, or "" while that is being looked up,
     ``count_received`` with its size. ``end_disputed`` is called when the client
     can no longer be told from someone else at its address. ``announced`` is the
     host and port the client said it will send from, or zeros, and ``owner`` is whose
@@ -70,7 +71,7 @@ class UdpRelay:
         ports: UdpPorts,
         resolver: Resolver,
         owner: str,
-        count_sent: Callable[[int, str, int], None],
+        count_sent: Callable[[int, str, int, str], None],
         count_received: Callable[[int], None],
         end_disputed: Callable[[], None],
     ) -> None:
@@ -153,9 +154,12 @@ class UdpRelay:
 
         # Only true addresses go straight to a socket: given a name, it would hold
         # up everyone while it looks that up.
+        ip = ""
         if address:
+            ip = address[1]
             self._send(*address, port, payload)
         elif (known := self._names.get(host)) and known[2] > now:
+            ip = known[1]
             self._send(known[0], known[1], port, payload)
         elif self._waiting_bytes + _size_waiting(payload) > WAITING_BYTES:
             return
@@ -170,7 +174,7 @@ class UdpRelay:
             lookup.add_done_callback(self._lookups.discard)
         else:
             return
-        self._count_sent(len(payload), host, port)
+        self._count_sent(len(payload), host, port, ip)
 
     def _disputed(self, now: float) -> bool:
         """Whether another sender than the client might be the true client."""

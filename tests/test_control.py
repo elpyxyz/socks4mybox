@@ -5,12 +5,15 @@ import json
 import os
 import stat
 import tempfile
+from unittest import mock
 
+from socks4mybox import public_address
 from socks4mybox.control import ControlServer
 from socks4mybox.database import Database
 from socks4mybox.limits import LoginThrottle
 from socks4mybox.passwords import Secret
 from socks4mybox.users import check_user
+from tests.test_public_address import answering
 from tests.test_server import NO_AUTH_HELLO, ServerTestCase, free_port, ipv4_request
 
 PASSWORD = "ui password ž"
@@ -209,6 +212,7 @@ class ControlTests(ControlTestCase):
         (connection,) = state["connections"]
         self.assertEqual(connection["user"], "alice")
         self.assertEqual((connection["sent"], connection["received"]), (5, 5))
+        self.assertEqual((connection["host"], connection["ip"]), ("127.0.0.1", "127.0.0.1"))
         self.assertEqual((state["opened"], state["sent"]), (1, 5))
         self.assertNotIn("s3cret", json.dumps(state))
 
@@ -227,6 +231,25 @@ class ControlTests(ControlTestCase):
         failed, wrong = (await self.state())["events"]
         self.assertEqual((failed["kind"], failed["detail"]), ("failed", "connection refused"))
         self.assertEqual((wrong["kind"], wrong["user"]), ("login", "alice"))
+
+    async def test_the_public_address_is_looked_up_when_asked(self):
+        await self.log_in()
+        opener = answering("203.0.113.7", OSError("refused"))
+        with mock.patch.object(
+            public_address.urllib.request, "build_opener", lambda *a: opener
+        ):
+            status, _, found = await self.call("public-address", {})
+            self.assertEqual((status, found["address"]), (200, "203.0.113.7"))
+            # Kept, so a second look does not ask again.
+            status, _, again = await self.call("public-address", {})
+            self.assertEqual((status, again["address"]), (200, "203.0.113.7"))
+            status, _, failed = await self.call("public-address", {"again": True})
+        self.assertEqual(status, 503)
+        self.assertIn("public address", failed["error"])
+
+    async def test_the_public_address_needs_a_login(self):
+        status, _, _ = await self.call("public-address", {})
+        self.assertEqual(status, 401)
 
     async def test_disconnect(self):
         await self.log_in()
