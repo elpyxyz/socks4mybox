@@ -134,7 +134,8 @@ h2 .icon {
 
 button,
 input,
-textarea {
+textarea,
+select {
     font: inherit;
     border: 1px solid var(--border);
     border-radius: var(--round);
@@ -186,12 +187,16 @@ button:disabled {
     cursor: default;
 }
 input,
-textarea {
+textarea,
+select {
     width: 100%;
     min-height: var(--control);
     padding: 0.25rem 0.75rem;
     background: var(--surface-2);
     color: var(--text);
+}
+select {
+    width: auto;
 }
 input:read-only {
     background: transparent;
@@ -525,6 +530,57 @@ td:last-child:has(button) {
     width: 0;
 }
 
+/* Sorting. The headings are buttons wide enough to keep their arrow in view;
+   where they are hidden, the Sort by controls above the table take over. */
+th:has(button.sort) {
+    padding: 0;
+}
+button.sort {
+    padding: 0 0 0.65rem;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    border-radius: var(--round);
+}
+button.sort:hover {
+    color: var(--text);
+}
+button.sort::after {
+    content: " " attr(data-arrow);
+}
+.number button.sort {
+    display: block;
+    width: 100%;
+    text-align: right;
+}
+th[aria-sort]:not([aria-sort="none"]) button.sort {
+    color: var(--text);
+}
+.sorter {
+    display: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0 0 0.9rem;
+    font-size: 0.875rem;
+    color: var(--text-muted);
+}
+.sorter label {
+    display: inline;
+    white-space: nowrap;
+}
+@container (max-width: 45rem) {
+    .sorter {
+        display: flex;
+    }
+}
+/* A connection or an event with no login of its own. */
+.anonymous {
+    font-style: italic;
+}
+
 /* The connections table: two lines in each of the first two columns, and a
    second row below each connection with everything else about it. */
 
@@ -554,6 +610,26 @@ td:last-child:has(button) {
     font-size: 0.875rem;
     color: var(--text-muted);
 }
+/* A user's row, with their connections indented under it. */
+#connections tr.group td {
+    font-weight: 600;
+}
+#connections tr.group td small {
+    font-weight: 400;
+    color: var(--text-muted);
+}
+#connections tbody tr:not(.group, .details) td:first-child {
+    padding-left: 1.1rem;
+}
+@container (max-width: 45rem) {
+    #connections tbody tr:not(.group, .details) {
+        padding-left: 1.1rem;
+    }
+    #connections tbody tr:not(.group, .details) td:first-child {
+        padding-left: 0;
+    }
+}
+
 tr.details > td {
     padding: 0 0 0.9rem;
 }
@@ -664,6 +740,14 @@ tr.details button {
     #connections tbody td:first-child span,
     #connections tbody td:first-child small {
         display: inline;
+    }
+    /* Side by side on one line, so they need a gap between them. */
+    #connections tbody td:first-child small {
+        margin-left: 0.4rem;
+    }
+    #connections tbody tr.group td:first-child {
+        color: var(--text);
+        font-weight: 600;
     }
     #connections tbody td:nth-child(2) span {
         font-weight: 600;
