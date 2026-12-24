@@ -14,6 +14,7 @@ from .control import ControlServer
 from .database import Database, DatabaseError
 from .gssapi_login import GssapiLogin
 from .local import Network
+from .restart import RestartRequests
 from .server import Socks5Server
 from .settings import Settings, parse_address, parse_networks
 from .users import load_users, read_users
@@ -249,8 +250,13 @@ async def _run(args: argparse.Namespace, database: Database | None) -> None:
     if database:
         # Before the first client can connect, as this brings back settings made in
         # the web UI.
+        docker = _docker_settings()
         control = ControlServer(
-            server, database, os.environ[PASSWORD_VARIABLE], docker=_docker_settings()
+            server,
+            database,
+            os.environ[PASSWORD_VARIABLE],
+            docker=docker,
+            restarts=RestartRequests(os.path.dirname(args.database)) if docker else None,
         )
     await server.start()
     for address in server.addresses:

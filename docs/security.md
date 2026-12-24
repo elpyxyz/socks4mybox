@@ -12,6 +12,9 @@
 
 - **The web UI is plain HTTP without `UI_DOMAIN`.** Do not open `UI_BIND` on a network
   you do not trust.
+- **`deploy/apply-settings.sh --watch` lets whoever logs in to the web UI change its
+  domain and the proxy's memory limit, and restart both.** It takes nothing else from
+  the web UI, which has no access to Docker or the rest of the machine.
 - **Docker bypasses host firewalls** such as `ufw` for the ports it publishes.
 - **Before version 28, Docker also let other machines on the same local network reach
   ports that are only open on `127.0.0.1`.** With an older one, add a user.
@@ -30,6 +33,8 @@ nobody has the web UI open, nothing is asked.
 - After 10 wrong passwords in a minute from one address, that user is blocked from there
   for up to a minute. If the password has 16 or more characters it takes 100, so it is
   harder for others to lock you out.
-- A user can have 500 connections open, and all users together 750. With Docker, you can
-  change both on the web UI's settings page.
+- A user can have 500 connections open, and all users together 750.
 - With Docker, each container may use up to 512 MB of memory.
+
+With Docker, you can change these on the web UI's settings page, except the memory of
+the web server's container. More than 750 connections need more memory.

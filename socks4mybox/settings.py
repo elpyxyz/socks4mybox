@@ -6,11 +6,17 @@ from dataclasses import dataclass, replace
 
 from .local import Network
 
-# So that all connections together fit in the memory the container may use; see
-# server.py for how much one can take.
+# So that all connections together fit in the 512 MB the container may use by default;
+# see server.py for how much one can take.
 MOST_CONNECTIONS = 750
+FEWEST_WRONG_PASSWORDS, MOST_WRONG_PASSWORDS = 3, 100
 # Every address a client asks for is compared with each of them.
 MOST_BLOCKED_NETWORKS = 200
+
+
+def most_connections(megabytes: int) -> int:
+    """How many fit in that much memory: 750 take 400 MB, and the rest 112 MB."""
+    return max(1, (megabytes - 112) * MOST_CONNECTIONS // 400)
 
 
 def parse_address(text: str) -> str:
@@ -31,13 +37,14 @@ def parse_networks(parts: Iterable[str]) -> tuple[Network, ...]:
 
 @dataclass(frozen=True)
 class Settings:
-    """Whom clients can reach, and how many connections they can have."""
+    """Whom clients can reach, and how much they can do."""
 
     allow_private: bool = False
     block_networks: tuple[Network, ...] = ()
     udp_address: str | None = None
     connections_per_user: int = 500
     connections_in_total: int = MOST_CONNECTIONS
+    wrong_passwords: int = 10  # a minute
 
     def to_json(self) -> dict:
         return {
@@ -49,11 +56,13 @@ class Settings:
             "udp_address": self.udp_address or "",
             "connections_per_user": self.connections_per_user,
             "connections_in_total": self.connections_in_total,
+            "wrong_passwords": self.wrong_passwords,
         }
 
-    def changed(self, data: Mapping) -> "Settings":
+    def changed(self, data: Mapping, most: int = MOST_CONNECTIONS) -> "Settings":
         """Return these with the ones in ``data``, which is like ``to_json()``.
 
+        ``most`` is how many connections there is memory for.
         Raises ValueError, worded for the web UI, for what they cannot be.
         """
         new = {}
@@ -76,9 +85,14 @@ class Settings:
                 case "connections_per_user" | "connections_in_total", int() if (
                     not isinstance(value, bool)
                 ):
-                    if not 1 <= value <= MOST_CONNECTIONS:
+                    if not 1 <= value <= most:
+                        raise ValueError(f"Connections must be between 1 and {most}.")
+                    new[name] = value
+                case "wrong_passwords", int() if not isinstance(value, bool):
+                    if not FEWEST_WRONG_PASSWORDS <= value <= MOST_WRONG_PASSWORDS:
                         raise ValueError(
-                            f"Connections must be between 1 and {MOST_CONNECTIONS}."
+                            "Wrong passwords must be between "
+                            f"{FEWEST_WRONG_PASSWORDS} and {MOST_WRONG_PASSWORDS}."
                         )
                     new[name] = value
                 case _:

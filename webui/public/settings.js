@@ -5,15 +5,16 @@ const DOCKER = {
   UDP_PORTS: "UDP ports",
   UI_BIND: "Web UI listens on",
   UI_PORT: "Web UI port",
-  UI_DOMAIN: "Web UI domain",
 };
 
 /** The settings page; `tools` are the functions of app.js it uses. */
 export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
   const form = $("#proxy-settings");
+  const restartForm = $("#restart-form");
   const passwordForm = $("#password-form");
   let answer; // what the proxy said last
   let filled; // what the form held after it was filled in or saved
+  let restartFilled; // the same for the domain and memory
   let latest = 0; // counts the requests for the settings
   let timer;
 
@@ -52,6 +53,39 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
     );
   }
 
+  const readRestart = () => ({
+    domain: restartForm.elements.domain.value.trim(),
+    memory: restartForm.elements.memory.valueAsNumber,
+  });
+
+  /** The domain and memory, or what is happening to the last change of them. */
+  function showRestart({ restart, docker, memory }) {
+    $("#restart").hidden = !restart;
+    if (!restart) return;
+    const { request, watched, error } = restart;
+    restartForm.hidden = !!request;
+    $("#waiting").hidden = !request;
+    if (request) {
+      const byItself = request.applying || watched;
+      const chosen = `${request.domain || "no domain"} and ${request.memory} MB`;
+      const text = byItself
+        ? `Restarting with ${chosen}. Log in again when it is done.`
+        : `Waiting to restart with ${chosen}. On the proxy’s machine, run this in the folder with compose.yaml:`;
+      // Only if it differs, or screen readers say it every time.
+      if ($("#waiting-text").textContent !== text) $("#waiting-text").textContent = text;
+      $("#waiting .command").hidden = byItself;
+      $("#cancel-restart").hidden = byItself;
+      restartFilled = undefined;
+      timer = setTimeout(load, 2000);
+      return;
+    }
+    if (restartFilled !== undefined && JSON.stringify(readRestart()) !== restartFilled) return;
+    restartForm.elements.domain.value = docker.UI_DOMAIN ?? "";
+    restartForm.elements.memory.value = memory;
+    restartFilled = JSON.stringify(readRestart());
+    $(".error", restartForm).textContent = error;
+  }
+
   /** Get the settings, but leave the form alone if somebody is changing it. */
   async function load() {
     clearTimeout(timer);
@@ -68,8 +102,9 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
       return;
     }
     $("#most").textContent = `${answer.most_connections} is the most the proxy has memory for.`;
-    for (const field of form.querySelectorAll("[type=number]")) field.max = answer.most_connections;
+    for (const field of form.querySelectorAll("[name^=connections]")) field.max = answer.most_connections;
     showDocker(answer.docker);
+    showRestart(answer);
     form.inert = false;
     if (unsaved()) return;
     fill(answer.settings);
@@ -80,11 +115,12 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
   function clear() {
     clearTimeout(timer);
     latest += 1;
-    answer = filled = undefined;
+    answer = filled = restartFilled = undefined;
     form.inert = true;
-    form.reset();
-    passwordForm.reset();
-    for (const error of [$(".error", form), $(".error", passwordForm)]) error.textContent = "";
+    for (const each of [form, restartForm, passwordForm]) {
+      each.reset();
+      $(".error", each).textContent = "";
+    }
   }
 
   onSubmit(form, async () => {
@@ -103,6 +139,18 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
   $("#defaults").addEventListener("click", () => {
     fill(answer.defaults);
     toast(unsaved() ? "Filled in the defaults. Save to use them." : "These are the defaults already.");
+  });
+
+  onSubmit(restartForm, async () => {
+    const error = await act("restart", readRestart());
+    if (!error && answer) await load();
+    return error;
+  });
+
+  $("#cancel-restart").addEventListener("click", async () => {
+    const error = await act("restart/cancel", {});
+    if (answer) await load();
+    toast(error || "Cancelled the restart");
   });
 
   onSubmit(passwordForm, async ({ current, new: chosen, again }) => {

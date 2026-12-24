@@ -36,7 +36,7 @@ class Throttle:
     """Blocks a key for a while after too many failures."""
 
     def __init__(self, failures: int = 10, seconds: float = 60) -> None:
-        self._limit = failures
+        self.limit = failures
         self._seconds = seconds
         self._failures: dict[Hashable, list[float]] = {}
         self._swept = 0.0
@@ -46,7 +46,7 @@ class Throttle:
 
     def blocked(self, key: Hashable, times: int = 1) -> bool:
         """Whether ``key`` has failed too often, or ``times`` as often as that."""
-        return len(self._recent(key)) >= self._limit * times
+        return len(self._recent(key)) >= self.limit * times
 
     def failed(self, key: Hashable) -> None:
         now = time.monotonic()
@@ -78,6 +78,10 @@ class LoginThrottle:
 
     def __init__(self, failures: int = 10) -> None:
         self._throttle = Throttle(failures)
+
+    def configure(self, failures: int) -> None:
+        """Use another limit from now on, also for what has been counted."""
+        self._throttle.limit = failures
 
     def refuses(self, client: str, name: Hashable, password: bytes) -> bool:
         """Whether to turn a login down without looking at the password."""
