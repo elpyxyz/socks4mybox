@@ -10,6 +10,9 @@ class ApiError extends Error {
   }
 }
 
+const NOT_ANSWERING =
+  "The proxy is not answering. Check that its container is running.";
+
 async function api(path, data) {
   const options = data && {
     method: "POST",
@@ -19,11 +22,8 @@ async function api(path, data) {
   const response = await fetch(`/api/${path}`, options);
   // nginx answers with HTML when the proxy is down.
   const answer = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const fallback =
-      "The proxy is not answering. Check that its container is running.";
-    throw new ApiError(response.status, answer.error ?? fallback);
-  }
+  if (!response.ok)
+    throw new ApiError(response.status, answer.error ?? NOT_ANSWERING);
   return answer;
 }
 
@@ -86,14 +86,20 @@ let seconds = 1; // how many the cloth shows
 let drawnAt = 0; // the proxy's time when the cloth last moved
 
 function showTraffic() {
+  const frame = $("#cloth");
+  const { clientWidth, clientHeight } = frame;
   const moved = state.now - drawnAt > 0.5;
   if (moved) drawnAt = state.now;
-  const drawn = drawMovingCloth($("#cloth"), state.history, moved);
-  seconds = drawn.seconds;
-  setText(
-    $("#scale"),
-    `The last ${counted(seconds, "second")}, one stitch is ${bytes(drawn.perStitch)}.`,
-  );
+  if (!clientWidth) return; // in the settings, or on a phone, in another view
+  const size = [clientWidth, clientHeight, devicePixelRatio];
+  ifChanged("cloth", [state.now, ...size], () => {
+    const drawn = drawMovingCloth(frame, state.history, moved);
+    seconds = drawn.seconds;
+    setText(
+      $("#scale"),
+      `The last ${counted(seconds, "second")}, one stitch is ${bytes(drawn.perStitch)}.`,
+    );
+  });
   showPointed();
 }
 
@@ -135,7 +141,7 @@ function showDays() {
   ifChanged("days", [days, width, height, devicePixelRatio], () => {
     const traffic = days.map(({ sent, received }) => [sent, received]);
     // Two stitches a day where there is room, so that they stay square.
-    const { perStitch } = drawCloth(
+    const perStitch = drawCloth(
       canvas,
       canvas.clientWidth < 600 ? traffic : traffic.flatMap((day) => [day, day]),
     );
@@ -463,22 +469,29 @@ for (const button of document.querySelectorAll("[data-copy]"))
 
 // Talking to the proxy
 
+/** Show one of the page's three screens. */
+function showScreen(shown) {
+  for (const name of ["loading", "login", "app"])
+    $(`#${name}`).hidden = name !== shown;
+}
+
 /** Nobody is logged in; `problem` says why that cannot change now. */
 function showLogin(problem = "") {
   clearTimeout(timer);
+  latest += 1; // an answer still on its way is from the login that ended
+  state = undefined;
   // Connection ids start over when the proxy restarts, which also ends our login.
   for (const row of rows.values()) row.remove();
   rows.clear();
   for (const dialog of document.querySelectorAll("dialog[open]"))
     dialog.close();
   settings.clear();
-  $("#loading").hidden = true;
-  $("#app").hidden = true;
-  $("#login").hidden = false;
+  const returned = $("#login").hidden;
+  showScreen("login");
   $("#login").classList.toggle("offline", problem !== "");
   setText($("#login .status"), problem ? "Not answering" : "Running");
-  if (problem) $("#login .error").textContent = problem;
-  $("#login input").focus();
+  setText($("#login .error"), problem);
+  if (returned) $("#login input").focus();
 }
 
 function showOffline(offline) {
@@ -497,9 +510,7 @@ async function refresh() {
     state = answer;
     const returned =
       $("#app").hidden || $("#app").classList.contains("offline");
-    $("#loading").hidden = true;
-    $("#login").hidden = true;
-    $("#app").hidden = false;
+    showScreen("app");
     showOffline(false);
     if (returned && inSettings()) settings.load();
     show();
@@ -510,12 +521,10 @@ async function refresh() {
       showOffline(true);
       show();
     } else {
-      showLogin(
-        "The proxy is not answering. Check that its container is running.",
-      );
+      showLogin(NOT_ANSWERING);
     }
   }
-  if (state) timer = setTimeout(refresh, document.hidden ? 10_000 : 1000);
+  timer = setTimeout(refresh, document.hidden ? 10_000 : 1000);
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("#app").hidden) refresh();
@@ -537,11 +546,14 @@ async function act(path, data) {
 
 /** Show on the button that `work` is going on. */
 async function whileBusy(button, work) {
+  const focused = document.activeElement === button;
   button.disabled = true;
   button.ariaBusy = "true";
   const result = await work();
   button.disabled = false;
   button.ariaBusy = null;
+  // Disabling it took the focus away.
+  if (focused && document.activeElement === document.body) button.focus();
   return result;
 }
 
@@ -552,30 +564,44 @@ function onSubmit(form, submit) {
     const error = await whileBusy($("[data-submit]", form), () =>
       submit(form.elements),
     );
-    $(".error", form).textContent = error;
+    // If the login ended meanwhile, the form is gone and starts over next time.
+    $(".error", form).textContent = form.closest("[hidden]") ? "" : error;
   });
 }
 
 onSubmit($("#login"), async ({ password }) => {
-  const error = await act("login", { password: password.value });
+  let error = await act("login", { password: password.value });
+  // The password was right, but then the proxy stopped answering.
+  if (!error && !state) error = $("#login .error").textContent;
   if (error) password.select();
   else password.form.reset();
   return error;
 });
 
 $("#logout").addEventListener("click", async ({ currentTarget }) => {
-  await whileBusy(currentTarget, () => act("logout", {}));
-  state = undefined;
+  const error = await whileBusy(currentTarget, () => act("logout", {}));
+  if (!error) showLogin();
+  else if (state) toast(`Still logged in. ${error}`);
 });
 
 // Dialogs
 
 function setUpDialog(dialog, submit) {
   const form = $("form", dialog);
+  let closed = 0; // how many times
   $("[data-cancel]", dialog).addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", () => form.reset());
+  dialog.addEventListener("close", () => {
+    closed += 1;
+    form.reset();
+  });
   onSubmit(form, async (fields) => {
+    const before = closed;
     const error = await submit(fields);
+    if (closed !== before) {
+      // Closed while waiting, and maybe opened again for something else.
+      if (error && state) toast(error);
+      return "";
+    }
     if (!error) dialog.close();
     return error;
   });
@@ -638,27 +664,25 @@ setUpDialog(removeDialog, async () => {
   return error;
 });
 
-function point(event) {
+function point(across) {
   if (!state) return;
-  const { left, width } = $("#cloth").getBoundingClientRect();
-  pointed = Math.max(
-    0,
-    seconds - 1 - Math.floor(((event.clientX - left) / width) * seconds),
-  );
+  pointed = Math.max(0, seconds - 1 - Math.floor(across * seconds));
   showPointed();
 }
-function pointDay(event) {
-  const { width } = event.target.getBoundingClientRect();
-  pointedDay = Math.max(
-    0,
-    Math.min(DAYS - 1, Math.floor((event.offsetX / width) * DAYS)),
-  );
+function pointDay(across) {
+  if (!state) return;
+  pointedDay = Math.max(0, Math.min(DAYS - 1, Math.floor(across * DAYS)));
   showDays();
 }
-function onPoint(canvas, move, leave) {
-  canvas.addEventListener("pointerdown", move);
-  canvas.addEventListener("pointermove", move);
-  canvas.addEventListener("pointerleave", leave);
+/** `move` gets how far across the node the pointer is, from 0 to 1. */
+function onPoint(node, move, leave) {
+  const track = ({ clientX }) => {
+    const { left, width } = node.getBoundingClientRect();
+    move((clientX - left) / width);
+  };
+  node.addEventListener("pointerdown", track);
+  node.addEventListener("pointermove", track);
+  node.addEventListener("pointerleave", leave);
 }
 onPoint($("#days canvas"), pointDay, () => {
   pointedDay = null;

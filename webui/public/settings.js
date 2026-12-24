@@ -13,7 +13,9 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
   const form = $("#proxy-settings");
   const passwordForm = $("#password-form");
   let answer; // what the proxy said last
-  let filled; // what the form held after it was filled in
+  let filled; // what the form held after it was filled in or saved
+  let latest = 0; // counts the requests for the settings
+  let timer;
 
   /** What the form holds, in the shape of `answer.settings`. */
   function read() {
@@ -50,23 +52,25 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
     );
   }
 
-  function setLoading(loading) {
-    form.ariaBusy = String(loading);
-    form.inert = loading;
-  }
-
   /** Get the settings, but leave the form alone if somebody is changing it. */
   async function load() {
+    clearTimeout(timer);
+    const mine = ++latest;
     try {
-      answer = await api("settings");
-    } catch {
-      // The page says so itself if the proxy is gone or the login has ended.
+      const settings = await api("settings");
+      if (mine !== latest) return;
+      answer = settings;
+    } catch (error) {
+      // If the login has ended, the page says so itself.
+      if (mine !== latest || error.status === 401) return;
+      if (!answer) $(".error", form).textContent = "Could not load the settings. Trying again.";
+      timer = setTimeout(load, 3000);
       return;
     }
     $("#most").textContent = `${answer.most_connections} is the most the proxy has memory for.`;
     for (const field of form.querySelectorAll("[type=number]")) field.max = answer.most_connections;
     showDocker(answer.docker);
-    setLoading(false);
+    form.inert = false;
     if (unsaved()) return;
     fill(answer.settings);
     filled = JSON.stringify(read());
@@ -74,18 +78,23 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
 
   /** Forget what was typed, when nobody is logged in any more. */
   function clear() {
-    filled = undefined;
-    setLoading(true);
+    clearTimeout(timer);
+    latest += 1;
+    answer = filled = undefined;
+    form.inert = true;
     form.reset();
     passwordForm.reset();
     for (const error of [$(".error", form), $(".error", passwordForm)]) error.textContent = "";
   }
 
   onSubmit(form, async () => {
-    const error = await act("settings/save", read());
+    const saved = read();
+    const error = await act("settings/save", saved);
     if (!error) {
-      filled = undefined;
-      await load();
+      if (answer) {
+        filled = JSON.stringify(saved);
+        await load();
+      }
       toast("Saved the settings");
     }
     return error;

@@ -20,6 +20,8 @@
         <link rel="stylesheet" href="style.css" />
         <link rel="stylesheet" href="settings.css" />
         <script src="app.js" type="module"></script>
+        <link rel="modulepreload" href="cloth.js" />
+        <link rel="modulepreload" href="settings.js" />
     </head>
     <body>
         <div id="loading" role="status" aria-label="Loading">
@@ -265,7 +267,7 @@
                                 connections opened from then on. If you later
                                 change one in the .env file, that replaces it.
                             </p>
-                            <form id="proxy-settings" aria-busy="true" inert>
+                            <form id="proxy-settings" inert>
                                 <div
                                     class="setting"
                                     role="radiogroup"

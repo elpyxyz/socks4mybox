@@ -15,10 +15,9 @@ function roundUp(value) {
   return power * [1, 2, 5, 10].find((step) => step * power >= value * 0.999);
 }
 
-/** Draw `history`, a list of [sent, received] bytes; return the scale used. */
+/** Draw `history`, a list of [sent, received] bytes; return how many a stitch is. */
 export function drawCloth(canvas, history) {
-  const seconds = fitting(canvas.clientWidth, history.length);
-  return { perStitch: draw(canvas, history.slice(-seconds)), seconds };
+  return draw(canvas, history.slice(-fitting(canvas.clientWidth, history.length)));
 }
 
 /** Like drawCloth, in a frame that hides one more second on the left. If `moved`,
