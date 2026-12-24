@@ -72,6 +72,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "machine sees; most take 0.0.0.0 to mean the proxy's own address",
     )
     parser.add_argument(
+        "--private-network",
+        choices=("block", "allow"),
+        default="block",
+        help="whether clients can reach this machine and its local networks, or "
+        "only the internet (default: %(default)s)",
+    )
+    parser.add_argument(
         "--users-file",
         metavar="PATH",
         help="require a login from this file of username:password lines",
@@ -110,6 +117,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "-v", "--verbose", action="store_true", help="also log dropped connections"
     )
     args = parser.parse_args(argv)
+    args.allow_private = args.private_network == "allow"
 
     args.users = None
     if args.users_file is not None:
@@ -159,6 +167,7 @@ async def _run(args: argparse.Namespace) -> None:
         gssapi=args.gssapi,
         udp_ports=args.udp_ports,
         udp_address=args.udp_address,
+        allow_private=args.allow_private,
     )
     await server.start()
     for address in server.addresses:
@@ -183,8 +192,20 @@ async def _run(args: argparse.Namespace) -> None:
         await server.close()
 
 
+def _allow_many_files() -> None:
+    """Connections count as open files, of which 1024 is a usual limit."""
+    try:
+        import resource
+    except ImportError:  # Windows, which has no such limit
+        return
+    _, most = resource.getrlimit(resource.RLIMIT_NOFILE)
+    with contextlib.suppress(OSError, ValueError):
+        resource.setrlimit(resource.RLIMIT_NOFILE, (most, most))
+
+
 def main() -> None:
     args = parse_args()
+    _allow_many_files()
     logging.basicConfig(
         level=logging.DEBUG if args.verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(message)s",

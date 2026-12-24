@@ -8,13 +8,15 @@ import itertools
 import logging
 import socket
 import time
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from . import protocol
 from .gssapi_login import GssapiLogin, LoginRefused, ProtectedWriter, Reader, Writer
+from .limits import LimitReached, Shares, Throttle, network
 from .protocol import Command, Method, ProtocolError, Reply, RequestError
+from .resolver import Address, Resolver
 from .udp import UdpRelay
 
 log = logging.getLogger(__name__)
@@ -22,6 +24,9 @@ log = logging.getLogger(__name__)
 CHUNK_SIZE = 64 * 1024
 HAPPY_EYEBALLS_DELAY = 0.25
 EVENTS_KEPT = 100
+# Without logins, a "user" is whoever shares an address.
+CONNECTIONS_PER_USER = 500
+HANDSHAKES_PER_CLIENT = 200
 
 _REPLY_BY_ERRNO = {
     errno.ECONNREFUSED: Reply.CONNECTION_REFUSED,
@@ -80,6 +85,8 @@ class Socks5Server:
     Each UDP relay listens on a port of its own: one of ``udp_ports``, or any free
     port. Clients are told to send to ``udp_address``, by default the address they
     reached the server on, which is wrong for them if there is a NAT in between.
+
+    Clients can reach public internet addresses only, unless ``allow_private``.
     """
 
     def __init__(
@@ -93,6 +100,7 @@ class Socks5Server:
         connect_timeout: float = 10,
         udp_ports: Sequence[int] | None = None,
         udp_address: str | None = None,
+        allow_private: bool = False,
     ) -> None:
         self._host = host
         self._port = port
@@ -106,6 +114,11 @@ class Socks5Server:
         self._connect_timeout = connect_timeout
         self._udp_ports = udp_ports
         self._udp_address = udp_address
+        self._resolver = Resolver(allow_private)
+        self._wrong_logins = Throttle()
+        self._handshakes = Shares()
+        self._sessions = Shares()
+        self._relays = Shares()
         self._server: asyncio.Server | None = None
         self._clients: set[asyncio.Task] = set()
         self._ids = itertools.count(1)
@@ -132,10 +145,12 @@ class Socks5Server:
         for task in clients:
             task.cancel()
         await asyncio.gather(*clients, return_exceptions=True)
+        self._resolver.close()
 
     def set_user(self, name: str, password: str) -> None:
         """Add a user or change their password, ending what the old one opened."""
         self._users[name.encode()] = password.encode()
+        self._wrong_logins = Throttle()
         self._disconnect_user(name)
 
     def remove_user(self, name: str) -> None:
@@ -168,6 +183,8 @@ class Socks5Server:
             raise
         except TimeoutError:
             log.info("%s: handshake timed out", peer)
+        except LimitReached:
+            log.debug("%s: too many clients from there are still logging in", peer)
         except ProtocolError as error:
             log.info("%s: not a valid SOCKS5 client: %s", peer, error)
         except (asyncio.IncompleteReadError, OSError) as error:
@@ -184,23 +201,26 @@ class Socks5Server:
         login = None
         username = None
         target = ""
+        # There is no peer name if the client has gone already.
+        client = network((writer.get_extra_info("peername") or ("",))[0])
         try:
-            async with asyncio.timeout(self._handshake_timeout):
-                match await self._choose_method(reader, writer, peer):
-                    case None:
-                        return
-                    case Method.GSSAPI:
-                        accepted = await self._log_in_gssapi(reader, writer, peer)
-                        if accepted is None:
+            with self._handshakes.hold(client, HANDSHAKES_PER_CLIENT):
+                async with asyncio.timeout(self._handshake_timeout):
+                    match await self._choose_method(reader, writer, peer):
+                        case None:
                             return
-                        # From here on everything is wrapped as agreed.
-                        username, reader, writer = accepted
-                    case Method.PASSWORD:
-                        login = await self._log_in(reader, writer, peer)
-                        if login is None:
-                            return
-                        username = login[0].decode()
-                command, host, port = await protocol.read_request(reader)
+                        case Method.GSSAPI:
+                            accepted = await self._log_in_gssapi(reader, writer, peer)
+                            if accepted is None:
+                                return
+                            # From here on everything is wrapped as agreed.
+                            username, reader, writer = accepted
+                        case Method.PASSWORD:
+                            login = await self._log_in(reader, writer, peer)
+                            if login is None:
+                                return
+                            username = login[0].decode()
+                    command, host, port = await protocol.read_request(reader)
             if command == Command.CONNECT:
                 target = _format_address((host, port))
             elif command == Command.UDP_ASSOCIATE:
@@ -221,12 +241,23 @@ class Socks5Server:
                 # Removed or given a new password since logging in.
                 raise RequestError(Reply.NOT_ALLOWED, "login no longer valid")
 
-            if command == Command.UDP_ASSOCIATE:
-                await self._serve_udp(reader, writer, peer, username, check_login)
-            else:
-                await self._serve_connect(
-                    reader, writer, peer, username, check_login, host, port
-                )
+            owner = client if username is None else username
+            try:
+                with self._sessions.hold(owner, CONNECTIONS_PER_USER):
+                    if command == Command.UDP_ASSOCIATE:
+                        requested = host, port
+                        with self._relays.hold(owner, self._relays_per_user()):
+                            await self._serve_udp(
+                                reader, writer, peer, username, owner, check_login, requested
+                            )
+                    else:
+                        await self._serve_connect(
+                            reader, writer, peer, username, owner, check_login, host, port
+                        )
+            except LimitReached:
+                raise RequestError(
+                    Reply.GENERAL_FAILURE, f"{owner!r} has too many connections open"
+                ) from None
         except RequestError as error:
             log.info("%s: request failed: %s", peer, error)
             reason = error.reply.name.replace("_", " ").lower()
@@ -240,11 +271,12 @@ class Socks5Server:
         writer: Writer,
         peer: str,
         username: str | None,
+        owner: str,
         check_login: Callable[[], None],
         host: str,
         port: int,
     ) -> None:
-        upstream_reader, upstream_writer = await self._connect(host, port)
+        upstream_reader, upstream_writer = await self._connect(host, port, owner)
         try:
             check_login()
             connection = Connection(
@@ -281,10 +313,14 @@ class Socks5Server:
         writer: Writer,
         peer: str,
         username: str | None,
+        owner: str,
         check_login: Callable[[], None],
+        requested: tuple[str, int],
     ) -> None:
-        # The request may name the address the client will send from. It is not
-        # used: most clients leave it out, and behind a NAT it is wrong.
+        client_host = writer.get_extra_info("peername")[0]
+        # The request may name the address the client will send from. Most leave it
+        # out, and behind a NAT it is wrong, so it counts only if the host is right.
+        claimed_port = requested[1] if requested[0] == client_host else 0
         connection = Connection(
             next(self._ids), peer, username, "", 0, asyncio.current_task(), udp=True
         )
@@ -293,10 +329,21 @@ class Socks5Server:
             connection.host, connection.port = host, port
             self._count(connection, sent=size)
 
+        def end_disputed() -> None:
+            log.warning("%s: UDP port %d used by someone else", peer, relay.port)
+            self.events.append(
+                Event("failed", peer, username, "UDP", "UDP port used by someone else")
+            )
+            writer.close()
+
         relay = UdpRelay(
-            writer.get_extra_info("peername")[0],
+            client_host,
+            claimed_port,
+            self._resolver,
+            owner,
             count_sent,
             lambda size: self._count(connection, received=size),
+            end_disputed,
         )
         local = writer.get_extra_info("sockname")
         try:
@@ -314,6 +361,12 @@ class Socks5Server:
                     pass
         finally:
             relay.close()
+
+    def _relays_per_user(self) -> int:
+        """Leave some of a fixed range of ports for others."""
+        if self._udp_ports is None:
+            return CONNECTIONS_PER_USER
+        return max(1, len(self._udp_ports) // 2)
 
     @contextlib.contextmanager
     def _track(self, connection: Connection) -> Iterator[None]:
@@ -382,45 +435,91 @@ class Socks5Server:
         """Return the username and password the client logged in with, if valid."""
         username, password = await protocol.read_login(reader)
         expected = self._users.get(username)
+        # Counted by name too: others behind the same address keep their access.
+        guesser = network(writer.get_extra_info("peername")[0]), username
+        if blocked := self._wrong_logins.blocked(guesser):
+            expected = None
         # Compare for unknown users too, so timing does not reveal who exists.
         matches = hmac.compare_digest(password, expected or b"")
         accepted = expected is not None and matches
         writer.write(bytes([protocol.LOGIN_VERSION, 0 if accepted else 1]))
         await writer.drain()
         if not accepted:
-            log.warning("%s: login failed for %r", peer, username)
+            if username in self._users and not blocked:
+                self._wrong_logins.failed(guesser)
+            detail = "too many wrong logins" if blocked else "wrong login"
+            log.warning("%s: login failed for %r: %s", peer, username, detail)
             name = username.decode(errors="replace")
-            self.events.append(Event("login", peer, name, detail="wrong login"))
+            self.events.append(Event("login", peer, name, detail=detail))
         return (username, password) if accepted else None
 
     async def _connect(
-        self, host: str, port: int
+        self, host: str, port: int, owner: str
     ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         target = f"{host!r} port {port}"
         try:
             async with asyncio.timeout(self._connect_timeout):
-                return await asyncio.open_connection(
-                    host,
-                    port,
-                    happy_eyeballs_delay=HAPPY_EYEBALLS_DELAY,
-                    all_errors=True,
-                )
+                addresses = await self._resolver.look_up(host, owner)
+                # By address, so that no second lookup can lead elsewhere.
+                return await _open_first(addresses, port)
         except TimeoutError:
             raise RequestError(
                 Reply.HOST_UNREACHABLE, f"{target}: connection timed out"
             ) from None
         except socket.gaierror as error:
             raise RequestError(Reply.HOST_UNREACHABLE, f"{target}: {error}") from error
-        except ExceptionGroup as group:
-            # One error per address tried; the first is the preferred address.
-            error = group.exceptions[0]
+        except (OSError, ValueError) as error:
+            # ValueError covers names that cannot be encoded for a DNS lookup.
             reply = _REPLY_BY_ERRNO.get(
                 getattr(error, "errno", None), Reply.GENERAL_FAILURE
             )
-            raise RequestError(reply, f"{target}: {error}") from group
-        except (OSError, ValueError) as error:
-            # ValueError covers names that cannot be encoded for a DNS lookup.
-            raise RequestError(Reply.GENERAL_FAILURE, f"{target}: {error}") from error
+            raise RequestError(reply, f"{target}: {error}") from error
+
+
+async def _open_first(
+    addresses: list[Address], port: int
+) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Connect to the first address that answers ("happy eyeballs", RFC 8305).
+
+    Each next one gets a try when those before failed or are slow. Raises the
+    error of the first one that failed if none answers.
+    """
+    # Alternate between IPv6 and IPv4, in case one of them does not work here.
+    seen: Counter[int] = Counter()
+    turns = []
+    for family, address in addresses:
+        turns.append((seen[family], address))
+        seen[family] += 1
+    waiting = [address for _, address in sorted(turns, key=lambda turn: turn[0])]
+
+    attempts: set[asyncio.Task] = set()
+    first_error = None
+    try:
+        while waiting or attempts:
+            if waiting:
+                attempt = asyncio.open_connection(waiting.pop(0), port)
+                attempts.add(asyncio.create_task(attempt))
+            done, _ = await asyncio.wait(
+                attempts,
+                timeout=HAPPY_EYEBALLS_DELAY if waiting else None,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for attempt in done:
+                attempts.remove(attempt)
+                if attempt.exception() is None:
+                    return attempt.result()
+                first_error = first_error or attempt.exception()
+        raise first_error or OSError("no usable address")
+    finally:
+        for attempt in attempts:
+            attempt.cancel()
+            attempt.add_done_callback(_close_unused)
+
+
+def _close_unused(attempt: asyncio.Task) -> None:
+    """Close a connection that was made too late to be needed."""
+    if not attempt.cancelled() and attempt.exception() is None:
+        attempt.result()[1].close()
 
 
 async def _relay(*directions: Coroutine[None, None, None]) -> None:

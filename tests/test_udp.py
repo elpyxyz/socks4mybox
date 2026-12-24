@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import socket
 import struct
+import time
 from unittest import mock
 
 from tests.test_server import PASSWORD_HELLO, ServerTestCase, ipv4_request, login
@@ -100,15 +101,15 @@ class RelayTests(UdpTestCase):
         port = await self.start_udp_echo()
         _, relay = await self.associate(await self.start_proxy())
         sock = self.udp_socket()
-        real = asyncio.get_running_loop().getaddrinfo
+        real = socket.getaddrinfo
         lookups = []
 
-        async def fake(host, *args, **options):
+        def fake(host, *args, **options):
             lookups.append(host)
-            await asyncio.sleep(0.05)
-            return await real("127.0.0.1", *args, **options)
+            time.sleep(0.05)
+            return real("127.0.0.1", *args, **options)
 
-        with mock.patch.object(asyncio.get_running_loop(), "getaddrinfo", fake):
+        with mock.patch("socket.getaddrinfo", fake):
             for number in b"123":
                 message = datagram(b"game.example", port, bytes([number]))
                 await self.send(sock, message, relay)
@@ -123,15 +124,15 @@ class RelayTests(UdpTestCase):
         names = ["999.1.1.1", "1.2", "a:b", "fe80::1%x"]
         lookups = []
 
-        async def fake(host, *args, **options):
+        def fake(host, *args, **options):
             lookups.append(host)
             raise socket.gaierror(socket.EAI_NONAME, "unknown")
 
-        with mock.patch.object(asyncio.get_running_loop(), "getaddrinfo", fake):
+        with mock.patch("socket.getaddrinfo", fake):
             for name in names:
                 await self.send(sock, datagram(name.encode(), port, b"?"), relay)
             await self.assert_echo(sock, relay, port)
-        self.assertEqual(lookups, names)
+        self.assertCountEqual(lookups, names)
 
     async def test_one_socket_talks_to_many_destinations(self):
         ports = [await self.start_udp_echo(prefix=b"%d" % n) for n in range(3)]
@@ -150,8 +151,7 @@ class RelayTests(UdpTestCase):
         _, relay = await self.associate(await self.start_proxy())
         sock = self.udp_socket()
         error = socket.gaierror(socket.EAI_NONAME, "unknown")
-        loop = asyncio.get_running_loop()
-        with mock.patch.object(loop, "getaddrinfo", side_effect=error):
+        with mock.patch("socket.getaddrinfo", side_effect=error):
             for data in (
                 b"",
                 b"\0\0",
@@ -186,17 +186,44 @@ class AccessTests(UdpTestCase):
         port = await self.start_udp_echo()
         _, relay = await self.associate(await self.start_proxy())
         client, other = self.udp_socket(), self.udp_socket()
-        await self.assert_echo(client, relay, port)
-        await self.send(other, datagram("127.0.0.1", port, b"mine now"), relay)
-        await self.assert_silent(other)
-        await self.assert_echo(client, relay, port)
+        with mock.patch("socks4mybox.udp.SETTLED_AFTER", 0):
+            await self.assert_echo(client, relay, port)
+            await self.send(other, datagram("127.0.0.1", port, b"mine now"), relay)
+            await self.assert_silent(other)
+            await self.assert_echo(client, relay, port)
 
-    async def test_client_may_change_port_after_a_pause(self):
+    async def test_nobody_takes_over_a_quiet_relay(self):
         port = await self.start_udp_echo()
-        _, relay = await self.associate(await self.start_proxy())
+        proxy = await self.start_proxy()
+        stream, relay = await self.associate(proxy)
         await self.assert_echo(self.udp_socket(), relay, port)
-        with mock.patch("socks4mybox.udp.REBIND_AFTER", 0):
-            await self.assert_echo(self.udp_socket(), relay, port)
+        other = self.udp_socket()
+        with mock.patch("socks4mybox.udp.QUIET_AFTER", 0):
+            await self.send(other, datagram("127.0.0.1", port, b"mine now"), relay)
+            # The client is made to log in again instead.
+            await self.assert_closed(stream)
+        await self.assert_silent(other)
+        details = [event.detail for event in proxy.events]
+        self.assertIn("UDP port used by someone else", details)
+
+    async def test_relay_ends_when_two_claim_it_at_the_start(self):
+        port = await self.start_udp_echo()
+        stream, relay = await self.associate(await self.start_proxy())
+        await self.assert_echo(self.udp_socket(), relay, port)
+        await self.send(self.udp_socket(), datagram("127.0.0.1", port, b"me"), relay)
+        await self.assert_closed(stream)
+
+    async def test_announced_port_is_the_only_one_accepted(self):
+        port = await self.start_udp_echo()
+        sock, other = self.udp_socket(), self.udp_socket()
+        stream = await self.dial(await self.start_proxy())
+        await self.exchange(stream, b"\x05\x01\x00", 2)
+        request = ipv4_request(sock.getsockname()[1], command=3)
+        reply = await self.exchange(stream, request, 10)
+        relay = ("127.0.0.1", struct.unpack("!H", reply[8:])[0])
+        await self.send(other, datagram("127.0.0.1", port, b"first"), relay)
+        await self.assert_silent(other)
+        await self.assert_echo(sock, relay, port)
 
 
 class LifetimeTests(UdpTestCase):

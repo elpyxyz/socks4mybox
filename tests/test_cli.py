@@ -31,6 +31,11 @@ class ArgumentTests(unittest.TestCase):
     def test_bad_port(self):
         self.assert_rejected("--port", "70000")
 
+    def test_private_network_is_blocked_unless_allowed(self):
+        self.assertFalse(parse_args([]).allow_private)
+        self.assertTrue(parse_args(["--private-network", "allow"]).allow_private)
+        self.assert_rejected("--private-network", "")
+
     def test_udp_ports(self):
         self.assertIsNone(parse_args([]).udp_ports)
         for text, ports in (("20000-20099", range(20000, 20100)), ("53", range(53, 54))):

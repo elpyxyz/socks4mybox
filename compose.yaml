@@ -10,6 +10,11 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   restart: unless-stopped
+  mem_limit: 512m
+  pids_limit: 200
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
 
 services:
   proxy:
@@ -21,6 +26,7 @@ services:
       - --udp-ports=${UDP_PORTS:-20000-20099}
       # Programs cannot reach the container's own address, only the published one.
       - --udp-address=${UDP_ADDRESS:-${SOCKS_BIND:-127.0.0.1}}
+      - --private-network=${PRIVATE_NETWORK:-block}
       - --users-file=/data/users.txt
       - --control-socket=/run/socks4mybox/control.sock
     environment:
