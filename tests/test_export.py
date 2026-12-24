@@ -70,8 +70,19 @@ class ExportTests(ControlTestCase):
         self.assertEqual(rows(await self.export("traffic"))[1][1:], ["alice", "1", "20", "30"])
 
     async def test_formulas_and_odd_text(self):
-        names = ["+1", "-1", "@SUM(A1)", "\t=1", "\r=1", "ž", "\ud800"]
+        names = ["+1", "-1", "@SUM(A1)", "\t=1", "ž", "\ud800"]
         table = rows(activity(Event("login", "", name) for name in names))
         for name, row in zip(names, table[1:], strict=True):
             expected = "?" if name == "\ud800" else name
             self.assertEqual(row[2], expected if name == "ž" or expected == "?" else f"'{name}")
+
+    async def test_formulas_where_a_semicolon_separates_cells(self):
+        for name, expected in (
+            ("x;=1+1", "x;'=1+1"),
+            ('x; "=1+1', "x;' \"=1+1"),
+            ("\r=1", "\r'=1"),
+            ("x\n@A1", "x\n'@A1"),
+            ("a-b;c=d", "a-b;c=d"),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(rows(activity([Event("login", "", name)]))[1][2], expected)

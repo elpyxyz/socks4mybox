@@ -2,6 +2,7 @@
 
 import csv
 import io
+import re
 import time
 from collections.abc import Iterable
 
@@ -39,6 +40,11 @@ def traffic(database: Database) -> bytes:
     )
 
 
+# Where a spreadsheet may see a cell begin: after a semicolon too, as that separates
+# cells in much of Europe.
+_FORMULA = re.compile(r"""(^|[;\r\n])(["\t ]*)(?=[=+@-])""")
+
+
 def _csv(header: Iterable[str], rows: Iterable[Iterable[str | int | float]]) -> bytes:
     text = io.StringIO()
     writer = csv.writer(text)
@@ -51,6 +57,5 @@ def _csv(header: Iterable[str], rows: Iterable[Iterable[str | int | float]]) -> 
 def _harmless(row: Iterable[str | int | float]) -> list[str | int | float]:
     """Keep a spreadsheet from running a name that a stranger sent as a formula."""
     return [
-        f"'{cell}" if isinstance(cell, str) and cell.startswith(tuple("=+-@\t\r")) else cell
-        for cell in row
+        _FORMULA.sub(r"\1'\2", cell) if isinstance(cell, str) else cell for cell in row
     ]

@@ -5,6 +5,8 @@ dist/
 .venv/
 users.txt
 .env
+.env.before*
+.applying
 .helper
 .stopped
 *.db*

@@ -1,10 +1,12 @@
 import asyncio
 import os
 import shutil
+import signal
 import socket
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -162,6 +164,38 @@ class RestartApiTests(ControlTestCase):
         self.assertEqual(self.proxy.settings.connections_per_user, 270)
         self.assertEqual(len(self.proxy.settings.block_networks), 1)
 
+    async def test_another_memory_limit_keeps_what_was_saved(self):
+        first = self.proxy.settings
+
+        def start(memory):
+            self.proxy.configure(first)
+            return ControlServer(
+                self.proxy, self.database, PASSWORD, {"PROXY_MEMORY": str(memory)}
+            )
+
+        def limits():
+            settings = self.proxy.settings
+            return settings.connections_in_total, settings.connections_per_user
+
+        await start(512)._save_settings(
+            {"connections_in_total": 600, "connections_per_user": 50}
+        )
+        for memory, expected in ((400, (540, 50)), (256, (270, 50)), (512, (600, 50))):
+            start(memory)
+            self.assertEqual(limits(), expected)
+        # Nor does saving something else while there is less.
+        await start(256)._save_settings({"connections_in_total": 270, "wrong_passwords": 5})
+        start(512)
+        self.assertEqual(limits(), (600, 50))
+        # Saved while there is less, it also stays.
+        await start(256)._save_settings({"connections_in_total": 100})
+        start(1024)
+        self.assertEqual(limits(), (100, 50))
+        # Older versions noted what fitted in the memory as the default.
+        self.database.save_settings({"connections_in_total": ("90", "270")})
+        start(256)
+        self.assertEqual(limits(), (90, 50))
+
     async def test_wrong_passwords(self):
         await self.call("settings/save", {"wrong_passwords": 3})
         for expected in (403, 403, 403, 429):
@@ -177,6 +211,7 @@ case "$*" in
 *"restart /data take"*) cat request ;;
 *"restart /data finish"*) shift 9; printf '%s|' "$@" >finished ;;
 *" up "*) cp .env "env-$(grep -c ' up ' calls)"
+    if [ "$HANG" ]; then rm -f hanging; touch hanging; sleep 5; fi
     if [ "$STOPPED" ]; then touch .stopped; fi
     if grep -q "$FAIL_WITH" .env; then echo "caddy-1 (7bd0f680ba1eb62d): port is taken"; exit 1; fi ;;
 esac
@@ -201,15 +236,19 @@ class ScriptTests(unittest.TestCase):
         self.env.write_text(self.ENV)
         self.env.chmod(0o600)
 
+    def environment(self, fail_with="^$", stopped="", hang=""):
+        return {
+            "PATH": f"{self.folder}:{os.environ['PATH']}",
+            "FAIL_WITH": fail_with,
+            "STOPPED": stopped,
+            "HANG": hang,
+        }
+
     def run_script(self, request, fail_with="^$", stopped=""):
         (self.folder / "request").write_text(request)
         return subprocess.run(
             [self.folder / "deploy" / SCRIPT.name],
-            env={
-                "PATH": f"{self.folder}:{os.environ['PATH']}",
-                "FAIL_WITH": fail_with,
-                "STOPPED": stopped,
-            },
+            env=self.environment(fail_with, stopped),
             capture_output=True,
             text=True,
             timeout=20,
@@ -237,6 +276,73 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(self.env.read_text(), self.ENV)
         self.assertEqual((self.folder / "env-2").read_text(), self.ENV)
         self.assertIn("caddy-1: port is taken", (self.folder / "finished").read_text())
+
+    def start_and_hang(self):
+        (self.folder / "request").write_text(REQUEST)
+        script = subprocess.Popen(
+            [self.folder / "deploy" / SCRIPT.name],
+            env=self.environment(hang="yes"),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        for _ in range(500):
+            if (self.folder / "hanging").exists():
+                break
+            time.sleep(0.01)
+        self.assertIn("proxy.example.com", self.env.read_text())
+        old = self.folder / ".env.before"
+        self.assertEqual(old.read_text(), self.ENV)
+        self.assertEqual(stat.S_IMODE(old.stat().st_mode), 0o600)
+        return script
+
+    def stop_while_starting(self, signal_number):
+        """Run it, and send the signal to it and what it runs, as a terminal does."""
+        script = self.start_and_hang()
+        os.killpg(script.pid, signal_number)
+        script.wait(10)
+
+    def test_leaves_a_change_in_progress_alone(self):
+        script = self.start_and_hang()
+        done = self.run_script(REQUEST)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("another run", done.stderr)
+        self.assertIn("proxy.example.com", self.env.read_text())
+        os.killpg(script.pid, signal.SIGTERM)
+        script.wait(10)
+        self.assertEqual(self.env.read_text(), self.ENV)
+
+    def test_goes_back_if_interrupted(self):
+        for signal_number in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(signal=signal_number):
+                self.stop_while_starting(signal_number)
+                self.assertEqual(self.env.read_text(), self.ENV)
+                self.assertFalse((self.folder / ".env.before").exists())
+                (self.folder / "hanging").unlink()
+
+    def test_goes_back_after_the_machine_stopped(self):
+        self.stop_while_starting(signal.SIGKILL)
+        self.assertNotEqual(self.env.read_text(), self.ENV)
+        # The next run tries the same again, and it fails.
+        done = self.run_script(REQUEST, fail_with="proxy.example.com")
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(self.env.read_text(), self.ENV)
+        self.assertFalse((self.folder / ".env.before").exists())
+
+    def test_keeps_what_was_edited_after_the_machine_stopped(self):
+        self.stop_while_starting(signal.SIGKILL)
+        time.sleep(0.05)
+        edited = self.ENV.replace("old.", "mine.")
+        self.env.write_text(edited)
+        self.assertEqual(self.run_script("").returncode, 1)
+        self.assertEqual(self.env.read_text(), edited)
+
+    def test_changes_nothing_without_a_copy(self):
+        (self.folder / ".env.before.new").mkdir()
+        self.assertEqual(self.run_script(REQUEST).returncode, 1)
+        self.assertEqual(self.env.read_text(), self.ENV)
+        self.assertNotIn(" up ", (self.folder / "calls").read_text())
+        self.assertIn("nothing changed", (self.folder / "finished").read_text())
 
     def test_does_not_start_again_what_was_stopped_meanwhile(self):
         self.run_script(REQUEST, fail_with="proxy.example.com", stopped="yes")

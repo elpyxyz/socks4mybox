@@ -83,6 +83,7 @@ class ControlServer:
         self._restarts = restarts
         self._memory = int(docker.get("PROXY_MEMORY") or DEFAULT_MEMORY)
         self._most_connections = most_connections(self._memory)
+        self._started_with = proxy.settings
         self._defaults = self._fitting(proxy.settings)
         self._default_password = password
         self._password = Secret(password=password)
@@ -126,10 +127,17 @@ class ControlServer:
                 log.info("using the web UI password set in the web UI")
             else:
                 outdated.append(PASSWORD_SETTING)
-        defaults = self._defaults.to_json()
+        # Not the defaults that fit in the memory: another memory limit is no change
+        # of these settings.
+        started_with = self._started_with.to_json()
+        fitting = self._defaults.to_json()
         changes = {}
         for name, (value, instead_of) in saved.items():
-            if name in defaults and json.loads(instead_of) == defaults[name]:
+            # Older versions did save the fitting ones.
+            if name in fitting and json.loads(instead_of) in (
+                started_with[name],
+                fitting[name],
+            ):
                 changes[name] = json.loads(value)
                 if name.startswith("connections_"):
                     # There may have been more memory then.
@@ -467,14 +475,18 @@ class ControlServer:
             settings = self._proxy.settings.changed(data, self._most_connections)
         except ValueError as error:
             raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
+        before = self._proxy.settings.to_json()
         defaults = self._defaults.to_json()
+        started_with = self._started_with.to_json()
         await self._store(
             self._database.save_settings,
             {
                 name: None
                 if value == defaults[name]
-                else (json.dumps(value), json.dumps(defaults[name]))
+                else (json.dumps(value), json.dumps(started_with[name]))
                 for name, value in settings.to_json().items()
+                # What is saved can be more than there is memory for now.
+                if value != before[name]
             },
         )
         self._configure(settings)

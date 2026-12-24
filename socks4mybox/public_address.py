@@ -36,6 +36,7 @@ class PublicAddress:
         self._services = services
         self._address = ""
         self._asked = 0.0
+        self._tried = 0.0  # also when no service answered
         self._looking = asyncio.Lock()
         self._in_background: asyncio.Task | None = None
 
@@ -45,14 +46,14 @@ class PublicAddress:
         return self._address
 
     def keep_fresh(self) -> None:
-        """Look the address up, unless that is going on or was done lately.
+        """Look the address up, unless that is going on or was tried lately.
 
         It returns at once; the answer lands in ``known``. Call it when the web
         UI asks for the state, so only an open web UI asks anyone outside.
         """
         if self._in_background and not self._in_background.done():
             return
-        if self._address and time.time() - self._asked < KEPT_SECONDS:
+        if time.time() - self._tried < KEPT_SECONDS:
             return
         self._in_background = asyncio.create_task(self._quietly())
 
@@ -77,6 +78,7 @@ class PublicAddress:
             fresh = time.time() - self._asked < KEPT_SECONDS
             if self._address and fresh and not again:
                 return self._address, self._asked
+            self._tried = time.time()
             address = await asyncio.to_thread(self._look_up)
             self._address, self._asked = address, time.time()
             return self._address, self._asked
