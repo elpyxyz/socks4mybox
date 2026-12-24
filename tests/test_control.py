@@ -9,6 +9,7 @@ from unittest import mock
 
 from socks4mybox import public_address
 from socks4mybox.control import ControlServer
+from socks4mybox.public_address import PublicAddress
 from socks4mybox.database import Database
 from socks4mybox.limits import LoginThrottle
 from socks4mybox.passwords import Secret
@@ -28,7 +29,14 @@ class ControlTestCase(ServerTestCase):
         self.database = Database(self.path, lambda: {"alice": "s3cret"})
         self.addCleanup(self.database.close)
         self.proxy = await self.start_proxy(users=self.database.users())
-        self.control = ControlServer(self.proxy, self.database, PASSWORD)
+        # Names that no lookup can resolve, so that nothing here asks the
+        # internet unless the test says what the services answer.
+        self.control = ControlServer(
+            self.proxy,
+            self.database,
+            PASSWORD,
+            public_address=PublicAddress(("https://one", "https://two")),
+        )
         await self.control.start(self.socket)
         self.addAsyncCleanup(self.control.close)
         self.cookie = ""
@@ -243,9 +251,24 @@ class ControlTests(ControlTestCase):
             # Kept, so a second look does not ask again.
             status, _, again = await self.call("public-address", {})
             self.assertEqual((status, again["address"]), (200, "203.0.113.7"))
+            self.assertEqual((await self.state())["public_address"], "203.0.113.7")
             status, _, failed = await self.call("public-address", {"again": True})
         self.assertEqual(status, 503)
         self.assertIn("public address", failed["error"])
+
+    async def test_the_state_looks_the_public_address_up_by_itself(self):
+        await self.log_in()
+        self.assertEqual((await self.state())["public_address"], "")
+        opener = answering("203.0.113.9")
+        with mock.patch.object(
+            public_address.urllib.request, "build_opener", lambda *a: opener
+        ):
+            for _ in range(20):
+                found = (await self.state())["public_address"]
+                if found:
+                    break
+                await asyncio.sleep(0.05)
+        self.assertEqual(found, "203.0.113.9")
 
     async def test_the_public_address_needs_a_login(self):
         status, _, _ = await self.call("public-address", {})

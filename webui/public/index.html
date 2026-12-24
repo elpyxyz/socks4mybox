@@ -60,7 +60,12 @@
             <header>
                 <img src="icon.svg" alt="" />
                 <div>
-                    <h1>SOCKS4MyBOX</h1>
+                    <h1>
+                        SOCKS4MyBOX<span
+                            id="public-ip"
+                            title="Where the internet sees this machine"
+                        ></span>
+                    </h1>
                     <p class="status"></p>
                 </div>
                 <button id="switch" class="quiet">
@@ -232,24 +237,24 @@
                                 </div>
                                 <div>
                                     <dt>Public IP</dt>
-                                    <dd id="public-address">Not looked up</dd>
+                                    <dd id="public-address"></dd>
                                     <button
                                         class="quiet small"
                                         id="find-public-address"
-                                        aria-label="Look up the public IP address"
+                                        aria-label="Look up the public IP address again"
                                         aria-describedby="public-note"
                                     >
                                         <svg class="icon" aria-hidden="true">
                                             <use href="icons.svg#connect" /></svg
-                                        ><span>Look up</span>
+                                        ><span>Look up again</span>
                                     </button>
                                 </div>
                             </dl>
                             <p class="muted" id="public-note">
-                                Where the internet sees this machine. Others
-                                reach the proxy there only once your router
-                                sends the port on. Looking it up asks a service
-                                outside.
+                                Where the internet sees this machine, asked of
+                                a service outside while this page is open.
+                                Others reach the proxy there only once your
+                                router sends the port on.
                             </p>
                             <p class="muted">
                                 Or try it with curl<span id="asks"
