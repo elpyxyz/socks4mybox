@@ -2,23 +2,24 @@
 
 import asyncio
 import contextlib
-import errno
 import logging
-import random
 import socket
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 
 from . import protocol
 from .protocol import ProtocolError, Reply, RequestError
 from .resolver import Resolver
+from .udp_ports import UdpPorts, bind
 
 log = logging.getLogger(__name__)
 
 # Datagrams carry no login, so all that ties them to the client is the address and
-# port they come from. The first port to send gets the relay. If another one of the
-# same address turns up soon after that, or once the first is quiet, there is no
-# telling which is the client, and the relay ends. In between, it is ignored.
+# port they come from. A client can announce its port, which then gets the relay.
+# Otherwise the first port to send does, except those of senders seen guessing. If
+# another one of the same address turns up soon after that, or once the first is
+# quiet, there is no telling which is the client, and the relay ends. In between, it
+# is ignored, and also while someone there is guessing: ending is what they are after.
 SETTLED_AFTER = 10
 QUIET_AFTER = 30
 # Datagrams are dropped, as a busy network would, rather than queued beyond this.
@@ -35,8 +36,17 @@ LOOKUP_TIMEOUT = 10
 class _Endpoint(asyncio.DatagramProtocol):
     """Hands every datagram a socket receives to a function."""
 
-    def __init__(self, receive: Callable[[bytes, tuple], None]) -> None:
+    def __init__(
+        self,
+        receive: Callable[[bytes, tuple], None],
+        closed: Callable[[], None] = lambda: None,
+    ) -> None:
         self.datagram_received = receive
+        self._closed = closed
+
+    def connection_lost(self, error: Exception | None) -> None:
+        # The socket itself is closed right after this.
+        asyncio.get_running_loop().call_soon(self._closed)
 
     def error_received(self, error: OSError) -> None:
         # Such as an unreachable network. UDP senders are not told of losses.
@@ -48,15 +58,16 @@ class UdpRelay:
 
     ``count_sent`` is called with a payload's size, host and port,
     ``count_received`` with its size. ``end_disputed`` is called when the client
-    can no longer be told from someone else at its address. ``client_port`` is 0
-    unless the client said where it will send from, and ``owner`` is whose share
-    of the name lookups to use.
+    can no longer be told from someone else at its address. ``announced`` is the
+    host and port the client said it will send from, or zeros, and ``owner`` is whose
+    share of the name lookups to use.
     """
 
     def __init__(
         self,
         client_host: str,
-        client_port: int,
+        announced: tuple[str, int],
+        ports: UdpPorts,
         resolver: Resolver,
         owner: str,
         count_sent: Callable[[int, str, int], None],
@@ -65,7 +76,10 @@ class UdpRelay:
     ) -> None:
         self.port = 0
         self._client_host = client_host
-        self._client_port = client_port
+        self._announced_port = announced[1]
+        # With another host there may be a NAT, which can change the port as well.
+        self._only_announced = announced[1] != 0 and announced[0] == client_host
+        self._ports = ports
         self._resolver = resolver
         self._owner = owner
         self._client: tuple | None = None
@@ -83,21 +97,23 @@ class UdpRelay:
         self._waiting_bytes = 0
         self._lookups: set[asyncio.Task] = set()
 
-    async def open(
-        self, family: int, address: tuple, ports: Sequence[int] | None
-    ) -> None:
-        """Listen on ``address``, on a free one of ``ports`` or, if None, any port."""
+    async def open(self, family: int, address: tuple) -> None:
+        """Listen on ``address``, on a port of its own."""
+
+        def closed() -> None:
+            self._ports.release(self.port, self._client)
+
         try:
-            inside = _bind(family, address, ports)
+            inside = self._ports.bind(family, address)
             self.port = inside.getsockname()[1]
-            self._inside = await _endpoint(inside, self._from_client)
+            self._inside = await _endpoint(inside, self._from_client, closed)
             for kind, anywhere in (
                 (socket.AF_INET, "0.0.0.0"),
                 (socket.AF_INET6, "::"),
             ):
                 # Either family may be missing on this machine.
                 with contextlib.suppress(OSError):
-                    outside = _bind(kind, (anywhere, 0), None)
+                    outside = bind(kind, (anywhere, 0), 0)
                     self._outside[kind] = await _endpoint(outside, self._from_outside)
         except OSError as error:
             raise RequestError(
@@ -114,19 +130,19 @@ class UdpRelay:
     def _from_client(self, data: bytes, source: tuple) -> None:
         if source[0] != self._client_host:
             return
-        if self._client_port and source[1] != self._client_port:
+        announced = source[1] == self._announced_port
+        if not announced and (self._only_announced or self._ports.is_guesser(source)):
             return
         now = time.monotonic()
-        if self._client is None:
-            self._client = source
-            self._first_heard = now
-        elif source != self._client:
-            settled = now - self._first_heard >= SETTLED_AFTER
-            quiet = now - self._last_heard >= QUIET_AFTER
-            if quiet or not settled:
-                self.close()
-                self._end_disputed()
-            return
+        if source != self._client:
+            if self._client is None or announced:
+                self._client = source
+                self._first_heard = now
+            else:
+                if self._disputed(now):
+                    self.close()
+                    self._end_disputed()
+                return
         self._last_heard = now
         try:
             host, port, payload = protocol.decode_datagram(data)
@@ -155,6 +171,16 @@ class UdpRelay:
         else:
             return
         self._count_sent(len(payload), host, port)
+
+    def _disputed(self, now: float) -> bool:
+        """Whether another sender than the client might be the true client."""
+        if self._client[1] == self._announced_port:
+            return False
+        if self._ports.is_guessed_from(self._client_host):
+            return False
+        settled = now - self._first_heard >= SETTLED_AFTER
+        quiet = now - self._last_heard >= QUIET_AFTER
+        return quiet or not settled
 
     async def _look_up(self, host: str) -> None:
         try:
@@ -192,28 +218,13 @@ def _size_waiting(payload: bytes) -> int:
     return len(payload) + WAITING_OVERHEAD
 
 
-def _bind(family: int, address: tuple, ports: Sequence[int] | None) -> socket.socket:
-    host, _port, *rest = address
-    # In random order, so that a port just given up is rarely the next one used.
-    for port in [0] if ports is None else random.sample(ports, len(ports)):
-        sock = socket.socket(family, socket.SOCK_DGRAM)
-        try:
-            if family == socket.AF_INET6:
-                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
-            sock.bind((host, port, *rest))
-            return sock
-        except OSError as error:
-            sock.close()
-            if error.errno != errno.EADDRINUSE:
-                raise
-    raise OSError(errno.EADDRINUSE, "all UDP ports are in use")
-
-
 async def _endpoint(
-    sock: socket.socket, receive: Callable[[bytes, tuple], None]
+    sock: socket.socket,
+    receive: Callable[[bytes, tuple], None],
+    closed: Callable[[], None] = lambda: None,
 ) -> asyncio.DatagramTransport:
     transport, _ = await asyncio.get_running_loop().create_datagram_endpoint(
-        lambda: _Endpoint(receive), sock=sock
+        lambda: _Endpoint(receive, closed), sock=sock
     )
     return transport
 

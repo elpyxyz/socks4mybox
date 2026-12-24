@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import random
 import socket
 import struct
 import time
@@ -266,6 +267,89 @@ class AccessTests(UdpTestCase):
         await self.assert_echo(sock, relay, port)
 
 
+class GuesserTests(UdpTestCase):
+    """Someone at the client's address who tries the ports without a login."""
+
+    async def start_with_ports(self, count=4):
+        while True:
+            first = random.randrange(20000, 60000)
+            with contextlib.suppress(OSError):
+                for port in range(first, first + count):
+                    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                        sock.bind(("127.0.0.1", port))
+                break
+        ports = range(first, first + count)
+        return await self.start_proxy(udp_ports=ports), ports
+
+    async def try_all(self, sock, ports, target):
+        for port in ports:
+            await self.send(
+                sock, datagram("127.0.0.1", target, b"guess"), ("127.0.0.1", port)
+            )
+        await asyncio.sleep(0.05)
+
+    async def test_who_tried_unused_ports_cannot_take_or_end_a_session(self):
+        target = await self.start_udp_echo()
+        proxy, ports = await self.start_with_ports()
+        guesser, client = self.udp_socket(), self.udp_socket()
+        await self.try_all(guesser, ports, target)
+        _, relay = await self.associate(proxy)
+        await self.try_all(guesser, ports, target)
+        await self.assert_silent(guesser)
+        await self.assert_echo(client, relay, target)
+        await self.try_all(guesser, ports, target)
+        await self.assert_echo(client, relay, target)
+        await self.assert_silent(guesser)
+
+    async def test_a_new_socket_for_every_try_does_not_end_a_session(self):
+        target = await self.start_udp_echo()
+        proxy, ports = await self.start_with_ports()
+        client = self.udp_socket()
+        _, relay = await self.associate(proxy)
+        await self.assert_echo(client, relay, target)
+        for quiet_after in (30, 0):
+            with mock.patch("socks4mybox.udp.QUIET_AFTER", quiet_after):
+                # The one in use comes last, when the others have given it away.
+                for port in sorted(ports, key=lambda port: port == relay[1]):
+                    await self.try_all(self.udp_socket(), [port], target)
+            await self.assert_echo(client, relay, target)
+
+    async def test_a_client_may_go_on_sending_to_the_port_it_had(self):
+        target = await self.start_udp_echo()
+        proxy, _ = await self.start_with_ports(1)
+        client = self.udp_socket()
+        for _ in range(2):
+            (_, writer), relay = await self.associate(proxy)
+            await self.assert_echo(client, relay, target)
+            writer.close()
+            await asyncio.sleep(0.05)
+            await self.try_all(client, [relay[1]], target)
+
+    async def test_an_announced_port_wins_even_if_the_address_is_not_known(self):
+        target = await self.start_udp_echo()
+        client, other = self.udp_socket(), self.udp_socket()
+        stream = await self.dial(await self.start_proxy())
+        await self.exchange(stream, b"\x05\x01\x00", 2)
+        request = ipv4_request(client.getsockname()[1], "0.0.0.0", command=3)
+        reply = await self.exchange(stream, request, 10)
+        relay = ("127.0.0.1", struct.unpack("!H", reply[8:])[0])
+        await self.assert_echo(other, relay, target)  # it could be the client
+        await self.assert_echo(client, relay, target)
+        await self.send(other, datagram("127.0.0.1", target, b"mine"), relay)
+        await self.assert_silent(other)
+        await self.assert_echo(client, relay, target)
+
+    async def test_an_announced_port_that_is_wrong_does_no_harm(self):
+        # A NAT may have changed it on the way.
+        target = await self.start_udp_echo()
+        stream = await self.dial(await self.start_proxy())
+        await self.exchange(stream, b"\x05\x01\x00", 2)
+        request = ipv4_request(9, "192.168.7.7", command=3)
+        reply = await self.exchange(stream, request, 10)
+        relay = ("127.0.0.1", struct.unpack("!H", reply[8:])[0])
+        await self.assert_echo(self.udp_socket(), relay, target)
+
+
 class LifetimeTests(UdpTestCase):
     async def assert_port_freed(self, address):
         async with asyncio.timeout(5):
@@ -304,7 +388,9 @@ class LifetimeTests(UdpTestCase):
         self.assertEqual(proxy.opened, 1)
         await self.assert_closed(stream)
         writer.close()
-        await self.assert_port_freed(relay)
+        async with asyncio.timeout(5):
+            while proxy.connections:
+                await asyncio.sleep(0.01)
         _, relay = await self.associate(proxy)
         self.assertEqual(relay[1], first)
 

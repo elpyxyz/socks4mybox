@@ -100,9 +100,15 @@ The colors are all in `webui/public/palette.css`, except the two in the logo,
 | Clients from one address that have not logged in yet | 200 |
 | Memory and logs per container | 512 MB and 30 MB |
 
-UDP itself carries no login. Your program's UDP port belongs to the first sender
-at its address, and the proxy ends the session when it cannot tell the program
-from someone else there. A program that was quiet for long may have to reconnect.
+UDP itself carries no login, so someone at the same address as your program could
+pose as it. If the program announces the port it sends from, that port gets the
+session. Otherwise the first sender does, except anyone who has just tried UDP ports
+that were not given out: the proxy ignores those for a minute. If it still cannot
+tell the program from someone else, it ends the session. A program that was quiet for
+long may have to reconnect.
+
+This makes such attacks hard, not impossible. If other people share your address, as
+behind some routers, do not open `UDP_PORTS` to them.
 
 ### How it fits together
 
@@ -150,7 +156,8 @@ Two things to know before you expose it:
 
 For UDP the proxy also listens on a free port for each program that asks for it.
 Behind a firewall or NAT, fix them with `--udp-ports 20000-20099`, and behind a
-NAT add `--udp-address` with the public IP address.
+NAT add `--udp-address` with the public IP address. A fixed range also lets the proxy
+notice who tries ports they were not given.
 
 Run `python3 -m socks4mybox --help` for all options.
 
