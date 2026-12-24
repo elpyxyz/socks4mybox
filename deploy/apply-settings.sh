@@ -67,7 +67,8 @@ bring_back_old() {
 interrupted() {
     trap '' HUP INT TERM
     say "interrupted, so the old settings come back. Start with them: ./deploy/run.sh" >&2
-    bring_back_old
+    bring_back_old || true
+    ask finish "$request" "This was interrupted, so the old settings are back in .env." || true
     exit 1
 }
 
@@ -95,21 +96,36 @@ recover() {
         say "the old settings did not start. See: docker compose logs" >&2
 }
 
+# The domain in .env as Compose reads it: the last one, without quotes or comment.
+domain_now() {
+    value=$(sed -n -E 's/^[[:space:]]*(export[[:space:]]+)?UI_DOMAIN[[:space:]]*=[[:space:]]*//p' .env |
+        tail -n 1 | tr -d '\r')
+    case $value in
+    \"*\"*) value=${value#\"} && echo "${value%%\"*}" ;;
+    \'*\'*) value=${value#\'} && echo "${value%%\'*}" ;;
+    *) printf '%s\n' "$value" | sed -E 's/(^|[[:space:]]+)#.*//; s/[[:space:]]+$//' ;;
+    esac
+}
+
 apply() {
     request=$1
     domain=$(printf '%s\n' "$request" | sed -n 's/^UI_DOMAIN=//p')
     memory=$(printf '%s\n' "$request" | sed -n 's/^PROXY_MEMORY=//p')
 
     # The container is not trusted to have checked them.
+    # But the domain may stay what it is, such as localhost, as nothing is written then.
+    keep_domain=
+    [ "$domain" != "$(domain_now)" ] || keep_domain=yes
     label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
-    if [ "${#domain}" -gt 253 ] ||
-        ! { [ -z "$domain" ] || matches "$domain" "($label\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])"; } ||
+    if [ -z "$keep_domain" ] && [ -n "$domain" ] && { [ "${#domain}" -gt 253 ] ||
+        ! matches "$domain" "($label\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])"; } ||
         ! matches "$memory" '[1-9][0-9]{2,3}' || [ "$memory" -lt 256 ] || [ "$memory" -gt 4096 ]; then
         say "refused a request that is not a valid domain and memory limit" >&2
         ask finish "$request" "The script on the machine refused these values." || true
         return 1
     fi
 
+    ask start "$request" || true
     say "restarting with domain ${domain:-none} and $memory MB of memory"
     if ! { echo $$ >.applying && keep_old; }; then
         say "cannot save a copy of .env, so nothing changes" >&2
@@ -117,7 +133,7 @@ apply() {
         return 1
     fi
     trap interrupted HUP INT TERM
-    if ! { set_value UI_DOMAIN "$domain" && set_value PROXY_MEMORY "$memory"; }; then
+    if ! { { [ -n "$keep_domain" ] || set_value UI_DOMAIN "$domain"; } && set_value PROXY_MEMORY "$memory"; }; then
         say "cannot write .env" >&2
         bring_back_old || true
         trap - HUP INT TERM

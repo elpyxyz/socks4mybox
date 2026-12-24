@@ -71,8 +71,10 @@ class PublicAddressTestCase(unittest.IsolatedAsyncioTestCase):
             finder.keep_fresh()
             await finder._in_background
         self.assertEqual(finder.known, "")
+        self.assertTrue(finder.failed)
         # But the operator can.
         self.assertEqual((await finder.get(again=True))[0], "203.0.113.7")
+        self.assertFalse(finder.failed)
 
 
 if __name__ == "__main__":

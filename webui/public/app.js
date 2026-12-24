@@ -282,6 +282,20 @@ function groupOf(connection) {
   return connection.user ?? `\u0000${withoutPort(connection.client)}`;
 }
 
+/** Make `wanted` the rows of a table's body. */
+function arrange(body, wanted) {
+  const focused = document.activeElement;
+  const kept = new Set(wanted);
+  for (const row of [...body.children]) if (!kept.has(row)) row.remove();
+  wanted.forEach((row, index) => {
+    const there = body.children[index];
+    if (there !== row) body.insertBefore(row, there ?? null);
+  });
+  // Moving a row takes the focus off its buttons.
+  if (body.contains(focused) && document.activeElement !== focused)
+    focused.focus({ preventScroll: true });
+}
+
 /** Puts the groups and their rows in order, and says so on the headings. */
 function sortTable(section, byGroup) {
   for (const heading of $$("th[data-sort]", section)) {
@@ -306,13 +320,7 @@ function sortTable(section, byGroup) {
       wanted.push(row, row.details);
     }
   }
-  // Moving a row takes focus off its buttons, so only move what has to move.
-  if (
-    wanted.length !== body.children.length ||
-    wanted.some((row, index) => body.children[index] !== row)
-  ) {
-    body.replaceChildren(...wanted);
-  }
+  arrange(body, wanted);
 }
 
 function showConnections() {
@@ -654,6 +662,7 @@ function eventGroupRow(key, list) {
     cell("", {}, fold),
   );
   row.className = "group";
+  row.key = key;
   return row;
 }
 
@@ -675,7 +684,13 @@ function showEvents() {
       shown.push(...list.map((event) => eventRow(event)));
     }
   }
-  $("tbody", section).replaceChildren(...shown);
+  const body = $("tbody", section);
+  // The rows are new, so the focus has to go to the same place in the new ones.
+  const focused = document.activeElement;
+  const key = body.contains(focused) ? focused.closest("tr").key : undefined;
+  body.replaceChildren(...shown);
+  const row = key !== undefined && shown.find((each) => each.key === key);
+  if (row) $(focused.localName, row)?.focus({ preventScroll: true });
 }
 
 /** Two letters that stand for a user, like S4 for this program. */
@@ -782,8 +797,10 @@ function showPublicAddress() {
   const found = state.public_address;
   setText($("#public-ip"), found);
   const field = $("#public-address");
-  field.classList.toggle("bad", !found && publicProblem !== "");
-  setText(field, found || publicProblem || "Looking it up…");
+  const problem =
+    publicProblem || (state.public_address_failed ? "Not found" : "");
+  field.classList.toggle("bad", !found && problem !== "");
+  setText(field, found || problem || "Looking it up…");
 }
 $("#find-public-address").addEventListener("click", (event) =>
   findPublicAddress(event.currentTarget),
@@ -804,7 +821,7 @@ function use(name) {
 /** Apart from showUsers, so that a focused button stays focused. */
 function showUse() {
   state.users.forEach((name, index) => {
-    const total = state.usage[name];
+    const total = Object.hasOwn(state.usage, name) && state.usage[name];
     const past = total
       ? `, ${bytes(total.sent + total.received)} in the last year`
       : "";

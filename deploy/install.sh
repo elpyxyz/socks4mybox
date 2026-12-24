@@ -175,6 +175,12 @@ echo "Proxy:    SOCKS5 at $proxy"
 echo "Web UI:   http://$(printf %s "$address" | sed 's/^0\.0\.0\.0:/localhost:/')"
 [ -z "$domain" ] || echo "          https://$domain"
 echo "Helper:   $helper_note"
+if [ "$(id -u)" = 0 ] &&
+    [ -n "$(find . ! -user root ! -name .env ! -path './.git*' 2>/dev/null | head -n 1)" ]; then
+    echo "Warning:  this folder does not belong to root, but root runs its scripts and"
+    echo "          containers. Whoever can change its files can become root. To prevent"
+    echo "          that: sudo chown -R root: '$root'"
+fi
 if [ -n "$new_password" ]; then
     echo "Password: $new_password (also in .env)"
 else

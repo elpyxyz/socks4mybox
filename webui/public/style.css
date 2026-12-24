@@ -73,6 +73,10 @@ h1 {
     line-height: 1.15;
     letter-spacing: -0.01em;
 }
+/* Beside two buttons, there is less room. */
+#app h1 {
+    font-size: clamp(1rem, 9vw - 0.75rem, 2.25rem);
+}
 h2 {
     font-size: 1.375rem;
     font-weight: 600;
@@ -333,6 +337,7 @@ header div {
 /* The way to the other pages. The site map comes first, so the buttons read
    left to right in the order they matter. */
 .header-buttons {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 0.25rem;
@@ -631,9 +636,12 @@ th[aria-sort]:not([aria-sort="none"]) button.sort {
    addresses below From are narrower than the connections table's names. */
 #activity td:first-child {
     width: 45%;
+    padding-right: 0.5rem;
 }
 #activity td:nth-child(2) {
-    min-width: 4rem;
+    min-width: 5.5rem; /* so that Anonymous fits */
+    padding-right: 0.5rem;
+    font-size: 0.875rem;
 }
 #activity td:nth-child(3) {
     min-width: 8rem;
@@ -657,10 +665,12 @@ th[aria-sort]:not([aria-sort="none"]) button.sort {
     padding-left: 1.1rem;
 }
 @container (max-width: 45rem) {
-    #connections tbody tr:not(.group, .details) {
+    #connections tbody tr:not(.group, .details),
+    #activity tbody tr:not(.group) {
         padding-left: 1.1rem;
     }
-    #connections tbody tr:not(.group, .details) td:first-child {
+    #connections tbody tr:not(.group, .details) td:first-child,
+    #activity tbody tr:not(.group) td:first-child {
         padding-left: 0;
     }
 }
@@ -788,8 +798,7 @@ tr.details button {
         display: inline;
     }
     /* Side by side on one line, so they need a gap between them. */
-    #connections tbody td:first-child small,
-    #activity tbody td:first-child small {
+    #connections tbody td:first-child small {
         margin-left: 0.4rem;
     }
     #connections tbody tr.group td:first-child {
@@ -943,6 +952,21 @@ nav {
     }
 }
 
+/* The header's buttons keep only their icons where there is no room for words. */
+@media (max-width: 759px) {
+    header :is(button, a.button) {
+        width: var(--control);
+        padding: 0;
+    }
+    header :is(button, a.button) span {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+    }
+}
+
 /* On a phone: one view at a time, with tabs in reach of the thumb. */
 @media (max-width: 639px) {
     #app[data-view="now"] [data-in]:not([data-in="now"]),
@@ -958,17 +982,6 @@ nav {
     }
     #app:not([data-view="now"]) .work {
         padding-top: 0.5rem;
-    }
-    header :is(button, a.button) {
-        width: var(--control);
-        padding: 0;
-    }
-    header :is(button, a.button) span {
-        position: absolute;
-        clip-path: inset(50%);
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
     }
     .command {
         background: var(--surface-1);

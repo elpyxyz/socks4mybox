@@ -441,12 +441,16 @@ class ControlServer:
         """Have the machine start the containers again with this domain and memory."""
         if not self._restarts:
             raise HTTPError(HTTPStatus.NOT_FOUND, "Only Docker can restart the proxy.")
+        now = self._docker.get("UI_DOMAIN") or ""
         try:
-            domain = check_domain(_text(data, "domain"))
+            domain = _text(data, "domain").strip()
+            # What is in .env can be more than one domain, or localhost. It may stay.
+            if domain != now or not now.isprintable():
+                domain = check_domain(domain)
             memory = check_memory(data.get("memory"))
         except ValueError as error:
             raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
-        if domain and domain != self._docker.get("UI_DOMAIN"):
+        if domain and domain != now:
             # Catches typing errors, which could lock out who came by the old domain.
             try:
                 async with asyncio.timeout(LOOKUP_TIMEOUT):
@@ -499,6 +503,7 @@ class ControlServer:
         return {
             "now": time.time(),
             "public_address": self._public_address.known,
+            "public_address_failed": self._public_address.failed,
             "started": self._started,
             "port": proxy.addresses[0][1],
             "opened": proxy.opened,

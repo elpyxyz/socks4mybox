@@ -68,6 +68,11 @@ class RequestTests(unittest.TestCase):
         self.requests.ask("proxy.example.com", 1024)
         self.assertFalse(self.requests.state()["request"]["applying"])
         self.assertEqual(self.requests.wait(), REQUEST)
+        # The script may be gone, so only its word counts.
+        self.assertFalse(self.requests.state()["request"]["applying"])
+        self.requests.start("UI_DOMAIN=\nPROXY_MEMORY=512")
+        self.assertFalse(self.requests.state()["request"]["applying"])
+        self.requests.start(REQUEST.strip())
         self.assertEqual(
             self.requests.state(),
             {
@@ -136,6 +141,18 @@ class RestartApiTests(ControlTestCase):
                 with self.subTest(data=data):
                     self.assertEqual((await self.call("restart", data))[0], 400)
         self.assertIsNone(self.requests.state()["request"])
+
+    async def test_an_unusual_domain_may_stay(self):
+        for domain in ("localhost", "a.example.com, b.example.com"):
+            self.control._docker = {"UI_DOMAIN": domain}
+            with self.subTest(domain=domain), self.lookup(side_effect=socket.gaierror):
+                answer = await self.call("restart", {"domain": domain, "memory": 1024})
+                self.assertEqual(answer[0], 200)
+                self.assertEqual(self.requests.state()["request"]["domain"], domain)
+                answer = await self.call(
+                    "restart", {"domain": "localhost, x.example", "memory": 1024}
+                )
+                self.assertEqual(answer[0], 400)
 
     async def test_not_without_docker(self):
         self.control._restarts = None
@@ -264,6 +281,21 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(self.env.stat().st_mode), 0o600)
         self.assertEqual((self.folder / "finished").read_text(), REQUEST.strip() + "|")
 
+    def test_an_unusual_domain_may_stay(self):
+        for line, domain in (
+            ("UI_DOMAIN=localhost", "localhost"),
+            ('export UI_DOMAIN = "a.example, b.example" # two', "a.example, b.example"),
+            ("UI_DOMAIN='localhost'", "localhost"),
+            ("UI_DOMAIN=x.example\nUI_DOMAIN=localhost  # mine", "localhost"),
+        ):
+            with self.subTest(line=line):
+                self.env.write_text(f"{line}\nPROXY_MEMORY=512\n")
+                done = self.run_script(f"UI_DOMAIN={domain}\nPROXY_MEMORY=1024\n")
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(self.env.read_text(), f"{line}\nPROXY_MEMORY=1024\n")
+                done = self.run_script(f"UI_DOMAIN={domain}x y\nPROXY_MEMORY=600\n")
+                self.assertEqual(done.returncode, 1)
+
     def test_no_domain(self):
         self.assertEqual(
             self.run_script("UI_DOMAIN=\nPROXY_MEMORY=512\n").returncode, 0
@@ -318,6 +350,7 @@ class ScriptTests(unittest.TestCase):
                 self.stop_while_starting(signal_number)
                 self.assertEqual(self.env.read_text(), self.ENV)
                 self.assertFalse((self.folder / ".env.before").exists())
+                self.assertIn("interrupted", (self.folder / "finished").read_text())
                 (self.folder / "hanging").unlink()
 
     def test_goes_back_after_the_machine_stopped(self):

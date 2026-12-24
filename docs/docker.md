@@ -63,6 +63,11 @@ is called `socks4mybox-helper`; see what it does with
 `journalctl --user -u socks4mybox-helper`, or without `--user` if you installed with
 `sudo`.
 
+With `sudo`, root runs the scripts and containers from this folder, so whoever can change
+its files can become root. `install.sh` warns you if the folder does not belong to root.
+To prevent it, run `sudo chown -R root: .` in the folder, and use `sudo` for `git pull`
+too.
+
 To do without the helper, or to remove it, run `./deploy/install.sh --without-helper`,
 each time you update too. The settings page then shows a command that applies each
 change.

@@ -37,6 +37,7 @@ class PublicAddress:
         self._address = ""
         self._asked = 0.0
         self._tried = 0.0  # also when no service answered
+        self.failed = False  # whether that was so the last time
         self._looking = asyncio.Lock()
         self._in_background: asyncio.Task | None = None
 
@@ -79,7 +80,12 @@ class PublicAddress:
             if self._address and fresh and not again:
                 return self._address, self._asked
             self._tried = time.time()
-            address = await asyncio.to_thread(self._look_up)
+            try:
+                address = await asyncio.to_thread(self._look_up)
+            except OSError:
+                self.failed = True
+                raise
+            self.failed = False
             self._address, self._asked = address, time.time()
             return self._address, self._asked
 
