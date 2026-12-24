@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 
 from . import protocol
 from .gssapi_login import GssapiLogin, LoginRefused, ProtectedWriter, Reader, Writer
-from .limits import LimitReached, Shares, Throttle, network
+from .limits import LimitReached, LoginThrottle, Queue, Shares, network
 from .local import Network
 from .protocol import Command, Method, ProtocolError, Reply, RequestError
 from .resolver import Address, Resolver
@@ -39,6 +39,9 @@ UNSENT_IN_SYSTEM = 128 * 1024
 # How long a finished connection waits for a side that takes no more data.
 STALLED_AFTER = 60
 HAPPY_EYEBALLS_DELAY = 0.25
+# A name can have any number of addresses, and each try takes a socket.
+ADDRESSES_TRIED = 8
+ADDRESSES_TRIED_AT_ONCE = 3
 EVENTS_KEPT = 100
 # Without logins, a "user" is whoever shares an address.
 CONNECTIONS_PER_USER = 500
@@ -46,6 +49,8 @@ CONNECTIONS_PER_USER = 500
 # of these stop reading, they take about 400 of the 512 MB the container may use.
 CONNECTIONS_IN_TOTAL = 750
 HANDSHAKES_PER_CLIENT = 200
+HANDSHAKES_IN_TOTAL = 1000
+CROWD_LOGGED_EVERY = 60
 
 _TCP_NOTSENT_LOWAT = 25  # from Linux's tcp.h; Python has no name for it
 
@@ -146,8 +151,9 @@ class Socks5Server:
             own = ipaddress.ip_network(udp_address.partition("%")[0])
             block_networks = [*block_networks, own]
         self._resolver = Resolver(allow_private, block_networks)
-        self._wrong_logins = Throttle()
-        self._handshakes = Shares()
+        self._wrong_logins = LoginThrottle()
+        self._handshakes = Queue()
+        self._crowd_logged = float("-inf")
         self._sessions = Shares()
         self._relays = Shares()
         self._server: asyncio.Server | None = None
@@ -185,7 +191,7 @@ class Socks5Server:
     def set_user(self, name: str, password: str) -> None:
         """Add a user or change their password, ending what the old one opened."""
         self._users[name.encode()] = password.encode()
-        self._wrong_logins = Throttle()
+        self._wrong_logins = LoginThrottle()
         self._disconnect_user(name)
 
     def remove_user(self, name: str) -> None:
@@ -219,8 +225,6 @@ class Socks5Server:
             raise
         except TimeoutError:
             log.info("%s: handshake timed out", peer)
-        except LimitReached:
-            log.debug("%s: too many clients from there are still logging in", peer)
         except ProtocolError as error:
             log.info("%s: not a valid SOCKS5 client: %s", peer, error)
         except (asyncio.IncompleteReadError, OSError) as error:
@@ -240,7 +244,13 @@ class Socks5Server:
         # There is no peer name if the client has gone already.
         client = network((writer.get_extra_info("peername") or ("",))[0])
         try:
-            with self._handshakes.hold(client, HANDSHAKES_PER_CLIENT):
+            leave = asyncio.current_task().cancel
+            with (
+                self._handshakes.hold(client, HANDSHAKES_PER_CLIENT, leave) as crowd,
+                self._handshakes.hold(None, HANDSHAKES_IN_TOTAL, leave) as total_crowd,
+            ):
+                if crowd or total_crowd:
+                    self._log_crowd(peer)
                 async with asyncio.timeout(self._handshake_timeout):
                     match await self._choose_method(reader, writer, peer):
                         case None:
@@ -300,10 +310,18 @@ class Socks5Server:
                 ) from None
         except RequestError as error:
             log.info("%s: request failed: %s", peer, error)
-            reason = error.reply.name.replace("_", " ").lower()
+            reason = error.reason.name.replace("_", " ").lower()
             self.events.append(Event("failed", peer, username, target, reason))
             writer.write(protocol.encode_reply(error.reply))
             await writer.drain()
+
+    def _log_crowd(self, peer: str) -> None:
+        now = time.monotonic()
+        if now - self._crowd_logged >= CROWD_LOGGED_EVERY:
+            self._crowd_logged = now
+            log.warning(
+                "%s: too many clients that do not log in; closing the oldest", peer
+            )
 
     async def _serve_connect(
         self,
@@ -471,8 +489,8 @@ class Socks5Server:
         username, password = await protocol.read_login(reader)
         expected = self._users.get(username)
         # Counted by name too: others behind the same address keep their access.
-        guesser = network(writer.get_extra_info("peername")[0]), username
-        if blocked := self._wrong_logins.blocked(guesser):
+        client = writer.get_extra_info("peername")[0]
+        if blocked := self._wrong_logins.refuses(client, username, password):
             expected = None
         # Compare for unknown users too, so timing does not reveal who exists.
         matches = hmac.compare_digest(password, expected or b"")
@@ -481,7 +499,7 @@ class Socks5Server:
         await writer.drain()
         if not accepted:
             if username in self._users and not blocked:
-                self._wrong_logins.failed(guesser)
+                self._wrong_logins.failed(client, username)
             detail = "too many wrong logins" if blocked else "wrong login"
             log.warning("%s: login failed for %r: %s", peer, username, detail)
             name = username.decode(errors="replace")
@@ -526,19 +544,21 @@ async def _open_first(
         turns.append((seen[family], address))
         seen[family] += 1
     waiting = [address for _, address in sorted(turns, key=lambda turn: turn[0])]
+    del waiting[ADDRESSES_TRIED:]
 
     attempts: set[asyncio.Task] = set()
     first_error = None
     try:
         while waiting or attempts:
-            if waiting:
+            if waiting and len(attempts) < ADDRESSES_TRIED_AT_ONCE:
                 attempt = asyncio.open_connection(
                     waiting.pop(0), port, limit=CHUNK_SIZE // 2
                 )
                 attempts.add(asyncio.create_task(attempt))
+            more = waiting and len(attempts) < ADDRESSES_TRIED_AT_ONCE
             done, _ = await asyncio.wait(
                 attempts,
-                timeout=HAPPY_EYEBALLS_DELAY if waiting else None,
+                timeout=HAPPY_EYEBALLS_DELAY if more else None,
                 return_when=asyncio.FIRST_COMPLETED,
             )
             for attempt in done:

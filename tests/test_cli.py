@@ -45,6 +45,13 @@ class ArgumentTests(unittest.TestCase):
             self.assertEqual([str(network) for network in blocked], networks)
         self.assert_rejected("--block-networks", "example.com")
 
+    def test_control_socket_mode(self):
+        self.assertEqual(parse_args([]).control_socket_mode, 0o600)
+        args = parse_args(["--control-socket-mode", "666"])
+        self.assertEqual(args.control_socket_mode, 0o666)
+        for text in ("rw", "999", "1777"):
+            self.assert_rejected("--control-socket-mode", text)
+
     def test_udp_ports(self):
         self.assertIsNone(parse_args([]).udp_ports)
         for text, ports in (("20000-20099", range(20000, 20100)), ("53", range(53, 54))):
