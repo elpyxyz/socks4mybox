@@ -133,6 +133,7 @@ h2 .icon {
 /* Controls */
 
 button,
+a.button,
 input,
 textarea,
 select {
@@ -140,7 +141,8 @@ select {
     border: 1px solid var(--border);
     border-radius: var(--round);
 }
-button {
+button,
+a.button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -159,7 +161,11 @@ button {
         background-color 0.12s,
         border-color 0.12s;
 }
-button.quiet {
+a.button {
+    text-decoration: none;
+}
+button.quiet,
+a.button.quiet {
     background: transparent;
     border-color: var(--border);
     --ink: var(--text);
@@ -175,7 +181,8 @@ button.small {
         background: var(--accent-hover);
         border-color: var(--accent-hover);
     }
-    button.quiet:hover {
+    button.quiet:hover,
+    a.button.quiet:hover {
         background: var(--surface-2);
         border-color: var(--text-muted);
     }
@@ -1007,8 +1014,22 @@ nav {
 
 /* Dialogs and messages */
 
-#sitemap-dialog {
-    width: min(58rem, 100% - 2rem);
+/* The site map page, which draws itself from sitemap.xml. */
+#sitemap-page {
+    padding: 0 var(--edge) 4rem;
+}
+.map-header {
+    flex-wrap: wrap;
+}
+.map-header h1 {
+    flex: 1;
+    min-width: 0;
+}
+/* The note goes on its own line, so the heading and the way back stay
+   together however narrow the screen is. */
+.map-header #note {
+    flex: 1 0 100%;
+    margin: 0;
 }
 #sitemap {
     display: grid;
