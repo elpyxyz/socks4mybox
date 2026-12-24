@@ -44,6 +44,13 @@ def _port_range(text: str) -> range:
     return ports
 
 
+def _file_mode(text: str) -> int:
+    mode = int(text, 8)
+    if not 0 <= mode <= 0o777:
+        raise ValueError
+    return mode
+
+
 def _address(text: str) -> str:
     """An IP address; Docker's settings write IPv6 ones in brackets."""
     return str(ipaddress.ip_address(text.removeprefix("[").removesuffix("]")))
@@ -137,6 +144,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "which is created if missing; needs --control-socket",
     )
     parser.add_argument(
+        "--control-socket-mode",
+        type=_file_mode,
+        default=0o600,
+        metavar="MODE",
+        help="permissions of that socket, such as 660 to let the web server's group "
+        "connect (default: 600, only the account the proxy runs as)",
+    )
+    parser.add_argument(
         "-v", "--verbose", action="store_true", help="also log dropped connections"
     )
     args = parser.parse_args(argv)
@@ -222,7 +237,7 @@ async def _run(args: argparse.Namespace, database: Database | None) -> None:
     if database:
         password = os.environ[PASSWORD_VARIABLE]
         control = ControlServer(server, database, password)
-        await control.start(args.control_socket)
+        await control.start(args.control_socket, args.control_socket_mode)
         logging.info("web UI API on %s", args.control_socket)
 
     stop = asyncio.Event()

@@ -139,6 +139,16 @@ class HashedLoginTests(ServerTestCase):
             self.assertEqual(slow.call_count, 3)
         self.assertTrue(await self.log_in(proxy, b"alice", b"s3cret"))
 
+    async def test_guesses_sent_all_at_once_are_limited_too(self):
+        proxy = await self.start_proxy(
+            users={"alice": Secret(hashed=hash_password("s3cret"))}
+        )
+        guesses = (self.log_in(proxy, b"alice", b"guess%d" % n) for n in range(15))
+        self.assertFalse(any(await asyncio.gather(*guesses)))
+        details = [event.detail for event in proxy.events]
+        self.assertEqual(details.count("wrong login"), 10)
+        self.assertEqual(details.count("too many wrong logins"), 5)
+
     def test_unknown_users_take_as_long_and_never_match(self):
         self.assertFalse(NOBODY.matches_known(b""))
         started = time.perf_counter()

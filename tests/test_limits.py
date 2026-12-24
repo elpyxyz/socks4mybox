@@ -9,9 +9,10 @@ import time
 import unittest
 from unittest import mock
 
-from socks4mybox.limits import Throttle, network
+from socks4mybox.limits import LoginThrottle, Throttle, is_guessable, network
 from socks4mybox.local import is_own_address, local_networks
 from socks4mybox.resolver import is_public
+from socks4mybox.server import _open_first
 from tests.test_server import (
     PASSWORD_HELLO,
     ServerTestCase,
@@ -111,16 +112,63 @@ class LoginLimitTests(LimitTestCase):
         self.assertTrue((await self.log_in(proxy, "alice", "new"))[1])
 
 
+    async def test_a_strong_password_works_while_others_guess(self):
+        strong = "Vr3xkQ9ztLm2yBw8nHc5"
+        proxy = await self.start_proxy(users=USERS | {"carol": strong})
+        for name in ("alice", "carol"):
+            for number in range(15):
+                await self.log_in(proxy, name, f"guess{number}")
+        self.assertTrue((await self.log_in(proxy, "carol", strong))[1])
+        self.assertFalse((await self.log_in(proxy, "carol", strong[::-1]))[1])
+        self.assertFalse((await self.log_in(proxy, "alice", "s3cret"))[1])
+
+    def test_what_can_be_guessed(self):
+        for password in (b"", b"s3cret", b"a" * 40, b"password" * 3, b"Vr3xkQ9ztLm2yBw"):
+            self.assertTrue(is_guessable(password), password)
+        self.assertFalse(is_guessable(b"Vr3xkQ9ztLm2yBw8nHc5"))
+
+    def test_a_large_ipv6_network_cannot_guess_from_each_of_its_parts(self):
+        for prefix, allowed in (
+            ("2001:db8:0:{:x}::1", 40),
+            ("2001:db8:0:{:x}00::1", 160),
+        ):
+            throttle = LoginThrottle()
+            guesses = 0
+            for number in range(256):
+                client = prefix.format(number)
+                for _ in range(10):
+                    if not throttle.refuses(client, b"alice", b"guess"):
+                        guesses += 1
+                        throttle.failed(client, b"alice")
+            self.assertEqual(guesses, allowed)
+            self.assertFalse(throttle.refuses("2001:db8:1::1", b"alice", b"guess"))
+            self.assertFalse(throttle.refuses(client, b"bob", b"guess"))
+
+
 class ShareTests(LimitTestCase):
-    async def test_silent_clients_from_one_address_are_limited(self):
+    async def assert_newest_wins(self):
+        proxy = await self.start_proxy()
+        waiting = [await self.dial(proxy) for _ in range(3)]
+        await asyncio.sleep(0.05)
+        with self.assertLogs("socks4mybox.server", "WARNING") as logs:
+            for _ in range(2):
+                stream = await self.dial(proxy)
+                hello = await self.exchange(stream, b"\x05\x01\x00", 2)
+                self.assertEqual(hello, b"\x05\x00")
+        self.assertEqual(len(logs.output), 1)
+        for oldest in waiting[:2]:
+            await self.assert_closed(oldest)
+        # The third one still has its place.
+        hello = await self.exchange(waiting[2], b"\x05\x01\x00", 2)
+        self.assertEqual(hello, b"\x05\x00")
+
+    async def test_silent_clients_of_one_address_do_not_keep_others_out(self):
         with mock.patch("socks4mybox.server.HANDSHAKES_PER_CLIENT", 3):
-            proxy = await self.start_proxy()
-            waiting = [await self.dial(proxy) for _ in range(3)]
-            await self.assert_closed(await self.dial(proxy))
-            waiting[0][1].close()
-            await asyncio.sleep(0.05)
-            stream = await self.dial(proxy)
-            self.assertEqual(await self.exchange(stream, b"\x05\x01\x00", 2), b"\x05\x00")
+            await self.assert_newest_wins()
+
+    async def test_clients_that_have_not_logged_in_are_limited_in_total(self):
+        with mock.patch("socks4mybox.server.HANDSHAKES_IN_TOTAL", 3):
+            await self.assert_newest_wins()
 
     async def test_connections_per_user_are_limited(self):
         port = await self.start_echo()
@@ -198,14 +246,19 @@ class PrivateNetworkTests(NamesTestCase):
             for request in (
                 ipv4_request(port),
                 ipv4_request(port, "0.0.0.0"),
-                domain_request(port, b"localhost"),
                 domain_request(port, b"127.0.0.1"),
-                domain_request(port, b"127.1"),
-                domain_request(port, b"rebind"),
             ):
                 with self.subTest(request=request):
                     _, code = await self.connect(proxy, request)
                     self.assertEqual(code, 2)
+
+            # Names get the answer for one that does not exist: which names a
+            # private network has is not for clients to know, only for the log.
+            for name in (b"localhost", b"127.1", b"rebind"):
+                with self.subTest(name=name):
+                    _, code = await self.connect(proxy, domain_request(port, name))
+                    self.assertEqual(code, 4)
+                    self.assertEqual(proxy.events[-1].detail, "not allowed")
 
     async def test_only_public_addresses_of_a_name_are_tried(self):
         tried = []
@@ -270,7 +323,7 @@ class OwnNetworkTests(NamesTestCase):
                     "9.9.9.16",
                     "2606:4700:1:3::5",
                 )
-        self.assertEqual(codes, [2, 2, 2, 2, 2, 2, 5, 5])
+        self.assertEqual(codes, [2, 2, 4, 2, 2, 2, 5, 5])
 
     async def test_an_address_that_appears_later_is_noticed(self):
         with (
@@ -452,6 +505,29 @@ class TotalTests(ServerTestCase):
 
 
 class FallbackTests(ServerTestCase):
+    async def test_a_name_with_many_addresses_opens_few_sockets(self):
+        tried, trying, most = [], 0, 0
+
+        async def open_connection(host, port, **options):
+            nonlocal trying, most
+            tried.append(host)
+            trying += 1
+            most = max(most, trying)
+            try:
+                await asyncio.sleep(0.05)
+                raise OSError("no answer")
+            finally:
+                trying -= 1
+
+        addresses = [(socket.AF_INET, f"8.8.8.{number}") for number in range(40)]
+        with (
+            mock.patch("asyncio.open_connection", open_connection),
+            mock.patch("socks4mybox.server.HAPPY_EYEBALLS_DELAY", 0.001),
+            self.assertRaises(OSError),
+        ):
+            await _open_first(addresses, 80)
+        self.assertEqual((len(tried), most), (8, 3))
+
     async def test_next_address_is_tried(self):
         port = await self.start_echo()
         real = socket.getaddrinfo
