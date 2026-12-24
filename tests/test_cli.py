@@ -45,6 +45,13 @@ class ArgumentTests(unittest.TestCase):
             self.assertEqual([str(network) for network in blocked], networks)
         self.assert_rejected("--block-networks", "example.com")
 
+    def test_control_socket_mode(self):
+        self.assertEqual(parse_args([]).control_socket_mode, 0o600)
+        args = parse_args(["--control-socket-mode", "666"])
+        self.assertEqual(args.control_socket_mode, 0o666)
+        for text in ("rw", "999", "1777"):
+            self.assert_rejected("--control-socket-mode", text)
+
     def test_udp_ports(self):
         self.assertIsNone(parse_args([]).udp_ports)
         for text, ports in (("20000-20099", range(20000, 20100)), ("53", range(53, 54))):
@@ -59,16 +66,17 @@ class ArgumentTests(unittest.TestCase):
             self.assertEqual(parse_args(["--udp-address", text]).udp_address, address)
         self.assert_rejected("--udp-address", "example.com")
 
-    def test_web_ui_needs_users_file_and_password(self):
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, "missing.txt")
-            web_ui = ["--control-socket", "x.sock", "--users-file", path]
-            with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: ""}):
-                self.assert_rejected(*web_ui)
-            with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: "pw"}):
-                self.assert_rejected("--control-socket", "x.sock")
-                self.assertEqual(parse_args(web_ui).users, {})
-            self.assert_rejected("--users-file", path)
+    def test_web_ui_needs_database_and_password(self):
+        web_ui = ["--control-socket", "x.sock", "--database", "x.db", "--host", "0.0.0.0"]
+        with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: ""}):
+            self.assert_rejected(*web_ui)
+        with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: "pw"}):
+            self.assert_rejected("--control-socket", "x.sock", "--users-file", "x")
+            self.assert_rejected("--database", "x.db")
+            parse_args(web_ui)
+            # The file to move users from may not exist.
+            parse_args([*web_ui, "--users-file", "/nonexistent/users.txt"])
+        self.assert_rejected("--users-file", "/nonexistent/users.txt")
 
     def test_gssapi_options_need_a_keytab(self):
         self.assert_rejected("--gssapi-principal", "alice@EXAMPLE.COM")

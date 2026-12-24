@@ -7,7 +7,9 @@ import stat
 import tempfile
 
 from socks4mybox.control import ControlServer
-from socks4mybox.users import check_user, load_users, save_users
+from socks4mybox.database import Database
+from socks4mybox.limits import Throttle
+from socks4mybox.users import check_user
 from tests.test_server import (
     PASSWORD_HELLO,
     ServerTestCase,
@@ -23,12 +25,12 @@ class ControlTests(ServerTestCase):
     async def asyncSetUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.users_file = os.path.join(folder.name, "users.txt")
+        self.path = os.path.join(folder.name, "proxy.db")
         self.socket = os.path.join(folder.name, "control.sock")
-        users = {"alice": "s3cret"}
-        save_users(self.users_file, users)
-        self.proxy = await self.start_proxy(users=users)
-        self.control = ControlServer(self.proxy, users, self.users_file, PASSWORD)
+        self.database = Database(self.path, lambda: {"alice": "s3cret"})
+        self.addCleanup(self.database.close)
+        self.proxy = await self.start_proxy(users=self.database.users())
+        self.control = ControlServer(self.proxy, self.database, PASSWORD)
         await self.control.start(self.socket)
         self.addAsyncCleanup(self.control.close)
         self.cookie = ""
@@ -118,6 +120,46 @@ class ControlTests(ServerTestCase):
         self.cookie = "socks4mybox-known=guess"
         self.assertEqual((await self.try_password(PASSWORD))[0], 429)
 
+    async def test_made_up_addresses_do_not_allow_endless_guesses(self):
+        _, head, _ = await self.try_password(PASSWORD)
+        known = head.split("Set-Cookie: ")[2].split(";")[0]
+        codes = [
+            (await self.try_password("wrong", f"192.0.2.{number}"))[0]
+            for number in range(110)
+        ]
+        self.assertEqual((codes.count(403), codes.count(429)), (100, 10))
+        self.cookie = known
+        self.assertEqual((await self.try_password(PASSWORD))[0], 200)
+
+    async def test_a_strong_password_works_while_others_guess(self):
+        self.control._password = b"Vr3xkQ9ztLm2yBw8nHc5"
+        for _ in range(12):
+            await self.try_password("wrong")
+        self.assertEqual((await self.try_password("wrong"))[0], 429)
+        self.assertEqual((await self.try_password("Vr3xkQ9ztLm2yBw8nHc5"))[0], 200)
+
+    async def test_long_guesses_are_limited_too(self):
+        codes = [
+            (await self.try_password(f"Password12345678-{number}"))[0]
+            for number in range(105)
+        ]
+        self.assertEqual((codes.count(403), codes.count(429)), (100, 5))
+
+    async def test_long_guesses_from_made_up_addresses_are_limited_too(self):
+        self.control._wrong_in_total = Throttle(2)
+        codes = [
+            (await self.try_password(f"Password12345678-{n}", f"192.0.2.{n}"))[0]
+            for n in range(25)
+        ]
+        self.assertEqual((codes.count(403), codes.count(429)), (20, 5))
+
+    async def test_socket_is_private_unless_told_otherwise(self):
+        self.assertEqual(stat.S_IMODE(os.stat(self.socket).st_mode), 0o600)
+        other = ControlServer(self.proxy, self.database, PASSWORD)
+        await other.start(self.socket + "2", 0o666)
+        self.addAsyncCleanup(other.close)
+        self.assertEqual(stat.S_IMODE(os.stat(self.socket + "2").st_mode), 0o666)
+
     async def test_cookie_stays_on_https(self):
         for scheme, secure in (("https", True), ("http", False)):
             with self.subTest(scheme=scheme):
@@ -191,8 +233,8 @@ class ControlTests(ServerTestCase):
         user = {"name": "bob", "password": "a:b c"}
         self.assertEqual((await self.call("users/save", user))[0], 200)
         self.assertTrue((await self.socks_login("bob", "a:b c"))[1])
-        self.assertEqual(load_users(self.users_file)["bob"], "a:b c")
-        self.assertEqual(stat.S_IMODE(os.stat(self.users_file).st_mode), 0o600)
+        self.assertTrue(self.database.users()["bob"].matches(b"a:b c"))
+        self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
         # Adding is not changing, so an existing user is safe from a typo.
         self.assertEqual((await self.call("users/save", user))[0], 409)
 
@@ -219,13 +261,51 @@ class ControlTests(ServerTestCase):
 
     async def test_failed_save_changes_nothing(self):
         await self.log_in()
-        self.control._users_file = "/nonexistent/users.txt"
-        status, _, answer = await self.call("users/remove", {"name": "alice"})
-        self.assertEqual(status, 500)
-        self.assertIn("Nothing changed", answer["error"])
+        self.database._db.execute("PRAGMA query_only = ON")
+        for path, data in (
+            ("users/remove", {"name": "alice"}),
+            ("users/save", {"name": "bob", "password": "x"}),
+        ):
+            status, _, answer = await self.call(path, data)
+            self.assertEqual(status, 500)
+            self.assertIn("Nothing changed", answer["error"])
+        self.assertEqual((await self.state())["users"], ["alice"])
         self.assertTrue((await self.socks_login("alice", "s3cret"))[1])
 
-    async def test_names_the_file_cannot_hold(self):
+    async def test_a_restart_keeps_users_traffic_and_events(self):
+        await self.log_in()
+        port = await self.start_echo()
+        for _ in range(2):
+            stream = await self.open_connection(port)
+            await self.exchange(stream, b"hello", 5)
+            stream[1].write_eof()
+            await self.assert_closed(stream)
+            await asyncio.sleep(0.05)
+            await self.control.save()
+        await self.call("users/save", {"name": "bob", "password": "x"})
+        before = await self.state()
+        self.assertEqual(before["usage"], {"alice": {"opened": 2, "sent": 10, "received": 10}})
+
+        database = Database(self.path, lambda: self.fail("not new"))
+        self.addCleanup(database.close)
+        proxy = await self.start_proxy(users=database.users())
+        after = ControlServer(proxy, database, PASSWORD)._state()
+        self.assertEqual(len(after["events"]), 2)
+        for key in ("users", "events", "days", "usage"):
+            self.assertEqual(after[key], before[key], key)
+
+    async def test_traffic_is_kept_until_it_can_be_saved(self):
+        await self.open_connection(await self.start_echo())
+        self.database._db.execute("PRAGMA query_only = ON")
+        with self.assertLogs("socks4mybox.control", "ERROR"):
+            await self.control.save()
+        self.assertEqual(self.database.usage(), {})
+        self.database._db.execute("PRAGMA query_only = OFF")
+        await self.control.save()
+        await self.control.save()
+        self.assertEqual(self.database.usage()["alice"]["opened"], 1)
+
+    async def test_names_a_login_cannot_have(self):
         for name, password in (
             ("", "x"),
             ("x", ""),

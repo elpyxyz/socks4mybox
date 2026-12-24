@@ -71,10 +71,7 @@ a tool that sends all of a machine's traffic through a SOCKS5 proxy can help.
 - Without a domain the web UI speaks plain HTTP, so do not open `UI_BIND` on a
   network you do not trust.
 - Ports that Docker publishes usually bypass host firewalls such as `ufw`.
-- Users are kept in the `data` volume, passwords in plain text, in a file only
-  the proxy can read. `docker compose down -v` deletes them.
-- Traffic numbers and recent activity are kept in memory, so a restart clears
-  them and logs you out of the web UI.
+- A restart logs you out of the web UI and starts the numbers at its top over.
 - Docker may show its own gateway address instead of a client's real one.
 - Programs can reach the internet through the proxy, but not this machine or other
   devices on your network. `PRIVATE_NETWORK=allow` changes that. Even then
@@ -85,6 +82,38 @@ a tool that sends all of a machine's traffic through a SOCKS5 proxy can help.
   can use it to get behind your firewall, because Docker hides that address from
   the proxy. If you have set it as `UDP_ADDRESS`, that is enough.
 
+### What it remembers
+
+The proxy keeps its data in one SQLite database file, `socks4mybox.db` in the
+`data` volume. SQLite is part of Python, so there is no database server to run.
+
+| What | How long |
+| --- | --- |
+| Users | until you remove them |
+| Recent activity, with who connected where | the latest 100 entries |
+| Traffic per user and day | one year, also for removed users |
+
+- Passwords are stored as scrypt hashes, so the file does not reveal them. If
+  someone forgets theirs, set a new one.
+- Traffic and activity are saved every 10 seconds and when the proxy stops, so a
+  crash or power cut can lose the last 10 seconds. Users are saved at once.
+- `docker compose down -v` deletes everything, `docker compose down` does not.
+
+To make a backup while the proxy runs:
+
+```sh
+docker compose exec proxy python -c "import sqlite3; sqlite3.connect('/data/socks4mybox.db').execute(\"VACUUM INTO '/data/backup.db'\")"
+docker compose cp proxy:/data/backup.db . && docker compose exec proxy rm /data/backup.db
+```
+
+**If you used a version without the database**, your users move over by themselves
+at the first start, with the same passwords. The old file stays, with the passwords
+in plain text. Once your logins work, delete it:
+
+```sh
+docker compose exec proxy rm /data/users.txt
+```
+
 The colors are all in `webui/public/palette.css`, except the two in the logo,
 `webui/public/icon.svg`.
 
@@ -92,13 +121,19 @@ The colors are all in `webui/public/palette.css`, except the two in the logo,
 
 | What | Limit |
 | --- | --- |
-| Wrong passwords for one user from one address | 10 a minute, then that user is blocked from there for up to a minute |
-| Wrong passwords for the web UI from one visitor | the same, but a browser that has logged in before is counted separately until the proxy restarts |
+| Wrong passwords for one user from one address | 10 a minute, or 100 for long ones (below), then that user is blocked from there for up to a minute |
+| Wrong passwords for the web UI from one visitor | the same, and ten times as many from all visitors together; a browser that has logged in before is counted separately until the proxy restarts |
 | Connections per user, and of all users together | 500 and 750 |
 | Time a finished connection waits for a program that stopped reading | 1 minute |
 | UDP ports per user | half of `UDP_PORTS` |
-| Clients from one address that have not logged in yet | 200 |
+| Clients that have not logged in yet | 200 from one address, 1,000 in total; beyond that the oldest is dropped |
+| Addresses tried for one host name | 8, of which 3 at once |
 | Memory and logs per container | 512 MB and 30 MB |
+
+Someone at your address can lock you out on purpose by trying wrong passwords. Long
+ones, with 16 or more characters and at least 10 different ones, are counted
+separately and may be tried ten times as often, which makes that harder. So use long
+random passwords, such as those the web UI suggests, also for `UI_PASSWORD`.
 
 UDP itself carries no login, so someone at the same address as your program could
 pose as it. If the program announces the port it sends from, that port gets the
@@ -113,9 +148,9 @@ behind some routers, do not open `UDP_PORTS` to them.
 ### How it fits together
 
 `caddy` takes the visitors and handles HTTPS. Behind it, `webui` is nginx: it
-serves the page and passes `/api/` to `proxy` over a Unix socket in a shared
-volume. A socket rather than a port, and a network of its own, because clients
-of the proxy can reach any port the proxy can.
+serves the page and passes `/api/` to `proxy`. Both steps go over a Unix socket in
+a shared volume rather than a port, because clients of the proxy can reach any port
+the proxy can, and others on the machine could connect to one as well.
 
 ## Run it without Docker
 
@@ -158,6 +193,9 @@ For UDP the proxy also listens on a free port for each program that asks for it.
 Behind a firewall or NAT, fix them with `--udp-ports 20000-20099`, and behind a
 NAT add `--udp-address` with the public IP address. A fixed range also lets the proxy
 notice who tries ports they were not given.
+
+The database belongs to the web UI: without `--control-socket` the proxy uses the
+users file as it is, and remembers nothing.
 
 Run `python3 -m socks4mybox --help` for all options.
 

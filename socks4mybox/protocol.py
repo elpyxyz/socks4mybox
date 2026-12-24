@@ -45,11 +45,15 @@ class ProtocolError(Exception):
 
 
 class RequestError(Exception):
-    """The request failed in a way the client is told about."""
+    """The request failed in a way the client is told about.
 
-    def __init__(self, reply: Reply, message: str) -> None:
+    ``reason`` is for the web UI, where it is not what the client is told.
+    """
+
+    def __init__(self, reply: Reply, message: str, reason: Reply | None = None) -> None:
         super().__init__(message)
         self.reply = reply
+        self.reason = reason or reply
 
 
 async def _read_byte(reader: asyncio.StreamReader) -> int:

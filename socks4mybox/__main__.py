@@ -11,6 +11,7 @@ import sys
 from collections.abc import Sequence
 
 from .control import ControlServer
+from .database import Database, DatabaseError
 from .gssapi_login import GssapiLogin
 from .local import Network
 from .server import Socks5Server
@@ -41,6 +42,13 @@ def _port_range(text: str) -> range:
     if not ports or ports[0] < 1 or ports[-1] > 65535:
         raise ValueError
     return ports
+
+
+def _file_mode(text: str) -> int:
+    mode = int(text, 8)
+    if not 0 <= mode <= 0o777:
+        raise ValueError
+    return mode
 
 
 def _address(text: str) -> str:
@@ -96,7 +104,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--users-file",
         metavar="PATH",
-        help="require a login from this file of username:password lines",
+        help="require a login from this file of username:password lines; with "
+        "--database, only read to fill a new database",
     )
     parser.add_argument(
         "--gssapi-keytab",
@@ -125,8 +134,22 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--control-socket",
         metavar="PATH",
-        help="serve the web UI's API on this Unix socket; needs --users-file, and "
+        help="serve the web UI's API on this Unix socket; needs --database, and "
         f"the UI password in the {PASSWORD_VARIABLE} environment variable",
+    )
+    parser.add_argument(
+        "--database",
+        metavar="PATH",
+        help="keep the web UI's users, traffic and recent activity in this file, "
+        "which is created if missing; needs --control-socket",
+    )
+    parser.add_argument(
+        "--control-socket-mode",
+        type=_file_mode,
+        default=0o600,
+        metavar="MODE",
+        help="permissions of that socket, such as 660 to let the web server's group "
+        "connect (default: 600, only the account the proxy runs as)",
     )
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="also log dropped connections"
@@ -134,14 +157,21 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     args.allow_private = args.private_network == "allow"
 
+    if bool(args.control_socket) != bool(args.database):
+        parser.error(
+            "--control-socket and --database need each other; to move users from a "
+            "file into a new database, add --users-file"
+        )
+    if args.control_socket and not os.environ.get(PASSWORD_VARIABLE):
+        parser.error(f"--control-socket needs a password in {PASSWORD_VARIABLE}")
+
     args.users = None
-    if args.users_file is not None:
+    if args.database:
+        # Users come from there, and the web UI can add the first one.
+        pass
+    elif args.users_file is not None:
         try:
-            if args.control_socket:
-                # The web UI can add the first user, so the file may not exist yet.
-                args.users = read_users(args.users_file, missing_ok=True)
-            else:
-                args.users = load_users(args.users_file)
+            args.users = load_users(args.users_file)
         except (OSError, ValueError) as error:
             parser.error(f"cannot use users file {args.users_file}: {error}")
     elif (
@@ -166,19 +196,33 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             parser.error(f"cannot use --gssapi-keytab: {error}")
     elif args.gssapi_principal or args.gssapi_allow_unprotected:
         parser.error("the other --gssapi options need --gssapi-keytab")
-    if args.control_socket:
-        if args.users_file is None:
-            parser.error("--control-socket needs --users-file")
-        if not os.environ.get(PASSWORD_VARIABLE):
-            parser.error(f"--control-socket needs a password in {PASSWORD_VARIABLE}")
     return args
 
 
-async def _run(args: argparse.Namespace) -> None:
+def open_database(path: str, users_file: str | None) -> Database:
+    """Open it, or create it with the users of the file, if there is one."""
+
+    def first_users() -> dict[str, str]:
+        users = read_users(users_file, missing_ok=True) if users_file else {}
+        logging.info("creating %s with %d users", path, len(users))
+        return users
+
+    database = Database(path, first_users)
+    if users_file and os.path.exists(users_file):
+        logging.warning(
+            "%s is not used any more, as its users are in %s, but still has "
+            "passwords in plain text; delete it once your logins work",
+            users_file,
+            path,
+        )
+    return database
+
+
+async def _run(args: argparse.Namespace, database: Database | None) -> None:
     server = Socks5Server(
         args.host,
         args.port,
-        users=args.users,
+        users=database.users() if database else args.users,
         gssapi=args.gssapi,
         udp_ports=args.udp_ports,
         udp_address=args.udp_address,
@@ -190,10 +234,10 @@ async def _run(args: argparse.Namespace) -> None:
         logging.info("listening on %s port %d", *address[:2])
 
     control = None
-    if args.control_socket:
+    if database:
         password = os.environ[PASSWORD_VARIABLE]
-        control = ControlServer(server, args.users, args.users_file, password)
-        await control.start(args.control_socket)
+        control = ControlServer(server, database, password)
+        await control.start(args.control_socket, args.control_socket_mode)
         logging.info("web UI API on %s", args.control_socket)
 
     stop = asyncio.Event()
@@ -206,6 +250,8 @@ async def _run(args: argparse.Namespace) -> None:
         if control:
             await control.close()
         await server.close()
+        if control:
+            await control.save()
 
 
 def _allow_many_files() -> None:
@@ -227,12 +273,20 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(message)s",
     )
     logging.getLogger("asyncio").setLevel(logging.WARNING)
+    database = None
     try:
-        asyncio.run(_run(args))
+        if args.database:
+            database = open_database(args.database, args.users_file)
+        asyncio.run(_run(args, database))
     except KeyboardInterrupt:
         pass
-    except OSError as error:
+    except DatabaseError as error:
+        sys.exit(f"socks4mybox: cannot use database {args.database}: {error}")
+    except (OSError, ValueError) as error:
         sys.exit(f"socks4mybox: {error}")
+    finally:
+        if database:
+            database.close()
 
 
 if __name__ == "__main__":
