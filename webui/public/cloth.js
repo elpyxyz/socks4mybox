@@ -30,30 +30,6 @@ export function drawCloth(canvas, history) {
   return { perStitch, seconds };
 }
 
-const MONOGRAM = [
-  ".###.....#.",
-  "#...#...##.",
-  "#......#.#.",
-  "#.....#..#.",
-  ".###..#..#.",
-  "....#.#####",
-  "....#....#.",
-  "#...#....#.",
-  ".###.....#.",
-];
-
-/** Draw the login page's cloth: the monogram between two rows of pattern. */
-export function drawMonogram(canvas) {
-  const { width } = canvas.getBoundingClientRect();
-  // An odd number, so that the monogram has a middle to sit on.
-  const columns = Math.max(1, Math.min(119, Math.floor(width / STITCH / 2) * 2 - 1));
-  const left = (columns - MONOGRAM[0].length) / 2;
-  knit(canvas, columns, (column, row) => {
-    if (row === 1 || row === ROWS - 2) return column % 2 ? PLAIN : BELOW;
-    return MONOGRAM[row - 4]?.[column - left] === "#" ? ABOVE : PLAIN;
-  });
-}
-
 /** Fill the canvas with stitches; `yarn` names the color of each. */
 function knit(canvas, columns, yarn) {
   const { width, height } = canvas.getBoundingClientRect();

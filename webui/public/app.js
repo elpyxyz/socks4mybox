@@ -1,4 +1,4 @@
-import { drawCloth, drawMonogram } from "./cloth.js";
+import { drawCloth } from "./cloth.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -270,7 +270,7 @@ function ifChanged(key, value, show) {
 function show() {
   const { now, started, opened, sent, received } = state;
   const offline = $("#app").classList.contains("offline");
-  setText($("#status"), offline ? "Not answering" : `Running for ${duration(now - started)}`);
+  setText($("#app .status"), offline ? "Not answering" : `Running for ${duration(now - started)}`);
   setText($("#total"), `${bytes(sent + received)} in ${counted(opened, "connection")} since the start.`);
   showTraffic();
   showConnections();
@@ -333,7 +333,8 @@ for (const button of document.querySelectorAll("[data-copy]")) button.addEventLi
 
 // Talking to the proxy
 
-function showLogin() {
+/** Nobody is logged in; `problem` says why that cannot change now. */
+function showLogin(problem = "") {
   clearTimeout(timer);
   // Connection ids start over when the proxy restarts, which also ends our login.
   for (const row of rows.values()) row.remove();
@@ -341,7 +342,9 @@ function showLogin() {
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   $("#app").hidden = true;
   $("#login").hidden = false;
-  drawMonogram($("#login .cloth"));
+  $("#login").classList.toggle("offline", problem !== "");
+  setText($("#login .status"), problem ? "Not answering" : "Running");
+  if (problem) $("#login .error").textContent = problem;
   $("#login input").focus();
 }
 
@@ -370,8 +373,7 @@ async function refresh() {
       showOffline(true);
       show();
     } else {
-      showLogin();
-      $("#login .error").textContent = "The proxy is not answering. Check that its container is running.";
+      showLogin("The proxy is not answering. Check that its container is running.");
     }
   }
   if (state) timer = setTimeout(refresh, document.hidden ? 10_000 : 1000);
@@ -498,8 +500,7 @@ $("#cloth").addEventListener("pointerleave", () => {
   if (state) showTraffic();
 });
 addEventListener("resize", () => {
-  if (!$("#login").hidden) drawMonogram($("#login .cloth"));
-  else if (state) show();
+  if (state) show();
 });
 
 showView();

@@ -80,27 +80,27 @@ label { display: grid; gap: 0.3rem; }
 
 /* The cloth runs from edge to edge: it is the page's one picture. */
 
-.cloth { display: block; width: 100%; height: clamp(170px, calc(100vw * 17 / 120), 290px); }
+#cloth { display: block; width: 100%; height: clamp(170px, calc(100vw * 17 / 120), 290px); }
 
 /* Logging in */
 
 #login { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
 #login .fields {
   width: min(22rem, 100% - 2 * var(--edge));
-  margin: clamp(2rem, 10vh, 5rem) auto 2rem;
+  margin: clamp(1.5rem, 10vh, 5rem) auto 2rem;
   display: grid;
   align-content: start;
   gap: 1rem;
 }
-#login h1 { font-size: 2rem; }
+#login h2 { font-size: 2rem; font-weight: 700; }
 
 /* The page */
 
 header { display: flex; align-items: center; gap: 0.8rem; padding: 0.9rem var(--edge); }
 header img { width: 2.75rem; height: 2.75rem; flex: none; }
 header div { flex: 1; min-width: 0; box-shadow: var(--shadow); }
-#status { color: var(--text-muted); line-height: 1.35; }
-#status::before {
+.status { color: var(--text-muted); line-height: 1.35; }
+.status::before {
   content: "";
   display: inline-block;
   width: 0.55em;
@@ -109,7 +109,7 @@ header div { flex: 1; min-width: 0; box-shadow: var(--shadow); }
   border-radius: 50%;
   background: var(--good);
 }
-.offline #status::before { background: var(--warn); }
+.offline .status::before { background: var(--warn); }
 .offline #cloth { filter: grayscale(1); opacity: 0.5; }
 #offline { background: var(--surface-2); color: var(--warn); padding: 0.6rem var(--edge); }
 
@@ -147,8 +147,8 @@ h2 + :not(button), .title + *, .empty[hidden] + * { margin-top: 0.8rem; }
 /* Cards, except on a phone, where they would only take up room. */
 @media (min-width: 640px) {
   .lists { background: var(--surface-2); border-radius: 8px; padding: 0.75rem; box-shadow: var(--shadow); }
-  .lists section { padding: 0.75rem; }
-  #connections, #activity { background: var(--surface-1); }
+  .lists section { padding: 0.75rem; background: var(--surface-1); }
+  .lists #days { padding: 1.5rem; }
   .panel { gap: 1.75rem 2rem; padding-top: 0.75rem; align-items: start; }
   #users { background: var(--surface-1); border-radius: 14px; padding: 0.75rem; }
   #connect dl div { margin-bottom: 1rem; }
@@ -284,7 +284,7 @@ dialog {
 dialog::backdrop { background: color-mix(in srgb, var(--bg) 78%, transparent); }
 dialog form { display: grid; gap: 1rem; }
 dialog h2 { overflow-wrap: anywhere; }
-dialog h2 + * { margin-top: 0; }
+dialog h2 + *, #login h2 + * { margin-top: 0; }
 /* Near the top on a phone, where the keyboard does not cover it. */
 @media (max-width: 639px) {
   dialog { margin-top: 1rem; }
