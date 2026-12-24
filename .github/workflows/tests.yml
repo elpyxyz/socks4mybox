@@ -1,0 +1,68 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install what the Kerberos tests need
+        run: |
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
+            krb5-kdc krb5-admin-server krb5-user libkrb5-dev
+          pip install 'gssapi>=1.9'
+      - run: python -m unittest -v
+
+  start:
+    name: Both start scripts, with a real website
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FETCH: curl -sS --fail --retry 3 --retry-all-errors --max-time 20 -o /dev/null --proxy
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - name: Plain Python
+        run: |
+          ./deploy/run-python.sh --port 1081 &
+          sleep 2
+          $FETCH socks5h://127.0.0.1:1081 https://example.com
+          kill $!
+      - name: Docker
+        run: |
+          ./deploy/run-docker.sh
+          $FETCH socks5h://127.0.0.1:1080 https://example.com
+      - name: Docker again, open to other machines but without users
+        run: |
+          sed -i 's/^SOCKS_BIND=.*/SOCKS_BIND=0.0.0.0/' .env
+          ./deploy/run-docker.sh
+          if curl -sS --max-time 20 -o /dev/null --proxy socks5h://127.0.0.1:1080 https://example.com; then
+            echo "The proxy let in a program without a login."
+            exit 1
+          fi
+      - name: Show the logs
+        if: failure()
+        run: docker compose logs
