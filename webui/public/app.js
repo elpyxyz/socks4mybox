@@ -179,6 +179,8 @@ const NO_LOGIN = "No login was used";
 // One row for each user, above their connections, and the groups folded away.
 const groups = new Map();
 const folded = new Set();
+// The same, for the users in the recent activity table.
+const foldedEvents = new Set();
 
 /** A table cell; `label` stands in for the column's heading in narrow tables. */
 function cell(text, { label = "", className = "" } = {}, ...children) {
@@ -277,7 +279,10 @@ function sortTable(section, byGroup) {
     }
   }
   // Moving a row takes focus off its buttons, so only move what has to move.
-  if (wanted.some((row, index) => body.children[index] !== row)) {
+  if (
+    wanted.length !== body.children.length ||
+    wanted.some((row, index) => body.children[index] !== row)
+  ) {
     body.replaceChildren(...wanted);
   }
 }
@@ -544,28 +549,93 @@ function anonymously(user) {
   return node;
 }
 
+function eventRow(event) {
+  const moved = event.kind === "closed";
+  return tableRow(
+    describe(event),
+    anonymously(event.user),
+    cell(event.client),
+    cell(moved ? bytes(event.received) : "", {
+      label: "Received",
+      className: "number",
+    }),
+    cell(moved ? bytes(event.sent) : "", {
+      label: "Sent",
+      className: "number",
+    }),
+    cell(clock(event.time), { className: "number" }),
+    cell(""),
+  );
+}
+
+/** The row above one user's events, which folds them away. */
+function eventGroupRow(key, list) {
+  const { user, client } = list[0];
+  const name = element("span", { textContent: user ?? ANONYMOUS });
+  if (user == null) {
+    name.className = "anonymous";
+    name.title = `${NO_LOGIN}, by ${withoutPort(client)}`;
+  }
+  const whose =
+    user == null
+      ? `${ANONYMOUS.toLowerCase()} activity of ${withoutPort(client)}`
+      : `the activity of ${user}`;
+  const away = foldedEvents.has(key);
+  const fold = smallButton(
+    away ? "Show" : "Hide",
+    `${away ? "Show" : "Hide"} ${whose}`,
+    () => {
+      if (away) foldedEvents.delete(key);
+      else foldedEvents.add(key);
+      showEvents();
+    },
+    true,
+  );
+  const moved = list.filter(({ kind }) => kind === "closed");
+  const add = (of) => moved.reduce((sum, event) => sum + of(event), 0);
+  const row = tableRow(
+    cell(
+      "",
+      { label: "User" },
+      name,
+      element("small", {
+        textContent: counted(list.length, "event"),
+      }),
+    ),
+    cell(""),
+    cell(""),
+    cell(moved.length ? bytes(add(({ received }) => received)) : "", {
+      label: "Received",
+      className: "number",
+    }),
+    cell(moved.length ? bytes(add(({ sent }) => sent)) : "", {
+      label: "Sent",
+      className: "number",
+    }),
+    cell(clock(list[0].time), { className: "number" }),
+    cell("", {}, fold),
+  );
+  row.className = "group";
+  return row;
+}
+
 function showEvents() {
   const section = $("#activity");
   showSection(section, state.events.length > 0);
-  $("tbody", section).replaceChildren(
-    ...state.events.map((event) => {
-      const moved = event.kind === "closed";
-      return tableRow(
-        describe(event),
-        anonymously(event.user),
-        cell(event.client),
-        cell(moved ? bytes(event.received) : "", {
-          label: "Received",
-          className: "number",
-        }),
-        cell(moved ? bytes(event.sent) : "", {
-          label: "Sent",
-          className: "number",
-        }),
-        cell(clock(event.time), { className: "number" }),
-      );
-    }),
-  );
+  const byGroup = new Map();
+  for (const event of state.events) {
+    const key = groupOf(event);
+    byGroup.set(key, [...(byGroup.get(key) ?? []), event]);
+  }
+  for (const key of foldedEvents) {
+    if (!byGroup.has(key)) foldedEvents.delete(key);
+  }
+  const shown = [];
+  for (const [key, list] of byGroup) {
+    shown.push(eventGroupRow(key, list));
+    if (!foldedEvents.has(key)) shown.push(...list.map(eventRow));
+  }
+  $("tbody", section).replaceChildren(...shown);
 }
 
 /** Two letters that stand for a user, like S4 for this program. */
