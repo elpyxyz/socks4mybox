@@ -13,13 +13,9 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-PATH=$PATH:/usr/local/bin # cron leaves it out, and Docker is there on a Mac
+. ./deploy/common.sh
 
 say() { echo "apply-settings.sh: $*"; }
-fail() {
-    say "$*" >&2
-    exit 1
-}
 
 case ${1:-} in
 '') action=take ;;
@@ -27,13 +23,9 @@ case ${1:-} in
 *) fail "the only option is --watch" ;;
 esac
 
-[ -e .env ] || fail "there is no .env. Run ./deploy/install.sh first."
+need_env
 
 ask() { docker compose exec -T proxy python -m socks4mybox.restart /data "$@" </dev/null; }
-
-start() {
-    docker compose up -d --force-recreate --remove-orphans --wait --wait-timeout 180 2>&1
-}
 
 # Whether $1 as a whole matches the pattern $2.
 matches() {
@@ -71,7 +63,7 @@ apply() {
     before=$(cat .env)
     set_value UI_DOMAIN "$domain"
     set_value PROXY_MEMORY "$memory"
-    if output=$(start); then
+    if output=$(start --force-recreate 2>&1); then
         ask finish "$request" || true
         say "done"
         return
@@ -80,7 +72,11 @@ apply() {
     printf '%s\n' "$output" >&2
     say "that failed, so the old settings come back" >&2
     printf '%s\n' "$before" >.env
-    start >&2 || say "the old settings did not start either. See: docker compose logs" >&2
+    if [ -e .stopped ]; then
+        say "but the proxy stays stopped, as stop.sh was used meanwhile" >&2
+        return 1
+    fi
+    start --force-recreate >&2 || say "the old settings did not start either. See: docker compose logs" >&2
     # Without the long ids of containers.
     reason=$(printf '%s\n' "$output" | tail -n 1 | sed 's/ *([0-9a-f]\{12,\})//g')
     ask finish "$request" "The containers did not start with these settings, so the old ones are back. Docker said: $reason" || true
@@ -88,9 +84,8 @@ apply() {
 }
 
 if [ "$action" = take ]; then
-    docker info >/dev/null 2>&1 ||
-        fail "cannot reach Docker. Start it, or run this script with sudo if your user may not use it."
-    request=$(ask take) || fail "the proxy is not running. Start it with ./deploy/install.sh"
+    need_docker
+    request=$(ask take) || fail "the proxy is not running. Start it with ./deploy/run.sh"
     [ -n "$request" ] || fail "nothing is waiting. Choose the settings in the web UI first."
     apply "$request"
     exit

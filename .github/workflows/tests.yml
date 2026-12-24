@@ -92,6 +92,17 @@ jobs:
           systemctl is-active socks4mybox-helper
           sudo ./deploy/install.sh --without-helper
           if systemctl is-active socks4mybox-helper; then exit 1; fi
+      - name: Stop, build, run and restart
+        run: |
+          ./deploy/stop.sh
+          test -z "$(docker compose ps -q)"
+          ./deploy/build.sh
+          test -z "$(docker compose ps -q)"
+          ./deploy/run.sh
+          before=$(docker compose ps -q)
+          ./deploy/restart.sh
+          test "$before" != "$(docker compose ps -q)"
+          $FETCH socks5h://127.0.0.1:1080 https://example.com
       - name: Docker again, open to other machines but without users
         run: |
           sed -i 's/^SOCKS_BIND=.*/SOCKS_BIND=0.0.0.0/' .env

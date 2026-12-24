@@ -17,12 +17,7 @@ set -eu
 
 cd "$(dirname "$0")/.."
 root=$PWD
-PATH=$PATH:/usr/local/bin # where Docker is on a Mac
-
-fail() {
-    echo "install.sh: $*" >&2
-    exit 1
-}
+. ./deploy/common.sh
 
 helper=yes
 case ${1:-} in
@@ -130,12 +125,7 @@ install_helper() {
     install_service || install_cron_job
 }
 
-command -v docker >/dev/null ||
-    fail "Docker is not installed. See https://docs.docker.com/engine/install/"
-docker compose version >/dev/null 2>&1 ||
-    fail "Docker Compose is missing. See https://docs.docker.com/compose/install/"
-docker info >/dev/null 2>&1 ||
-    fail "cannot reach Docker. Start it, or run this script with sudo if your user may not use it."
+need_docker
 
 if [ ! -e .env ]; then
     # Only the owner may read it, because of the password.
@@ -161,9 +151,8 @@ case $(printf %s "$line" | tr -d '[:space:]') in
     ;;
 esac
 
-# --remove-orphans stops containers that older versions had and this one does not.
-docker compose up -d --build --remove-orphans --wait --wait-timeout 180 ||
-    fail "the start failed. The reason is above, or in: docker compose logs"
+./deploy/build.sh
+./deploy/run.sh
 
 proxy=$(docker compose exec -T proxy sh -c \
     'echo "$SOCKS4MYBOX_SHOW_SOCKS_BIND:$SOCKS4MYBOX_SHOW_SOCKS_PORT"')

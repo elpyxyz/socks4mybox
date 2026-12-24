@@ -6,6 +6,7 @@ dist/
 users.txt
 .env
 .helper
+.stopped
 *.db*
 webui/Web UI remake — Subframe.html
 webui/Web UI remake — Subframe_files/
