@@ -50,6 +50,11 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
     );
   }
 
+  function setLoading(loading) {
+    form.ariaBusy = String(loading);
+    form.inert = loading;
+  }
+
   /** Get the settings, but leave the form alone if somebody is changing it. */
   async function load() {
     try {
@@ -58,9 +63,10 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
       // The page says so itself if the proxy is gone or the login has ended.
       return;
     }
-    $("#most").textContent = answer.most_connections;
+    $("#most").textContent = `${answer.most_connections} is the most the proxy has memory for.`;
     for (const field of form.querySelectorAll("[type=number]")) field.max = answer.most_connections;
     showDocker(answer.docker);
+    setLoading(false);
     if (unsaved()) return;
     fill(answer.settings);
     filled = JSON.stringify(read());
@@ -69,13 +75,13 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
   /** Forget what was typed, when nobody is logged in any more. */
   function clear() {
     filled = undefined;
+    setLoading(true);
     form.reset();
     passwordForm.reset();
     for (const error of [$(".error", form), $(".error", passwordForm)]) error.textContent = "";
   }
 
   onSubmit(form, async () => {
-    if (!answer) return "The settings have not loaded yet. Open this page again.";
     const error = await act("settings/save", read());
     if (!error) {
       filled = undefined;
@@ -86,7 +92,6 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
   });
 
   $("#defaults").addEventListener("click", () => {
-    if (!answer) return;
     fill(answer.defaults);
     toast(unsaved() ? "Filled in the defaults. Save to use them." : "These are the defaults already.");
   });
