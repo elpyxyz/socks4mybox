@@ -11,9 +11,14 @@ This starts the proxy and a web UI where you add users, watch traffic and end
 connections.
 
 ```sh
-cp .env.example .env    # then set UI_PASSWORD in it
-docker compose up -d --build
+./deploy/install.sh
 ```
+
+It needs Docker with Compose. The first run creates `.env` with a random password
+for the web UI and shows it. Run it again after an update: it keeps `.env` and all
+data, and rebuilds and restarts what has changed. To do the same by hand, copy
+`.env.example` to `.env`, set `UI_PASSWORD` in it and run
+`docker compose up -d --build`.
 
 Open <http://localhost:8088>, log in with that password and add a user. Until
 there is one, nobody can use the proxy. The page then shows how to connect.
