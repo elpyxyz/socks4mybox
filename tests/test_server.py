@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import dataclasses
 import socket
 import struct
 import time
@@ -9,6 +10,7 @@ import unittest
 from unittest import mock
 
 from socks4mybox.server import Socks5Server
+from socks4mybox.settings import Settings
 
 NO_AUTH_HELLO = b"\x05\x01\x00"
 PASSWORD_HELLO = b"\x05\x01\x02"
@@ -35,8 +37,11 @@ def free_port():
 class ServerTestCase(unittest.IsolatedAsyncioTestCase):
     async def start_proxy(self, **options):
         # The targets of most tests are on this machine.
-        options = {"allow_private": True} | options
-        proxy = Socks5Server("127.0.0.1", 0, **options)
+        settings = {"allow_private": True}
+        for field in dataclasses.fields(Settings):
+            if field.name in options:
+                settings[field.name] = options.pop(field.name)
+        proxy = Socks5Server("127.0.0.1", 0, settings=Settings(**settings), **options)
         await proxy.start()
         self.addAsyncCleanup(proxy.close)
         return proxy

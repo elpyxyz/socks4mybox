@@ -9,6 +9,7 @@ import tempfile
 from socks4mybox.control import ControlServer
 from socks4mybox.database import Database
 from socks4mybox.limits import Throttle
+from socks4mybox.passwords import Secret
 from socks4mybox.users import check_user
 from tests.test_server import (
     PASSWORD_HELLO,
@@ -81,7 +82,15 @@ class ControlTests(ServerTestCase):
     async def test_everything_but_health_needs_a_login(self):
         self.assertEqual((await self.call("health"))[0], 200)
         self.assertEqual((await self.call("state"))[0], 401)
-        for path in ("logout", "users/save", "users/remove", "connections/close"):
+        self.assertEqual((await self.call("settings"))[0], 401)
+        for path in (
+            "logout",
+            "users/save",
+            "users/remove",
+            "connections/close",
+            "settings/save",
+            "password",
+        ):
             with self.subTest(path=path):
                 self.assertEqual((await self.call(path, {}))[0], 401)
         self.cookie = "socks4mybox=guess"
@@ -132,7 +141,7 @@ class ControlTests(ServerTestCase):
         self.assertEqual((await self.try_password(PASSWORD))[0], 200)
 
     async def test_a_strong_password_works_while_others_guess(self):
-        self.control._password = b"Vr3xkQ9ztLm2yBw8nHc5"
+        self.control._password = Secret(password="Vr3xkQ9ztLm2yBw8nHc5")
         for _ in range(12):
             await self.try_password("wrong")
         self.assertEqual((await self.try_password("wrong"))[0], 429)

@@ -32,8 +32,8 @@ class ArgumentTests(unittest.TestCase):
         self.assert_rejected("--port", "70000")
 
     def test_private_network_is_blocked_unless_allowed(self):
-        self.assertFalse(parse_args([]).allow_private)
-        self.assertTrue(parse_args(["--private-network", "allow"]).allow_private)
+        self.assertFalse(parse_args([]).settings.allow_private)
+        self.assertTrue(parse_args(["--private-network", "allow"]).settings.allow_private)
         self.assert_rejected("--private-network", "")
 
     def test_block_networks(self):
@@ -41,7 +41,7 @@ class ArgumentTests(unittest.TestCase):
             ("", []),
             ("9.9.9.9, 2606:4700::1/32", ["9.9.9.9/32", "2606:4700::/32"]),
         ):
-            blocked = parse_args(["--block-networks", text]).block_networks
+            blocked = parse_args(["--block-networks", text]).settings.block_networks
             self.assertEqual([str(network) for network in blocked], networks)
         self.assert_rejected("--block-networks", "example.com")
 
@@ -61,9 +61,9 @@ class ArgumentTests(unittest.TestCase):
                 self.assert_rejected("--udp-ports", text)
 
     def test_udp_address(self):
-        self.assertIsNone(parse_args([]).udp_address)
+        self.assertIsNone(parse_args([]).settings.udp_address)
         for text, address in (("0.0.0.0", "0.0.0.0"), ("[::1]", "::1")):
-            self.assertEqual(parse_args(["--udp-address", text]).udp_address, address)
+            self.assertEqual(parse_args(["--udp-address", text]).settings.udp_address, address)
         self.assert_rejected("--udp-address", "example.com")
 
     def test_web_ui_needs_database_and_password(self):

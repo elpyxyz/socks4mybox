@@ -1,4 +1,5 @@
 import { drawCloth } from "./cloth.js";
+import { setUpSettings } from "./settings.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
 
@@ -280,7 +281,7 @@ function show() {
   showDays();
 }
 
-// The views, which only a phone shows one at a time
+// The views: settings, and those of the dashboard, which only a phone shows one at a time
 
 function showView() {
   const views = [...document.querySelectorAll("nav a")];
@@ -288,9 +289,19 @@ function showView() {
   for (const link of views) link.removeAttribute("aria-current");
   current.setAttribute("aria-current", "page");
   $("#app").dataset.view = current.hash.slice(1);
+  $("#switch").textContent = inSettings() ? "Dashboard" : "Settings";
   scrollTo(0, 0);
-  if (state) show();
+  if (state) {
+    show();
+    if (inSettings()) settings.load();
+  }
 }
+const inSettings = () => $("#app").dataset.view === "settings";
+// On a phone, where this button is hidden, the tabs do the same.
+$("#switch").addEventListener("click", () => {
+  history.pushState(null, "", inSettings() ? "#now" : "#settings");
+  showView();
+});
 $("nav").addEventListener("click", (event) => {
   if (!event.target.hash) return;
   // Not by following the link, which would scroll to the section.
@@ -340,6 +351,7 @@ function showLogin(problem = "") {
   for (const row of rows.values()) row.remove();
   rows.clear();
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
+  settings.clear();
   $("#app").hidden = true;
   $("#login").hidden = false;
   $("#login").classList.toggle("offline", problem !== "");
@@ -362,9 +374,11 @@ async function refresh() {
     const answer = await api("state");
     if (mine !== latest) return;
     state = answer;
+    const loggedIn = $("#app").hidden;
     $("#login").hidden = true;
     $("#app").hidden = false;
     showOffline(false);
+    if (loggedIn && inSettings()) settings.load();
     show();
   } catch (error) {
     if (mine !== latest) return;
@@ -503,5 +517,6 @@ addEventListener("resize", () => {
   if (state) show();
 });
 
+const settings = setUpSettings({ api, act, toast, element });
 showView();
 refresh();
