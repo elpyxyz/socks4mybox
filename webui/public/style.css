@@ -610,6 +610,18 @@ th[aria-sort]:not([aria-sort="none"]) button.sort {
     font-size: 0.875rem;
     color: var(--text-muted);
 }
+/* What happened needs room, now that a fold button shares the row, and the
+   addresses below From are narrower than the connections table's names. */
+#activity td:first-child {
+    width: 45%;
+}
+#activity td:nth-child(2) {
+    min-width: 4rem;
+}
+#activity td:nth-child(3) {
+    min-width: 8rem;
+}
+
 /* A user's row, with their connections indented under it. */
 #connections tr.group td,
 #activity tr.group td {
