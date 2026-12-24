@@ -5,9 +5,9 @@ import json
 import os
 import stat
 import tempfile
-from unittest import mock
 
 from socks4mybox.control import ControlServer
+from socks4mybox.limits import Throttle
 from socks4mybox.users import check_user, load_users, save_users
 from tests.test_server import (
     PASSWORD_HELLO,
@@ -145,9 +145,7 @@ class ControlTests(ServerTestCase):
         self.assertEqual((codes.count(403), codes.count(429)), (100, 5))
 
     async def test_long_guesses_from_made_up_addresses_are_limited_too(self):
-        with mock.patch("socks4mybox.control.WRONG_LOGINS_IN_TOTAL", 2):
-            control = ControlServer(self.proxy, {}, self.users_file, PASSWORD)
-        self.control._wrong_in_total = control._wrong_in_total
+        self.control._wrong_in_total = Throttle(2)
         codes = [
             (await self.try_password(f"Password12345678-{n}", f"192.0.2.{n}"))[0]
             for n in range(25)
