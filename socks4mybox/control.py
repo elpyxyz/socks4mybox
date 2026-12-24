@@ -22,6 +22,7 @@ from http.cookies import CookieError, SimpleCookie
 from .database import Database
 from .limits import LoginThrottle
 from .passwords import Secret, check_new_password, hash_password
+from .public_address import PublicAddress
 from .server import Socks5Server
 from .settings import MOST_CONNECTIONS
 from .users import check_user
@@ -83,6 +84,7 @@ class ControlServer:
         self._wrong_logins = LoginThrottle()
         self._wrong_in_total = LoginThrottle(WRONG_LOGINS_IN_TOTAL)
         self._started = time.time()
+        self._public_address = PublicAddress()
         # Bytes [sent, received] in each of the last seconds, oldest first.
         self._history = deque([[0, 0]] * HISTORY_SECONDS, maxlen=HISTORY_SECONDS)
         self._server: asyncio.Server | None = None
@@ -258,6 +260,8 @@ class ControlServer:
             case "POST", "/api/password":
                 async with self._changing:
                     await self._change_password(data, headers, token)
+            case "POST", "/api/public-address":
+                return HTTPStatus.OK, await self._find_public_address(data), []
             case "POST", "/api/logout":
                 self._sessions.pop(token, None)
                 return HTTPStatus.OK, {}, [("Set-Cookie", _cookie(COOKIE, "", 0, headers))]
@@ -401,6 +405,19 @@ class ControlServer:
             "days": self._days,
             "usage": self._usage,
         }
+
+    async def _find_public_address(self, data: dict) -> dict:
+        """Ask a service outside for the address others reach this machine at."""
+        try:
+            address, asked = await self._public_address.get(data.get("again") is True)
+        except OSError as error:
+            log.info("cannot find the public address: %s", error)
+            raise HTTPError(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                "No answer from the services that tell you your public address. "
+                "Check that this machine can reach the internet.",
+            ) from error
+        return {"address": address, "asked": asked}
 
     async def _save_user(self, data: dict) -> None:
         name, password = _text(data, "name"), _text(data, "password")

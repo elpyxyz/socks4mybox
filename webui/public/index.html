@@ -108,17 +108,19 @@
                             <table role="table">
                                 <thead role="rowgroup">
                                     <tr role="row">
-                                        <th role="columnheader">Destination</th>
-                                        <th role="columnheader">User</th>
                                         <th role="columnheader">From</th>
+                                        <th role="columnheader">To</th>
                                         <th role="columnheader" class="number">
-                                            Received
+                                            Connection time
                                         </th>
                                         <th role="columnheader" class="number">
-                                            Sent
+                                            Down
                                         </th>
                                         <th role="columnheader" class="number">
-                                            Open for
+                                            Up
+                                        </th>
+                                        <th role="columnheader" class="number">
+                                            Avg. speed
                                         </th>
                                         <td role="cell"></td>
                                     </tr>
@@ -228,7 +230,27 @@
                                         ><span>Copy</span>
                                     </button>
                                 </div>
+                                <div>
+                                    <dt>Public IP</dt>
+                                    <dd id="public-address">Not looked up</dd>
+                                    <button
+                                        class="quiet small"
+                                        id="find-public-address"
+                                        aria-label="Look up the public IP address"
+                                        aria-describedby="public-note"
+                                    >
+                                        <svg class="icon" aria-hidden="true">
+                                            <use href="icons.svg#connect" /></svg
+                                        ><span>Look up</span>
+                                    </button>
+                                </div>
                             </dl>
+                            <p class="muted" id="public-note">
+                                Where the internet sees this machine. Others
+                                reach the proxy there only once your router
+                                sends the port on. Looking it up asks a service
+                                outside.
+                            </p>
                             <p class="muted">
                                 Or try it with curl<span id="asks"
                                     >, which asks for the password</span

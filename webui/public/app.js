@@ -59,6 +59,8 @@ function clock(time) {
     ? date.toLocaleTimeString()
     : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
+const rate = (count) => `${bytes(count)}/s`;
+const withoutPort = (address) => address.replace(/:\d+$/, "").replace(/^\[|\]$/g, "");
 const address = ({ host, port }) =>
   host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
 // A UDP relay has many destinations over time, or none yet; this is the latest.
@@ -183,7 +185,7 @@ function tableRow(...cells) {
 
 /** A small button in a list; `label` also says what it is for. */
 function smallButton(text, label, click, quiet) {
-  quietStr = "quiet";
+  let quietStr = "quiet";
   if (quiet !== true) {
     quietStr = "";
   }
@@ -212,6 +214,7 @@ function showConnections() {
   const open = new Set(connections.map(({ id }) => id));
   for (const [id, row] of rows) {
     if (!open.has(id)) {
+      row.details.remove();
       row.remove();
       rows.delete(id);
     }
@@ -219,34 +222,111 @@ function showConnections() {
   for (const connection of connections) {
     let row = rows.get(connection.id);
     if (!row) {
-      const disconnect = smallButton(
-        "Disconnect",
-        `Disconnect ${target(connection)}`,
-        async (button) => {
-          const error = await whileBusy(button, () =>
-            act("connections/close", { id: connection.id }),
-          );
-          toast(error || `Disconnected ${target(connection)}`);
-        },
-        false,
-      );
-      row = tableRow(
-        cell(""),
-        cell(connection.user ?? ""),
-        cell(connection.client),
-        cell("", { label: "Received", className: "number" }),
-        cell("", { label: "Sent", className: "number" }),
-        cell("", { label: "Open for", className: "number" }),
-        cell("", {}, disconnect),
-      );
+      row = connectionRow(connection);
       rows.set(connection.id, row);
-      $("tbody", section).prepend(row);
+      $("tbody", section).prepend(row, row.details);
     }
-    setText(row.cells[0], target(connection));
-    setText(row.cells[3], bytes(connection.received));
-    setText(row.cells[4], bytes(connection.sent));
-    setText(row.cells[5], duration(now - connection.started));
+    const { host, ip, port, udp, sent, received } = connection;
+    // Under a second, an average says little and jumps about.
+    const open = Math.max(1, now - connection.started);
+    const [, to, time, down, up, speed] = row.cells;
+    setText(to.firstChild, host || "Nothing yet");
+    setText(to.lastChild, ip === host ? "" : ip);
+    setText(time, duration(now - connection.started));
+    setText(down, bytes(received));
+    setText(up, bytes(sent));
+    setText(speed, rate((received + sent) / open));
+
+    const values = row.details.querySelectorAll("dd");
+    const texts = [
+      connection.client,
+      connection.user ?? "No login",
+      clock(connection.started),
+      ip === host ? "Not sent by the program" : host,
+      ip || "Not known yet",
+      port ? `${port}, ${udp ? "UDP" : "TCP"}` : "UDP",
+      rate(received / open),
+      rate(sent / open),
+    ];
+    texts.forEach((text, index) => setText(values[index], text));
   }
+}
+
+const DETAILS = [
+  "Program’s address",
+  "User",
+  "Opened",
+  "Domain name",
+  "IP address",
+  "Port and protocol",
+  "Avg. speed down",
+  "Avg. speed up",
+];
+
+/** The row of a connection; its `details` are a second row, to go below it. */
+function connectionRow(connection) {
+  const disconnect = smallButton(
+    "Disconnect",
+    `Disconnect ${target(connection)}`,
+    async (button) => {
+      const error = await whileBusy(button, () =>
+        act("connections/close", { id: connection.id }),
+      );
+      toast(error || `Disconnected ${target(connection)}`);
+    },
+    false,
+  );
+  const list = element(
+    "dl",
+    {},
+    ...DETAILS.map((name) =>
+      element(
+        "div",
+        {},
+        element("dt", { textContent: name }),
+        element("dd"),
+      ),
+    ),
+  );
+  const details = tableRow(
+    cell("", {}, element("div", { className: "box" }, list, disconnect)),
+  );
+  details.className = "details";
+  details.id = `connection-${connection.id}`;
+  details.cells[0].colSpan = 7;
+  details.hidden = true;
+
+  const toggle = smallButton(
+    "Details",
+    `Details of ${target(connection)}`,
+    () => {
+      details.hidden = !details.hidden;
+      toggle.setAttribute("aria-expanded", !details.hidden);
+    },
+    false,
+  );
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-controls", details.id);
+  const lines = (first = "", second = "") => [
+    element("span", { textContent: first }),
+    element("small", { textContent: second }),
+  ];
+  const number = (label) => cell("", { label, className: "number" });
+  const row = tableRow(
+    cell(
+      "",
+      { label: "From" },
+      ...lines(withoutPort(connection.client), connection.user ?? ""),
+    ),
+    cell("", {}, ...lines()),
+    number("Connection time"),
+    number("Down"),
+    number("Up"),
+    number("Avg. speed"),
+    cell("", {}, toggle),
+  );
+  row.details = details;
+  return row;
 }
 
 function describe(event) {
@@ -371,12 +451,47 @@ function showUsers() {
   );
 }
 
+/** The address others reach this machine at; only looked up when asked. */
+async function findPublicAddress(button) {
+  const field = $("#public-address");
+  const answer = await whileBusy(button, () =>
+    api("public-address", { again: field.dataset.found === "yes" }).then(
+      (found) => found,
+      (error) => ({
+        status: error.status,
+        error:
+          error instanceof ApiError
+            ? error.message
+            : "Could not reach the web UI. Try again.",
+      }),
+    ),
+  );
+  if (answer.error) {
+    if (answer.status === 401) showLogin();
+    field.classList.add("bad");
+    setText(field, answer.error);
+    return;
+  }
+  field.classList.remove("bad");
+  field.dataset.found = "yes";
+  setText(field, answer.address);
+  $("span", button).textContent = "Look up again";
+}
+$("#find-public-address").addEventListener("click", (event) =>
+  findPublicAddress(event.currentTarget),
+);
+
 /** Apart from showUsers, so that a focused button stays focused. */
 function showUse() {
   state.users.forEach((name, index) => {
     const open = state.connections.filter(({ user }) => user === name).length;
     const total = state.usage[name];
-    const now = open ? `${counted(open, "connection")} open` : "Not connected";
+    const live = state.connections
+      .filter(({ user }) => user === name)
+      .reduce((sum, { sent, received }) => sum + sent + received, 0);
+    const now = open
+      ? `${counted(open, "connection")} open, ${bytes(live)} so far`
+      : "Not connected";
     const past = total
       ? `, ${bytes(total.sent + total.received)} in the last year`
       : "";
@@ -497,7 +612,10 @@ function showLogin(problem = "") {
   latest += 1; // an answer still on its way is from the login that ended
   state = undefined;
   // Connection ids start over when the proxy restarts, which also ends our login.
-  for (const row of rows.values()) row.remove();
+  for (const row of rows.values()) {
+    row.details.remove();
+    row.remove();
+  }
   rows.clear();
   for (const dialog of document.querySelectorAll("dialog[open]"))
     dialog.close();

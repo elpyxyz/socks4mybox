@@ -513,6 +513,69 @@ td:last-child:has(button) {
     width: 0;
 }
 
+/* The connections table: two lines in each of the first two columns, and a
+   second row below each connection with everything else about it. */
+
+#connections td:first-child,
+#connections td:nth-child(2) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+#connections td:first-child {
+    width: 11rem;
+    min-width: 9rem;
+}
+/* An address is easier to read whole, so only the name below it breaks. */
+#connections td:first-child span,
+#connections td:nth-child(2) span {
+    overflow-wrap: normal;
+}
+#connections td:nth-child(2) {
+    width: 30%;
+    min-width: 0;
+}
+#connections td span,
+#connections td small {
+    display: block;
+}
+#connections td small {
+    font-size: 0.875rem;
+    color: var(--text-muted);
+}
+tr.details > td {
+    padding: 0 0 0.9rem;
+}
+tr.details .box {
+    padding: 0.4rem 1rem 1rem;
+    border-radius: var(--round);
+    background: var(--bg);
+}
+tr.details dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0 1.5rem;
+}
+tr.details dl div {
+    display: block;
+    min-height: 0;
+    padding: 0.5rem 0 0;
+    border-top: 0;
+}
+tr.details dt {
+    font-size: 0.875rem;
+}
+tr.details dd {
+    overflow-wrap: anywhere;
+}
+tr.details button {
+    margin-top: 0.7rem;
+}
+@container (max-width: 45rem) {
+    tr.details dl {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 @container (max-width: 45rem) {
     table,
     tbody {
@@ -566,15 +629,37 @@ td:last-child:has(button) {
     #connections td {
         padding-right: 0;
     }
-    #connections tbody tr {
+    #connections tbody tr:not(.details) {
         padding-right: 7.5rem;
     }
-    #connections td:last-child {
+    #connections tbody tr:not(.details) td:last-child {
         position: absolute;
         right: 0;
         top: 50%;
         translate: 0 -50%;
         width: auto;
+    }
+    /* The program and the destination each take a line of their own. */
+    #connections tbody td:first-child,
+    #connections tbody td:nth-child(2) {
+        flex: 1 0 100%;
+        width: auto;
+    }
+    #connections tbody td:first-child {
+        font-weight: 400;
+        color: var(--text-muted);
+    }
+    #connections tbody td:first-child span,
+    #connections tbody td:first-child small {
+        display: inline;
+    }
+    #connections tbody td:nth-child(2) span {
+        font-weight: 600;
+        color: var(--text);
+    }
+    #connections tbody tr.details {
+        display: block;
+        padding: 0 0 0.8rem;
     }
 }
 
@@ -643,8 +728,16 @@ dt {
     color: var(--text-muted);
 }
 #connect dt {
-    width: 3.75rem;
+    width: 5rem;
     flex: none;
+}
+/* The public address is long, so its button drops below where it has to. */
+#connect dl div:has(#public-address) {
+    flex-wrap: wrap;
+    padding: 0.35rem 0;
+}
+#connect div:has(#public-address) dd {
+    flex: 1 1 9rem;
 }
 dd {
     flex: 1;
