@@ -75,6 +75,46 @@ class UdpTestCase(ServerTestCase):
         )
 
 
+class WaitingTests(UdpTestCase):
+    """Datagrams that wait for the lookup of their host name."""
+
+    async def flood(self, proxy, relay, payload, times):
+        sock = self.udp_socket()
+        for number in range(times):
+            await self.send(sock, datagram(b"slow.example", 9, payload), relay)
+            if number % 50 == 0:
+                await asyncio.sleep(0.001)  # or the socket's buffer overflows
+
+    async def test_small_datagrams_cannot_pile_up_without_limit(self):
+        proxy = await self.start_proxy()
+        _, relay = await self.associate(proxy)
+        with mock.patch("socket.getaddrinfo", lambda *_, **__: time.sleep(1) or []):
+            await self.flood(proxy, relay, b"x", 5000)
+            await asyncio.sleep(0.05)
+        # One byte each, so this is how many were let in.
+        [connection] = proxy.connections.values()
+        self.assertGreater(connection.sent, 500)
+        self.assertLess(connection.sent, 2500)
+
+    async def test_slow_lookup_is_given_up(self):
+        port = await self.start_udp_echo()
+        _, relay = await self.associate(await self.start_proxy())
+        sock = self.udp_socket()
+        real = socket.getaddrinfo
+
+        def slow(host, *args, **options):
+            time.sleep(0.4)
+            return real("127.0.0.1", *args, **options)
+
+        with (
+            mock.patch("socket.getaddrinfo", slow),
+            mock.patch("socks4mybox.udp.LOOKUP_TIMEOUT", 0.1),
+        ):
+            await self.send(sock, datagram(b"slow.example", port, b"late"), relay)
+            with self.assertRaises(TimeoutError):
+                await self.receive(sock, 0.8)
+
+
 class RelayTests(UdpTestCase):
     async def test_ipv4_round_trip(self):
         port = await self.start_udp_echo()

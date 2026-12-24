@@ -1,12 +1,16 @@
 """What keeps one client from guessing passwords, prying or crowding others out."""
 
 import asyncio
+import ipaddress
+import os
 import socket
+import sys
 import time
 import unittest
 from unittest import mock
 
 from socks4mybox.limits import Throttle, network
+from socks4mybox.local import is_own_address, local_networks
 from socks4mybox.resolver import is_public
 from tests.test_server import (
     PASSWORD_HELLO,
@@ -69,6 +73,7 @@ class PublicAddressTests(unittest.TestCase):
             "::1",
             "fe80::1",
             "fe80::1%eth0",
+            "fec0::1",
             "fd00::1",
             "ff02::1",
             "::ffff:127.0.0.1",
@@ -170,7 +175,7 @@ class ShareTests(LimitTestCase):
             await proxy.close()
 
 
-class PrivateNetworkTests(UdpTestCase):
+class NamesTestCase(UdpTestCase):
     def names(self, **addresses):
         real = socket.getaddrinfo
 
@@ -184,6 +189,8 @@ class PrivateNetworkTests(UdpTestCase):
 
         return mock.patch("socket.getaddrinfo", fake)
 
+
+class PrivateNetworkTests(NamesTestCase):
     async def test_blocked_by_address_and_by_name(self):
         port = await self.start_echo()
         proxy = await self.start_proxy(allow_private=False)
@@ -223,6 +230,225 @@ class PrivateNetworkTests(UdpTestCase):
             for host in ("127.0.0.1", b"localhost", b"rebind"):
                 await self.send(sock, datagram(host, port, b"hi"), relay)
             await self.assert_silent(sock)
+
+
+def networks(*texts):
+    return [ipaddress.ip_network(text) for text in texts]
+
+
+class OwnNetworkTests(NamesTestCase):
+    """Public addresses that lead to this machine or its neighbours."""
+
+    async def codes(self, proxy, *hosts):
+        """The reply codes for ``hosts``; connecting to them is always refused."""
+
+        async def open_connection(host, port, **options):
+            raise ConnectionRefusedError(111, "refused")
+
+        codes = []
+        for host in hosts:
+            stream = await self.dial(proxy)
+            await self.exchange(stream, b"\x05\x01\x00", 2)
+            request = domain_request(80, host.encode())
+            with mock.patch("asyncio.open_connection", open_connection):
+                codes.append((await self.exchange(stream, request, 10))[1])
+        return codes
+
+    async def test_networks_of_this_machine_are_blocked(self):
+        found = networks("9.9.9.0/28", "2606:4700:1:2::/64")
+        with mock.patch("socks4mybox.resolver.local_networks", return_value=found):
+            proxy = await self.start_proxy(allow_private=False)
+            with self.names(mine=["9.9.9.9"]):
+                codes = await self.codes(
+                    proxy,
+                    "9.9.9.9",
+                    "9.9.9.1",
+                    "mine",
+                    "2606:4700:1:2::5",
+                    "64:ff9b::909:909",
+                    "::ffff:9.9.9.9",
+                    "9.9.9.16",
+                    "2606:4700:1:3::5",
+                )
+        self.assertEqual(codes, [2, 2, 2, 2, 2, 2, 5, 5])
+
+    async def test_an_address_that_appears_later_is_noticed(self):
+        with (
+            mock.patch("socks4mybox.resolver.local_networks", return_value=[]) as found,
+            mock.patch("socks4mybox.resolver.NETWORKS_LIFETIME", 0),
+        ):
+            proxy = await self.start_proxy(allow_private=False)
+            before = await self.codes(proxy, "9.9.9.9")
+            found.return_value = networks("9.9.9.9/32")
+            self.assertEqual((before, await self.codes(proxy, "9.9.9.9")), ([5], [2]))
+
+    async def test_named_networks_are_blocked_even_if_private_ones_are_allowed(self):
+        for allow_private in (False, True):
+            proxy = await self.start_proxy(
+                allow_private=allow_private, block_networks=networks("9.9.9.0/24")
+            )
+            codes = await self.codes(proxy, "9.9.9.9", "9.9.8.9")
+            self.assertEqual(codes, [2, 5])
+
+    async def test_the_address_clients_send_udp_to_is_blocked(self):
+        proxy = await self.start_proxy(allow_private=False, udp_address="9.9.9.9")
+        self.assertEqual(await self.codes(proxy, "9.9.9.9", "9.9.9.8"), [2, 5])
+        await self.start_proxy(allow_private=False, udp_address="fe80::1%eth0")
+
+    @unittest.skipUnless(sys.platform == "linux", "asks the Linux kernel")
+    def test_networks_are_read_from_the_system(self):
+        self.assertIn(ipaddress.ip_network("127.0.0.0/8"), local_networks())
+
+    def test_own_address_is_recognized_without_a_list(self):
+        self.assertTrue(is_own_address("127.0.0.1"))
+        self.assertFalse(is_own_address("192.0.2.1"))
+
+
+class UnreadDataTests(ServerTestCase):
+    """Clients and targets that stop reading."""
+
+    async def finished_but_unread(self, proxy, size=100_000):
+        """A connection whose target is done, with data left that nobody reads.
+
+        The proxy's buffers hold the default size, so for the proxy, too, the
+        target is done.
+        """
+
+        async def send(reader, writer):
+            writer.write(bytes(size))
+            await writer.drain()
+
+        port = await self.start_target(send)
+        sock = socket.socket()
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        sock.setblocking(False)
+        self.addCleanup(sock.close)
+        loop = asyncio.get_running_loop()
+        await loop.sock_connect(sock, proxy.addresses[0][:2])
+        await loop.sock_sendall(sock, b"\x05\x01\x00")
+        await loop.sock_recv(sock, 2)
+        await loop.sock_sendall(sock, ipv4_request(port))
+        self.assertEqual((await loop.sock_recv(sock, 10))[1], 0)
+        sock.shutdown(socket.SHUT_WR)
+        await asyncio.sleep(0.3)
+        return sock
+
+    async def test_counts_as_open_until_everything_is_read(self):
+        port = await self.start_echo()
+        for size in (100_000, 1_000_000):
+            with (
+                self.subTest(size=size),
+                mock.patch("socks4mybox.server.CONNECTIONS_PER_USER", 1),
+            ):
+                proxy = await self.start_proxy()
+                sock = await self.finished_but_unread(proxy, size)
+                self.assertEqual(len(proxy.connections), 1)
+                self.assertEqual((await self.connect(proxy, ipv4_request(port)))[1], 1)
+
+                received = 0
+                async with asyncio.timeout(10):
+                    while data := await asyncio.get_running_loop().sock_recv(sock, 65536):
+                        received += len(data)
+                    while proxy.connections:
+                        await asyncio.sleep(0.02)
+                self.assertEqual(received, size)
+                self.assertEqual((await self.connect(proxy, ipv4_request(port)))[1], 0)
+
+    async def test_ends_if_nothing_is_read_for_long(self):
+        with mock.patch("socks4mybox.server.STALLED_AFTER", 0.5):
+            proxy = await self.start_proxy()
+            sock = await self.finished_but_unread(proxy)
+            self.assertEqual(len(proxy.connections), 1)
+            async with asyncio.timeout(5):
+                while proxy.connections:
+                    await asyncio.sleep(0.02)
+            # Not merely forgotten: the system does not hold on to the data either.
+            with self.assertRaises(ConnectionResetError):
+                async with asyncio.timeout(5):
+                    while await asyncio.get_running_loop().sock_recv(sock, 65536):
+                        pass
+
+    async def test_can_be_ended_by_hand(self):
+        proxy = await self.start_proxy()
+        await self.finished_but_unread(proxy)
+        [number] = proxy.connections
+        self.assertTrue(proxy.disconnect(number))
+        await asyncio.sleep(0.05)
+        self.assertFalse(proxy.connections)
+
+    @unittest.skipUnless(sys.platform == "linux", "a Linux setting")
+    async def test_the_system_does_not_take_megabytes_for_a_side_that_stalls(self):
+        async def never_read(reader, writer):
+            reader._transport.pause_reading()
+            await asyncio.sleep(60)
+
+        port = await self.start_target(never_read)
+        proxy = await self.start_proxy()
+        (_, writer), _ = await self.connect(proxy, ipv4_request(port))
+        with self.assertRaises(TimeoutError):
+            async with asyncio.timeout(1):
+                while True:
+                    writer.write(bytes(65536))
+                    await writer.drain()
+        # This much has gone into the buffers towards the target.
+        [connection] = proxy.connections.values()
+        self.assertLess(connection.sent, 2_000_000)
+
+    @unittest.skipUnless(sys.platform == "linux", "reads /proc")
+    async def test_memory_of_stalled_connections(self):
+        count = 100
+        port = await self.start_target(self.send_forever)
+        with socket.create_server(("127.0.0.1", 0)) as free:
+            proxy_port = free.getsockname()[1]
+        process = await asyncio.create_subprocess_exec(
+            sys.executable,
+            *("-m", "socks4mybox", "--private-network", "allow"),
+            *("--port", str(proxy_port)),
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            async with asyncio.timeout(20):
+                await process.stderr.readline()  # it is listening
+                before = self.memory(process.pid)
+                for _ in range(count):
+                    reader, writer = await asyncio.open_connection("127.0.0.1", proxy_port)
+                    self.addCleanup(writer.transport.abort)
+                    writer.write(b"\x05\x01\x00")
+                    await reader.readexactly(2)
+                    writer.write(ipv4_request(port))
+                    self.assertEqual((await reader.readexactly(10))[1], 0)
+                    writer.transport.pause_reading()
+                    sending = asyncio.create_task(self.send_forever(reader, writer))
+                    self.addCleanup(sending.cancel)
+                await asyncio.sleep(1.5)
+                used = self.memory(process.pid) - before
+        finally:
+            process.kill()
+            await process.communicate()
+        self.assertLess(used / count, 300_000)
+
+    async def send_forever(self, reader, writer):
+        while True:
+            writer.write(bytes(65536))
+            await writer.drain()
+
+    def memory(self, pid):
+        with open(f"/proc/{pid}/statm") as file:
+            return int(file.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+
+
+class TotalTests(ServerTestCase):
+    async def test_connections_of_all_users_together_are_limited(self):
+        port = await self.start_echo()
+        with mock.patch("socks4mybox.server.CONNECTIONS_IN_TOTAL", 2):
+            proxy = await self.start_proxy(users=USERS)
+            codes = []
+            for name in (b"alice", b"bob", b"bob"):
+                stream = await self.dial(proxy)
+                await self.exchange(stream, PASSWORD_HELLO, 2)
+                await self.exchange(stream, login(name, b"s3cret"), 2)
+                codes.append((await self.exchange(stream, ipv4_request(port), 10))[1])
+        self.assertEqual(codes, [0, 0, 1])
 
 
 class FallbackTests(ServerTestCase):

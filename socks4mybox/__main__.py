@@ -12,6 +12,7 @@ from collections.abc import Sequence
 
 from .control import ControlServer
 from .gssapi_login import GssapiLogin
+from .local import Network
 from .server import Socks5Server
 from .users import load_users, read_users
 
@@ -47,6 +48,12 @@ def _address(text: str) -> str:
     return str(ipaddress.ip_address(text.removeprefix("[").removesuffix("]")))
 
 
+def _networks(text: str) -> list[Network]:
+    """Networks or single addresses, separated by commas; there may be none."""
+    parts = filter(None, (part.strip() for part in text.split(",")))
+    return [ipaddress.ip_network(part, strict=False) for part in parts]
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="socks4mybox", description="Run a SOCKS5 proxy server."
@@ -77,6 +84,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default="block",
         help="whether clients can reach this machine and its local networks, or "
         "only the internet (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--block-networks",
+        type=_networks,
+        default=[],
+        metavar="LIST",
+        help="more addresses or networks clients cannot reach, separated by commas, "
+        "such as this machine's public address if a router or Docker hides it",
     )
     parser.add_argument(
         "--users-file",
@@ -168,6 +183,7 @@ async def _run(args: argparse.Namespace) -> None:
         udp_ports=args.udp_ports,
         udp_address=args.udp_address,
         allow_private=args.allow_private,
+        block_networks=args.block_networks,
     )
     await server.start()
     for address in server.addresses:

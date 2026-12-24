@@ -36,6 +36,15 @@ class ArgumentTests(unittest.TestCase):
         self.assertTrue(parse_args(["--private-network", "allow"]).allow_private)
         self.assert_rejected("--private-network", "")
 
+    def test_block_networks(self):
+        for text, networks in (
+            ("", []),
+            ("9.9.9.9, 2606:4700::1/32", ["9.9.9.9/32", "2606:4700::/32"]),
+        ):
+            blocked = parse_args(["--block-networks", text]).block_networks
+            self.assertEqual([str(network) for network in blocked], networks)
+        self.assert_rejected("--block-networks", "example.com")
+
     def test_udp_ports(self):
         self.assertIsNone(parse_args([]).udp_ports)
         for text, ports in (("20000-20099", range(20000, 20100)), ("53", range(53, 54))):

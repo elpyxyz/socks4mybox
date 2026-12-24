@@ -4,29 +4,49 @@ import asyncio
 import contextlib
 import errno
 import hmac
+import ipaddress
 import itertools
 import logging
 import socket
+import struct
+import sys
 import time
 from collections import Counter, deque
-from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Coroutine, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from . import protocol
 from .gssapi_login import GssapiLogin, LoginRefused, ProtectedWriter, Reader, Writer
 from .limits import LimitReached, Shares, Throttle, network
+from .local import Network
 from .protocol import Command, Method, ProtocolError, Reply, RequestError
 from .resolver import Address, Resolver
 from .udp import UdpRelay
 
+if sys.platform == "linux":
+    import fcntl
+    import termios
+
 log = logging.getLogger(__name__)
 
-CHUNK_SIZE = 64 * 1024
+# How much a connection may hold in memory for a side that does not read: per
+# direction about two chunks waiting to be handled and two waiting to be sent.
+CHUNK_SIZE = 32 * 1024
+# How much of what the system holds may be data it has not sent yet. Data on its
+# way does not count, so this does not slow down distant or fast connections.
+UNSENT_IN_SYSTEM = 128 * 1024
+# How long a finished connection waits for a side that takes no more data.
+STALLED_AFTER = 60
 HAPPY_EYEBALLS_DELAY = 0.25
 EVENTS_KEPT = 100
 # Without logins, a "user" is whoever shares an address.
 CONNECTIONS_PER_USER = 500
+# So that several users cannot fill the memory together either: if both sides of all
+# of these stop reading, they take about 400 of the 512 MB the container may use.
+CONNECTIONS_IN_TOTAL = 750
 HANDSHAKES_PER_CLIENT = 200
+
+_TCP_NOTSENT_LOWAT = 25  # from Linux's tcp.h; Python has no name for it
 
 _REPLY_BY_ERRNO = {
     errno.ECONNREFUSED: Reply.CONNECTION_REFUSED,
@@ -86,7 +106,8 @@ class Socks5Server:
     port. Clients are told to send to ``udp_address``, by default the address they
     reached the server on, which is wrong for them if there is a NAT in between.
 
-    Clients can reach public internet addresses only, unless ``allow_private``.
+    Clients can reach public internet addresses only, unless ``allow_private``,
+    and never ``block_networks``.
     """
 
     def __init__(
@@ -101,6 +122,7 @@ class Socks5Server:
         udp_ports: Sequence[int] | None = None,
         udp_address: str | None = None,
         allow_private: bool = False,
+        block_networks: Collection[Network] = (),
     ) -> None:
         self._host = host
         self._port = port
@@ -114,7 +136,11 @@ class Socks5Server:
         self._connect_timeout = connect_timeout
         self._udp_ports = udp_ports
         self._udp_address = udp_address
-        self._resolver = Resolver(allow_private)
+        if udp_address and not allow_private:
+            # It leads to this machine, though the system may not know, as in Docker.
+            own = ipaddress.ip_network(udp_address.partition("%")[0])
+            block_networks = [*block_networks, own]
+        self._resolver = Resolver(allow_private, block_networks)
         self._wrong_logins = Throttle()
         self._handshakes = Shares()
         self._sessions = Shares()
@@ -135,7 +161,7 @@ class Socks5Server:
 
     async def start(self) -> None:
         self._server = await asyncio.start_server(
-            self._serve_client, self._host, self._port
+            self._serve_client, self._host, self._port, limit=CHUNK_SIZE // 2
         )
 
     async def close(self) -> None:
@@ -175,11 +201,12 @@ class Socks5Server:
     ) -> None:
         task = asyncio.current_task()
         self._clients.add(task)
+        _limit_buffers(writer)
         peer = _format_address(writer.get_extra_info("peername"))
         try:
             await self._run_session(reader, writer, peer)
         except asyncio.CancelledError:
-            writer.transport.abort()
+            _abort(writer)
             raise
         except TimeoutError:
             log.info("%s: handshake timed out", peer)
@@ -243,7 +270,10 @@ class Socks5Server:
 
             owner = client if username is None else username
             try:
-                with self._sessions.hold(owner, CONNECTIONS_PER_USER):
+                with (
+                    self._sessions.hold(owner, CONNECTIONS_PER_USER),
+                    self._sessions.hold(None, CONNECTIONS_IN_TOTAL),
+                ):
                     if command == Command.UDP_ASSOCIATE:
                         requested = host, port
                         with self._relays.hold(owner, self._relays_per_user()):
@@ -256,7 +286,8 @@ class Socks5Server:
                         )
             except LimitReached:
                 raise RequestError(
-                    Reply.GENERAL_FAILURE, f"{owner!r} has too many connections open"
+                    Reply.GENERAL_FAILURE,
+                    f"too many connections open, by {owner!r} or by all users",
                 ) from None
         except RequestError as error:
             log.info("%s: request failed: %s", peer, error)
@@ -277,6 +308,7 @@ class Socks5Server:
         port: int,
     ) -> None:
         upstream_reader, upstream_writer = await self._connect(host, port, owner)
+        _limit_buffers(upstream_writer)
         try:
             check_login()
             connection = Connection(
@@ -301,8 +333,10 @@ class Socks5Server:
                         lambda size: self._count(connection, received=size),
                     ),
                 )
+                # Until then it takes up memory, so it still counts as open.
+                await asyncio.gather(_flush(writer), _flush(upstream_writer))
         except asyncio.CancelledError:
-            upstream_writer.transport.abort()
+            _abort(upstream_writer)
             raise
         finally:
             upstream_writer.close()
@@ -497,7 +531,9 @@ async def _open_first(
     try:
         while waiting or attempts:
             if waiting:
-                attempt = asyncio.open_connection(waiting.pop(0), port)
+                attempt = asyncio.open_connection(
+                    waiting.pop(0), port, limit=CHUNK_SIZE // 2
+                )
                 attempts.add(asyncio.create_task(attempt))
             done, _ = await asyncio.wait(
                 attempts,
@@ -543,6 +579,60 @@ async def _copy(
         await writer.drain()
     # Pass on the end of this direction only; the other may still be sending.
     writer.write_eof()
+
+
+def _limit_buffers(writer: asyncio.StreamWriter) -> None:
+    transport = writer.transport
+    # Not documented, but the only way to have asyncio read less than 256 KB at once.
+    transport.max_size = CHUNK_SIZE
+    transport.set_write_buffer_limits(high=CHUNK_SIZE)
+    if sys.platform == "linux":
+        with contextlib.suppress(OSError):  # the client may have gone already
+            writer.get_extra_info("socket").setsockopt(
+                socket.IPPROTO_TCP, _TCP_NOTSENT_LOWAT, UNSENT_IN_SYSTEM
+            )
+
+
+async def _flush(writer: Writer) -> None:
+    """Wait until the other side has everything, or has stopped taking it."""
+    left = _undelivered(writer)
+    moved = time.monotonic()
+    pause = 0.01
+    while left:
+        await asyncio.sleep(pause)
+        pause = min(pause * 2, 1)
+        before, left = left, _undelivered(writer)
+        if left != before:
+            moved = time.monotonic()
+        elif time.monotonic() - moved >= STALLED_AFTER:
+            _abort(writer)
+            return
+
+
+def _undelivered(writer: Writer) -> int:
+    """How many bytes the other side has not confirmed, or 0 if it is gone."""
+    transport = writer.transport
+    if transport.is_closing():
+        return 0
+    size = transport.get_write_buffer_size()
+    # What the system still holds. Only Linux tells it this way.
+    if sys.platform == "linux":
+        with contextlib.suppress(OSError):
+            answer = fcntl.ioctl(
+                writer.get_extra_info("socket").fileno(), termios.TIOCOUTQ, bytes(4)
+            )
+            size += struct.unpack("i", answer)[0]
+    return size
+
+
+def _abort(writer: Writer) -> None:
+    """Close at once and have the system drop what it still holds, too."""
+    if not writer.transport.is_closing():
+        with contextlib.suppress(OSError):
+            writer.get_extra_info("socket").setsockopt(
+                socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+            )
+    writer.transport.abort()
 
 
 def _enable_keepalive(writer: Writer, idle: int | None = None) -> None:

@@ -28,6 +28,7 @@ Both ports are open to this machine only. `.env` can change that, and the ports:
 | `UDP_PORTS` | `20000-20099` | where it takes UDP (below) |
 | `UDP_ADDRESS` | same as `SOCKS_BIND` | where programs should send UDP (below) |
 | `PRIVATE_NETWORK` | `block` | `allow` lets programs reach your own network too |
+| `BLOCK_NETWORKS` | none | more addresses programs cannot reach, such as your own public one (below) |
 | `UI_BIND`, `UI_PORT` | `127.0.0.1`, `8088` | where the web UI listens |
 
 ### Use the web UI from elsewhere
@@ -78,7 +79,11 @@ a tool that sends all of a machine's traffic through a SOCKS5 proxy can help.
 - Programs can reach the internet through the proxy, but not this machine or other
   devices on your network. `PRIVATE_NETWORK=allow` changes that. Even then
   `localhost` is the container: for a service on the host, use the host's own
-  address. A public address of your own counts as internet and is not blocked.
+  address.
+- If the machine or your router has a public IP address, set `BLOCK_NETWORKS` to
+  it, such as `203.0.113.7` or `203.0.113.7,2001:db8:1::/48`. Otherwise programs
+  can use it to get behind your firewall, because Docker hides that address from
+  the proxy. If you have set it as `UDP_ADDRESS`, that is enough.
 
 The colors are all in `webui/public/palette.css`, except the two in the logo,
 `webui/public/icon.svg`.
@@ -89,7 +94,8 @@ The colors are all in `webui/public/palette.css`, except the two in the logo,
 | --- | --- |
 | Wrong passwords for one user from one address | 10 a minute, then that user is blocked from there for up to a minute |
 | Wrong passwords for the web UI from one visitor | the same, but a browser that has logged in before is counted separately until the proxy restarts |
-| Connections per user | 500 |
+| Connections per user, and of all users together | 500 and 750 |
+| Time a finished connection waits for a program that stopped reading | 1 minute |
 | UDP ports per user | half of `UDP_PORTS` |
 | Clients from one address that have not logged in yet | 200 |
 | Memory and logs per container | 512 MB and 30 MB |
@@ -138,6 +144,9 @@ Two things to know before you expose it:
   not trust, run it through a VPN or an SSH tunnel.
 - Clients can reach the internet only. With `--private-network allow` they can
   also reach services on the machine's own `localhost` and private network.
+- Public addresses of the machine are blocked too, and on Linux those of the
+  networks it is in. Behind a router, add the router's public address and any other
+  networks of yours with `--block-networks 203.0.113.7,2001:db8:1::/48`.
 
 For UDP the proxy also listens on a free port for each program that asks for it.
 Behind a firewall or NAT, fix them with `--udp-ports 20000-20099`, and behind a
