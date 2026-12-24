@@ -80,10 +80,14 @@ class RestartRequests:
 
     def take(self) -> str:
         """The request, or "". It stays until the script says how it went."""
-        request = _read(self._request)
-        if request:
+        return _read(self._request)
+
+    def start(self, request: str) -> None:
+        """Note that the script is applying it. That ``wait`` has returned it does
+        not mean so: the script may be gone while its command here went on.
+        """
+        if self._is_latest(request):
             self._taken.touch()
-        return request
 
     def wait(self) -> str:
         end = time.monotonic() + WAIT_SECONDS
@@ -95,11 +99,15 @@ class RestartRequests:
             time.sleep(1)
 
     def finish(self, request: str, error: str = "") -> None:
-        if _read(self._request).strip() != request.strip():
-            return  # there is a newer one
+        if not self._is_latest(request):
+            return
         self.cancel()
         if error:
             self._error.write_text(error[:500])
+
+    def _is_latest(self, request: str) -> bool:
+        """Whether there is no newer one, and it was not cancelled."""
+        return _read(self._request).strip() == request.strip() != ""
 
 
 def _read(path: Path) -> str:
@@ -121,13 +129,15 @@ def main() -> None:
         prog="socks4mybox.restart", description="Used by deploy/apply-settings.sh."
     )
     parser.add_argument("folder")
-    parser.add_argument("action", choices=("take", "wait", "finish"))
+    parser.add_argument("action", choices=("take", "wait", "start", "finish"))
     parser.add_argument("request", nargs="?", default="")
     parser.add_argument("error", nargs="?", default="")
     args = parser.parse_args()
     requests = RestartRequests(args.folder)
     if args.action == "finish":
         requests.finish(args.request, args.error)
+    elif args.action == "start":
+        requests.start(args.request)
     else:
         print(requests.take() if args.action == "take" else requests.wait(), end="")
 

@@ -63,6 +63,19 @@ class PublicAddressTestCase(unittest.IsolatedAsyncioTestCase):
             await finder.get()
         self.assertEqual((await finder.get())[0], "203.0.113.7")
 
+    async def test_a_failure_is_not_tried_again_at_once_in_the_background(self):
+        self.opener(OSError("no route"), "203.0.113.7")
+        finder = PublicAddress(("https://one",))
+        self.addCleanup(finder.stop)
+        for _ in range(5):
+            finder.keep_fresh()
+            await finder._in_background
+        self.assertEqual(finder.known, "")
+        self.assertTrue(finder.failed)
+        # But the operator can.
+        self.assertEqual((await finder.get(again=True))[0], "203.0.113.7")
+        self.assertFalse(finder.failed)
+
 
 if __name__ == "__main__":
     unittest.main()

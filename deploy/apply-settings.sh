@@ -32,16 +32,79 @@ matches() {
     [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] && printf '%s\n' "$1" | LC_ALL=C grep -Eqx "$2"
 }
 
+# Write $1 to .env, in place, so that it keeps its owner and permissions.
+write_env() {
+    printf '%s\n' "$1" >.env && [ "$(cat .env)" = "$1" ]
+}
+
 # Set $1 to $2 in .env, on the line where it is or on a new one.
 set_value() {
     text=$(NAME=$1 VALUE=$2 awk '
         BEGIN { name = ENVIRON["NAME"]; line = name "=" ENVIRON["VALUE"] }
         $0 ~ "^[ \t]*(export[ \t]+)?" name "[ \t]*=" { if (!done++) print line; next }
         { print }
-        END { if (!done) print line }' .env)
-    [ -n "$text" ] || fail "cannot read .env"
-    # Written in place, so that it keeps its owner and permissions.
-    printf '%s\n' "$text" >.env
+        END { if (!done) print line }' .env) && [ -n "$text" ] && write_env "$text"
+}
+
+# The old .env is in .env.before until the new one has proved to work, so that it is
+# not lost if this script or the machine stops in between.
+keep_old() {
+    rm -f .env.before .env.before.new &&
+        (umask 077 && cat .env >.env.before.new) && cmp -s .env .env.before.new &&
+        mv .env.before.new .env.before
+}
+
+bring_back_old() {
+    [ -e .env.before ] || return 0
+    if write_env "$(cat .env.before)"; then
+        rm -f .env.before
+    else
+        say "could not write .env. The old one is in .env.before" >&2
+        return 1
+    fi
+}
+
+interrupted() {
+    trap '' HUP INT TERM
+    say "interrupted, so the old settings come back. Start with them: ./deploy/run.sh" >&2
+    bring_back_old || true
+    ask finish "$request" "This was interrupted, so the old settings are back in .env." || true
+    exit 1
+}
+
+# Whether another run of this script is in the middle of a change.
+busy() {
+    [ -e .env.before ] && other=$(cat .applying 2>/dev/null) && [ "$other" != $$ ] &&
+        ps -p "$other" -o args= 2>/dev/null | grep -q apply-settings
+}
+
+# Undo what an earlier run was trying when the machine or the script was stopped.
+recover() {
+    while busy; do
+        [ "$action" = wait ] || fail "another run is applying a change. Try again when it is done."
+        sleep 2
+    done
+    [ -e .env.before ] || return 0
+    if [ -n "$(find .env -newer .env.before)" ]; then
+        # Somebody has changed it since, which counts.
+        rm -f .env.before
+        return
+    fi
+    say "the last change was interrupted, so the old settings come back"
+    bring_back_old || return
+    [ -e .stopped ] || start >&2 ||
+        say "the old settings did not start. See: docker compose logs" >&2
+}
+
+# The domain in .env as Compose reads it: the last one, without quotes or comment.
+domain_now() {
+    value=$(sed -n -E 's/^[[:space:]]*(export[[:space:]]+)?UI_DOMAIN[[:space:]]*=[[:space:]]*//p' .env |
+        tail -n 1 | tr -d '\r')
+    case $value in
+    \"*\"*) value=${value#\"} && echo "${value%%\"*}" ;;
+    \'*\'*) value=${value#\'} && echo "${value%%\'*}" ;;
+    *) printf '%s\n' "$value" | sed -E 's/(^|[[:space:]]+)#.*//; s/[[:space:]]+$//' ;;
+    esac
 }
 
 apply() {
@@ -50,20 +113,37 @@ apply() {
     memory=$(printf '%s\n' "$request" | sed -n 's/^PROXY_MEMORY=//p')
 
     # The container is not trusted to have checked them.
+    # But the domain may stay what it is, such as localhost, as nothing is written then.
+    keep_domain=
+    [ "$domain" != "$(domain_now)" ] || keep_domain=yes
     label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
-    if [ "${#domain}" -gt 253 ] ||
-        ! { [ -z "$domain" ] || matches "$domain" "($label\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])"; } ||
+    if [ -z "$keep_domain" ] && [ -n "$domain" ] && { [ "${#domain}" -gt 253 ] ||
+        ! matches "$domain" "($label\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])"; } ||
         ! matches "$memory" '[1-9][0-9]{2,3}' || [ "$memory" -lt 256 ] || [ "$memory" -gt 4096 ]; then
         say "refused a request that is not a valid domain and memory limit" >&2
         ask finish "$request" "The script on the machine refused these values." || true
         return 1
     fi
 
+    ask start "$request" || true
     say "restarting with domain ${domain:-none} and $memory MB of memory"
-    before=$(cat .env)
-    set_value UI_DOMAIN "$domain"
-    set_value PROXY_MEMORY "$memory"
+    if ! { echo $$ >.applying && keep_old; }; then
+        say "cannot save a copy of .env, so nothing changes" >&2
+        ask finish "$request" "The script on the machine could not save a copy of .env, so nothing changed." || true
+        return 1
+    fi
+    trap interrupted HUP INT TERM
+    if ! { { [ -n "$keep_domain" ] || set_value UI_DOMAIN "$domain"; } && set_value PROXY_MEMORY "$memory"; }; then
+        say "cannot write .env" >&2
+        bring_back_old || true
+        trap - HUP INT TERM
+        ask finish "$request" "The script on the machine could not write .env." || true
+        return 1
+    fi
+    touch .env.before # see recover
     if output=$(start --force-recreate 2>&1); then
+        rm -f .env.before
+        trap - HUP INT TERM
         ask finish "$request" || true
         say "done"
         return
@@ -71,7 +151,8 @@ apply() {
 
     printf '%s\n' "$output" >&2
     say "that failed, so the old settings come back" >&2
-    printf '%s\n' "$before" >.env
+    bring_back_old || true
+    trap - HUP INT TERM
     if [ -e .stopped ]; then
         say "but the proxy stays stopped, as stop.sh was used meanwhile" >&2
         return 1
@@ -85,6 +166,7 @@ apply() {
 
 if [ "$action" = take ]; then
     need_docker
+    recover || exit
     request=$(ask take) || fail "the proxy is not running. Start it with ./deploy/run.sh"
     [ -n "$request" ] || fail "nothing is waiting. Choose the settings in the web UI first."
     apply "$request"
@@ -97,6 +179,8 @@ until docker info >/dev/null 2>&1; do
     waiting=yes
     sleep 5
 done
+
+recover || true
 
 # Only one can watch: the last one started. install.sh removes this file to end it.
 echo $$ >.helper

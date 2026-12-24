@@ -58,6 +58,14 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit, whileBusy
     memory: restartForm.elements.memory.valueAsNumber,
   });
 
+  /** Where to log in after a restart that changes the domain, or null. */
+  function newAddress(domain, docker) {
+    if (domain === (docker.UI_DOMAIN ?? "")) return null;
+    if (!domain) return `http://localhost:${docker.UI_PORT || 8088} on the proxy’s machine`;
+    const url = `https://${domain}`;
+    return element("a", { href: url, textContent: url });
+  }
+
   /** The domain and memory, or what is happening to the last change of them. */
   function showRestart({ restart, docker, memory }) {
     $("#restart").hidden = !restart;
@@ -68,11 +76,22 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit, whileBusy
     if (request) {
       const byItself = request.applying || watched;
       const chosen = `${request.domain || "no domain"} and ${request.memory} MB`;
-      const text = byItself
-        ? `Restarting with ${chosen}. Log in again when it is done.`
-        : `Waiting to restart with ${chosen}. On the proxy’s machine, run this in the folder with compose.yaml:`;
+      const address = newAddress(request.domain, docker);
+      const login = address ? ["Then log in at ", address, "."] : ["Log in again when it is done."];
+      const text = element(
+        "p",
+        {},
+        ...(byItself
+          ? [`Restarting with ${chosen}. `, ...login]
+          : [
+              `Waiting to restart with ${chosen}. `,
+              ...(address ? ["After that, log in at ", address, ". "] : []),
+              `On the proxy’s machine, run this in the folder with compose.yaml:`,
+            ]),
+      );
       // Only if it differs, or screen readers say it every time.
-      if ($("#waiting-text").textContent !== text) $("#waiting-text").textContent = text;
+      if ($("#waiting-text").textContent !== text.textContent)
+        $("#waiting-text").replaceChildren(...text.childNodes);
       $("#waiting .command").hidden = byItself;
       $("#cancel-restart").hidden = byItself;
       restartFilled = undefined;

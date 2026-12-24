@@ -83,6 +83,7 @@ class ControlServer:
         self._restarts = restarts
         self._memory = int(docker.get("PROXY_MEMORY") or DEFAULT_MEMORY)
         self._most_connections = most_connections(self._memory)
+        self._started_with = proxy.settings
         self._defaults = self._fitting(proxy.settings)
         self._default_password = password
         self._password = Secret(password=password)
@@ -126,10 +127,17 @@ class ControlServer:
                 log.info("using the web UI password set in the web UI")
             else:
                 outdated.append(PASSWORD_SETTING)
-        defaults = self._defaults.to_json()
+        # Not the defaults that fit in the memory: another memory limit is no change
+        # of these settings.
+        started_with = self._started_with.to_json()
+        fitting = self._defaults.to_json()
         changes = {}
         for name, (value, instead_of) in saved.items():
-            if name in defaults and json.loads(instead_of) == defaults[name]:
+            # Older versions did save the fitting ones.
+            if name in fitting and json.loads(instead_of) in (
+                started_with[name],
+                fitting[name],
+            ):
                 changes[name] = json.loads(value)
                 if name.startswith("connections_"):
                     # There may have been more memory then.
@@ -433,12 +441,16 @@ class ControlServer:
         """Have the machine start the containers again with this domain and memory."""
         if not self._restarts:
             raise HTTPError(HTTPStatus.NOT_FOUND, "Only Docker can restart the proxy.")
+        now = self._docker.get("UI_DOMAIN") or ""
         try:
-            domain = check_domain(_text(data, "domain"))
+            domain = _text(data, "domain").strip()
+            # What is in .env can be more than one domain, or localhost. It may stay.
+            if domain != now or not now.isprintable():
+                domain = check_domain(domain)
             memory = check_memory(data.get("memory"))
         except ValueError as error:
             raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
-        if domain and domain != self._docker.get("UI_DOMAIN"):
+        if domain and domain != now:
             # Catches typing errors, which could lock out who came by the old domain.
             try:
                 async with asyncio.timeout(LOOKUP_TIMEOUT):
@@ -467,14 +479,18 @@ class ControlServer:
             settings = self._proxy.settings.changed(data, self._most_connections)
         except ValueError as error:
             raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
+        before = self._proxy.settings.to_json()
         defaults = self._defaults.to_json()
+        started_with = self._started_with.to_json()
         await self._store(
             self._database.save_settings,
             {
                 name: None
                 if value == defaults[name]
-                else (json.dumps(value), json.dumps(defaults[name]))
+                else (json.dumps(value), json.dumps(started_with[name]))
                 for name, value in settings.to_json().items()
+                # What is saved can be more than there is memory for now.
+                if value != before[name]
             },
         )
         self._configure(settings)
@@ -487,6 +503,7 @@ class ControlServer:
         return {
             "now": time.time(),
             "public_address": self._public_address.known,
+            "public_address_failed": self._public_address.failed,
             "started": self._started,
             "port": proxy.addresses[0][1],
             "opened": proxy.opened,
