@@ -48,6 +48,8 @@ class Realm:
                 f"[libdefaults]\n default_realm = {REALM}\n dns_lookup_kdc = false\n"
                 " dns_lookup_realm = false\n rdns = false\n"
                 " dns_canonicalize_hostname = false\n"
+                # Or "localhost" gets the DNS search domain of the machine appended.
+                ' qualify_shortname = ""\n'
                 f"[realms]\n {REALM} = {{\n  kdc = 127.0.0.1:{port}\n }}\n"
                 f"[domain_realm]\n localhost = {REALM}\n"
             )
