@@ -1,5 +1,5 @@
 # The proxy, and Caddy, which serves the proxy's web UI. Start them with
-# deploy/run-docker.sh, or copy .env.example to .env, set UI_PASSWORD, then:
+# deploy/install.sh, or copy .env.example to .env, set UI_PASSWORD, then:
 #
 #   docker compose up -d --build --remove-orphans
 

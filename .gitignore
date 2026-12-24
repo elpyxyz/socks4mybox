@@ -5,6 +5,7 @@ dist/
 .venv/
 users.txt
 .env
+.helper
 *.db*
 webui/Web UI remake — Subframe.html
 webui/Web UI remake — Subframe_files/

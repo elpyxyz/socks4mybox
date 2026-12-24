@@ -5,12 +5,15 @@
 #   ./deploy/apply-settings.sh           applies what is waiting, then ends
 #   ./deploy/apply-settings.sh --watch   keeps running and applies every change
 #
+# deploy/install.sh sets up the second one to run in the background.
+#
 # Docker gives control of the whole machine, so the web UI has no access to it. It
 # can only ask this script, which takes nothing but a valid domain and memory limit.
 # If the containers do not start with them, the old .env comes back.
 set -eu
 
 cd "$(dirname "$0")/.."
+PATH=$PATH:/usr/local/bin # cron leaves it out, and Docker is there on a Mac
 
 say() { echo "apply-settings.sh: $*"; }
 fail() {
@@ -24,9 +27,7 @@ case ${1:-} in
 *) fail "the only option is --watch" ;;
 esac
 
-docker info >/dev/null 2>&1 ||
-    fail "cannot reach Docker. Start it, or run this script with sudo if your user may not use it."
-[ -e .env ] || fail "there is no .env. Run ./deploy/run-docker.sh first."
+[ -e .env ] || fail "there is no .env. Run ./deploy/install.sh first."
 
 ask() { docker compose exec -T proxy python -m socks4mybox.restart /data "$@" </dev/null; }
 
@@ -87,16 +88,37 @@ apply() {
 }
 
 if [ "$action" = take ]; then
-    request=$(ask take) || fail "the proxy is not running. Start it with ./deploy/run-docker.sh"
+    docker info >/dev/null 2>&1 ||
+        fail "cannot reach Docker. Start it, or run this script with sudo if your user may not use it."
+    request=$(ask take) || fail "the proxy is not running. Start it with ./deploy/install.sh"
     [ -n "$request" ] || fail "nothing is waiting. Choose the settings in the web UI first."
     apply "$request"
     exit
 fi
 
-say "waiting for changes from the web UI. Press Ctrl+C to stop."
+# When the machine starts, Docker may take longer than this.
+until docker info >/dev/null 2>&1; do
+    [ -n "${waiting:-}" ] || say "waiting for Docker"
+    waiting=yes
+    sleep 5
+done
+
+# Only one can watch: the last one started. install.sh removes this file to end it.
+echo $$ >.helper
+
+say "waiting for changes from the web UI"
 while :; do
-    if ! request=$(ask wait); then
-        sleep 5 # the proxy is not running
+    if request=$(ask wait 2>/dev/null); then
+        up=yes
+    else
+        [ -z "${up:-}" ] || say "the proxy is not running"
+        up=
+        request=
+        sleep 5
+    fi
+    if [ "$(cat .helper 2>/dev/null)" != $$ ]; then
+        say "ending, as another one has started or this was removed"
+        exit
     elif [ -n "$request" ]; then
         apply "$request" || sleep 1
     fi
