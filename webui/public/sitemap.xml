@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The web UI's own map: every page, what is on it, and what it asks the
+    proxy for. The site map page reads this file, so this is the only place
+    to change when a page changes.
+-->
+<sitemap name="SOCKS4MyBOX">
+    <note>
+        On a phone the tabs at the foot of the page are Now, Activity, Users
+        and Connect; Settings is the fifth. On a wider screen they are all on
+        one page, side by side.
+    </note>
+    <page name="Log in" at="#login">
+        <about>The first page, until the browser has logged in.</about>
+        <holds>
+            <item>The web UI password</item>
+        </holds>
+        <calls>
+            <call method="POST" path="/api/login" />
+        </calls>
+    </page>
+    <page name="Now" at="#now">
+        <about>What the proxy is doing this moment.</about>
+        <holds>
+            <item>The traffic cloth, with received and sent</item>
+            <item>Open connections, grouped by user and sortable</item>
+            <item>A details row for each connection, with Disconnect</item>
+        </holds>
+        <calls>
+            <call method="GET" path="/api/state" />
+            <call method="POST" path="/api/connections/close" />
+        </calls>
+    </page>
+    <page name="Activity" at="#activity">
+        <about>What it has been doing.</about>
+        <holds>
+            <item>The last 30 days</item>
+            <item>Recent activity, grouped by user</item>
+        </holds>
+        <calls>
+            <call method="GET" path="/api/state" />
+        </calls>
+    </page>
+    <page name="Users" at="#users">
+        <about>Who may use the proxy.</about>
+        <holds>
+            <item>Each user, their open connections and their traffic</item>
+            <item>Add a user, change a password, remove a user</item>
+            <item>A page about one user, with their own days and activity</item>
+        </holds>
+        <calls>
+            <call method="POST" path="/api/users/save" />
+            <call method="POST" path="/api/users/remove" />
+            <call method="POST" path="/api/users/days" />
+        </calls>
+    </page>
+    <page name="Connect a program" at="#connect">
+        <about>What to type into a program.</about>
+        <holds>
+            <item>Type, server and port</item>
+            <item>The public IP address</item>
+            <item>A curl command to try</item>
+        </holds>
+        <calls>
+            <call method="POST" path="/api/public-address" />
+        </calls>
+    </page>
+    <page name="Settings" at="#settings">
+        <about>What the proxy and the web UI do.</about>
+        <holds>
+            <item>The proxy's own network, limits and domain</item>
+            <item>Export the database, the activity or the traffic</item>
+            <item>The web UI password, and this site map</item>
+        </holds>
+        <calls>
+            <call method="GET" path="/api/settings" />
+            <call method="POST" path="/api/settings/save" />
+            <call method="POST" path="/api/restart" />
+            <call method="GET" path="/api/export/…" />
+            <call method="POST" path="/api/password" />
+        </calls>
+    </page>
+    <page name="Site map" at="sitemap.html">
+        <about>This page, drawn from sitemap.xml.</about>
+        <holds>
+            <item>Every page above, with what it holds and what it calls</item>
+        </holds>
+        <calls />
+    </page>
+</sitemap>

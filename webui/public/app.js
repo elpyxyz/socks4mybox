@@ -1142,14 +1142,6 @@ setUpDialog(removeDialog, async () => {
   return error;
 });
 
-// The site map only pictures the web UI, so it asks the proxy for nothing and
-// has no form of its own to submit.
-const sitemapDialog = $("#sitemap-dialog");
-$("#show-sitemap").addEventListener("click", () => sitemapDialog.showModal());
-$("[data-cancel]", sitemapDialog).addEventListener("click", () =>
-  sitemapDialog.close(),
-);
-
 function point(across) {
   if (!state) return;
   pointed = Math.max(0, seconds - 1 - Math.floor(across * seconds));

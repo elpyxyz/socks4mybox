@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta
+            name="viewport"
+            content="width=device-width, initial-scale=1, viewport-fit=cover"
+        />
+        <meta name="theme-color" content="#0f1115" />
+        <title>Site map · SOCKS4MyBOX</title>
+        <link rel="icon" href="icon.svg" />
+        <link
+            rel="preload"
+            href="fonts/funnel-sans-latin.woff2"
+            as="font"
+            type="font/woff2"
+            crossorigin
+        />
+        <link rel="stylesheet" href="palette.css" />
+        <link rel="stylesheet" href="style.css" />
+        <script src="sitemap.js" type="module"></script>
+    </head>
+    <body>
+        <header class="map-header">
+            <img src="icon.svg" alt="" />
+            <h1>Site map</h1>
+            <a class="button quiet" href="index.html">Back to the web UI</a>
+            <p class="muted" id="note"></p>
+        </header>
+        <main id="sitemap-page">
+            <p class="error" role="alert"></p>
+            <div id="sitemap"></div>
+        </main>
+    </body>
+</html>
