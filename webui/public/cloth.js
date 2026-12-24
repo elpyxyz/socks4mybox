@@ -17,17 +17,38 @@ function roundUp(value) {
 
 /** Draw `history`, a list of [sent, received] bytes; return the scale used. */
 export function drawCloth(canvas, history) {
-  const { width } = canvas.getBoundingClientRect();
-  const seconds = Math.max(1, Math.min(history.length, Math.floor(width / STITCH)));
-  const visible = history.slice(-seconds);
+  const seconds = fitting(canvas.clientWidth, history.length);
+  return { perStitch: draw(canvas, history.slice(-seconds)), seconds };
+}
+
+/** Like drawCloth, in a frame that hides one more second on the left. If `moved`,
+    there is a new second, and the cloth glides there instead of jumping. */
+export function drawMovingCloth(frame, history, moved) {
+  const [canvas] = frame.children;
+  const seconds = fitting(frame.clientWidth, history.length - 1);
+  const stitch = frame.clientWidth / seconds;
+  canvas.style.width = `${frame.clientWidth + stitch}px`;
+  canvas.style.marginLeft = `${-stitch}px`;
+  const perStitch = draw(canvas, history.slice(-seconds - 1));
+  if (moved && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    for (const glide of canvas.getAnimations()) glide.cancel();
+    canvas.animate({ translate: [`${stitch}px`, "0px"] }, 1000);
+  }
+  return { perStitch, seconds };
+}
+
+const fitting = (width, available) => Math.max(1, Math.min(available, Math.floor(width / STITCH)));
+
+/** Draw each of `visible` as a column; return how many bytes a stitch is. */
+function draw(canvas, visible) {
   const perRow = visible.map(([sent, received]) => Math.max(received / ROWS_ABOVE, sent / (ROWS - ROWS_ABOVE)));
   const perStitch = roundUp(Math.max(100, ...perRow));
-  knit(canvas, seconds, (column, row) => {
+  knit(canvas, visible.length, (column, row) => {
     const [sent, received] = visible[column];
     if (row < ROWS_ABOVE) return ROWS_ABOVE - row <= Math.ceil(received / perStitch) ? ABOVE : PLAIN;
     return row - ROWS_ABOVE < Math.ceil(sent / perStitch) ? BELOW : PLAIN;
   });
-  return { perStitch, seconds };
+  return perStitch;
 }
 
 /** Fill the canvas with stitches; `yarn` names the color of each. */
