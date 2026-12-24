@@ -1007,6 +1007,32 @@ nav {
 
 /* Dialogs and messages */
 
+#sitemap-dialog {
+    width: min(58rem, 100% - 2rem);
+}
+#sitemap {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+}
+#sitemap article {
+    padding: 1rem;
+    border-radius: var(--round-field);
+    background: var(--surface-2);
+}
+#sitemap h3 {
+    margin: 0 0 0.25rem;
+}
+#sitemap p {
+    margin: 0 0 0.5rem;
+}
+#sitemap li {
+    padding: 0.5rem 0;
+}
+#sitemap ul.calls {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+}
 dialog {
     width: min(27rem, 100% - 2rem);
     max-height: calc(100dvh - 2rem);
