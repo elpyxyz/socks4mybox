@@ -387,6 +387,7 @@ class ControlServer:
             "sent": proxy.sent,
             "received": proxy.received,
             "history": list(self._history),
+            "open_without_users": proxy.open_without_users,
             "users": sorted(self._proxy.user_names, key=str.casefold),
             "connections": [
                 {

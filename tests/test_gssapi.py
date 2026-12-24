@@ -320,7 +320,11 @@ class LoginTests(GssapiTestCase):
                     stderr=subprocess.PIPE,
                 )  # fmt: skip
                 output, errors = await process.communicate()
-                if b"per-message authentication is not supported" in errors:
+                if (
+                    b"per-message authentication is not supported" in errors  # 8.5.0
+                    # 8.18.0 ignores the service name, and fails later on without that
+                    or b"Server rcmd/" in errors
+                ):
                     self.skipTest("this curl has a bug that breaks its GSSAPI login")
                 self.assertEqual(output, b"hello" if allowed else b"", errors)
 

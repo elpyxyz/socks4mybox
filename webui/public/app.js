@@ -300,6 +300,14 @@ function monogram(name) {
 function showUsers() {
   const section = $("#users");
   showSection(section, state.users.length > 0);
+  setText(
+    $(".empty", section),
+    state.open_without_users
+      ? "Programs on the proxy’s machine can use it without a login. Once you add a user, every program has to log in."
+      : "Nobody can use the proxy yet. Add a user to let the first program in.",
+  );
+  const open = state.open_without_users && !state.users.length;
+  $("#asks").hidden = open;
   $("ul", section).replaceChildren(
     ...state.users.map((name) => {
       const change = smallButton(
@@ -343,8 +351,7 @@ function showUsers() {
     "curl",
     "--proxy",
     `socks5h://${host}:${state.port}`,
-    "--proxy-user",
-    user,
+    ...(open ? [] : ["--proxy-user", user]),
     "https://example.com",
   ];
   $("#command").replaceChildren(
@@ -391,7 +398,7 @@ function show() {
   showTraffic();
   showConnections();
   ifChanged("events", state.events, showEvents);
-  ifChanged("users", state.users, showUsers);
+  ifChanged("users", [state.users, state.open_without_users], showUsers);
   showUse();
   showDays();
 }
@@ -633,6 +640,7 @@ function openUserDialog(name = null) {
 function openRemoveDialog(name) {
   removing = name;
   $("h2", removeDialog).textContent = `Remove ${name}?`;
+  $("#last-user").hidden = !state.open_without_users || state.users.length > 1;
   $(".error", removeDialog).textContent = "";
   removeDialog.showModal();
 }

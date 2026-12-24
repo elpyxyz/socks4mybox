@@ -140,6 +140,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "which is created if missing; needs --control-socket",
     )
     parser.add_argument(
+        "--published-host",
+        metavar="HOST",
+        help="address Docker makes the proxy reachable at, if that is not --host; with "
+        "--database, if only this machine can reach it, clients need no login until "
+        "there is a user",
+    )
+    parser.add_argument(
         "--control-socket-mode",
         type=_file_mode,
         default=0o600,
@@ -165,6 +172,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     if args.control_socket and not os.environ.get(PASSWORD_VARIABLE):
         parser.error(f"--control-socket needs a password in {PASSWORD_VARIABLE}")
 
+    args.local = _is_loopback(args.published_host or args.host)
     args.users = None
     if args.database:
         # Users come from there, and the web UI can add the first one.
@@ -233,6 +241,7 @@ async def _run(args: argparse.Namespace, database: Database | None) -> None:
         args.port,
         users=database.users() if database else args.users,
         gssapi=args.gssapi,
+        open_without_users=args.local,
         udp_ports=args.udp_ports,
         settings=args.settings,
     )

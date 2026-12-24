@@ -78,6 +78,18 @@ class ArgumentTests(unittest.TestCase):
             parse_args([*web_ui, "--users-file", "/nonexistent/users.txt"])
         self.assert_rejected("--users-file", "/nonexistent/users.txt")
 
+    def test_local_is_what_docker_publishes(self):
+        for argv, local in (
+            ([], True),
+            (["--host", "0.0.0.0", "--published-host", "127.0.0.1"], True),
+            (["--host", "0.0.0.0", "--published-host", "0.0.0.0"], False),
+            (["--published-host", "192.168.1.5"], False),
+            (["--host", "0.0.0.0"], False),
+        ):
+            with self.subTest(argv=argv):
+                args = parse_args([*argv, "--allow-anonymous"])
+                self.assertEqual(args.local, local)
+
     def test_gssapi_options_need_a_keytab(self):
         self.assert_rejected("--gssapi-principal", "alice@EXAMPLE.COM")
         self.assert_rejected("--gssapi-allow-unprotected")

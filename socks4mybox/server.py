@@ -115,7 +115,8 @@ class Socks5Server:
     With neither ``users`` nor ``gssapi`` anyone may connect. Otherwise clients
     must log in, with a username and password from ``users`` or through
     ``gssapi``, whichever of the two are set. A password can be given as it is, or
-    as a ``Secret``.
+    as a ``Secret``. If ``users`` is empty nobody can log in, but with
+    ``open_without_users`` anyone may connect until there is a user.
 
     Each UDP relay listens on a port of its own: one of ``udp_ports``, or any free
     port. Clients are told to send to ``udp_address`` of the settings, by default the
@@ -136,6 +137,7 @@ class Socks5Server:
         *,
         users: Mapping[str, str | Secret] | None = None,
         gssapi: GssapiLogin | None = None,
+        open_without_users: bool = False,
         handshake_timeout: float = 10,
         connect_timeout: float = 10,
         udp_ports: Sequence[int] | None = None,
@@ -154,6 +156,7 @@ class Socks5Server:
             }
         )
         self._gssapi = gssapi
+        self.open_without_users = open_without_users
         self._handshake_timeout = handshake_timeout
         self._connect_timeout = connect_timeout
         self._udp_ports = UdpPorts(udp_ports)
@@ -219,11 +222,23 @@ class Socks5Server:
     def user_names(self) -> set[str]:
         return {name.decode() for name in self._users or ()}
 
+    @property
+    def needs_login(self) -> bool:
+        if self._gssapi is not None:
+            return True
+        return self._users is not None and not (
+            self.open_without_users and not self._users
+        )
+
     def set_user(self, name: str, password: str) -> None:
-        """Add a user or change their password, ending what the old one opened."""
+        """Add a user or change their password, ending what the old one opened.
+
+        The first user also ends what was opened when nobody had to log in.
+        """
         self._users[name.encode()] = Secret(password=password)
         self._wrong_logins = LoginThrottle()
         self._disconnect_user(name)
+        self._disconnect_user(None)
 
     def remove_user(self, name: str) -> None:
         del self._users[name.encode()]
@@ -237,7 +252,7 @@ class Socks5Server:
         connection.task.cancel()
         return True
 
-    def _disconnect_user(self, name: str) -> None:
+    def _disconnect_user(self, name: str | None) -> None:
         for connection in self.connections.values():
             if connection.user == name:
                 connection.task.cancel()
@@ -313,9 +328,14 @@ class Socks5Server:
                 )
 
             def check_login() -> None:
-                if login is None or self._users.get(login[0]) is login[1]:
+                if login is not None:
+                    valid = self._users.get(login[0]) is login[1]
+                else:
+                    valid = username is not None or not self.needs_login
+                if valid:
                     return
-                # Removed or given a new password since logging in.
+                # The user was removed or given a new password since then, or the
+                # first one was added.
                 raise RequestError(Reply.NOT_ALLOWED, "login no longer valid")
 
             owner = client if username is None else username
@@ -493,7 +513,7 @@ class Socks5Server:
         if self._users is not None:
             accepted.append(Method.PASSWORD)
         offered = await protocol.read_methods(reader)
-        for method in accepted or [Method.NO_AUTH]:
+        for method in accepted if self.needs_login else [Method.NO_AUTH]:
             if method in offered:
                 writer.write(bytes([protocol.VERSION, method]))
                 await writer.drain()
