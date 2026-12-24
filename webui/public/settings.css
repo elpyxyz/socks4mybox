@@ -17,7 +17,7 @@ h3 { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.4; }
 }
 #proxy-settings { margin-top: 1rem; }
 /* Until the settings have loaded. */
-#proxy-settings[aria-busy="true"] .setting > :last-child { animation: pulse 0.6s 0.2s ease-in-out infinite alternate; }
+#proxy-settings[inert] .setting > :last-child { animation: pulse 0.6s 0.2s ease-in-out infinite alternate; }
 #proxy-settings .error { padding-bottom: 1rem; }
 #proxy-settings .actions { padding-top: 1.25rem; border-top: 1px solid var(--border); }
 textarea { display: block; min-height: 6rem; padding-block: 0.5rem; resize: vertical; }

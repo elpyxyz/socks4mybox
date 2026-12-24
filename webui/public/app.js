@@ -86,14 +86,20 @@ let seconds = 1; // how many the cloth shows
 let drawnAt = 0; // the proxy's time when the cloth last moved
 
 function showTraffic() {
+  const frame = $("#cloth");
+  const { clientWidth, clientHeight } = frame;
   const moved = state.now - drawnAt > 0.5;
   if (moved) drawnAt = state.now;
-  const drawn = drawMovingCloth($("#cloth"), state.history, moved);
-  seconds = drawn.seconds;
-  setText(
-    $("#scale"),
-    `The last ${counted(seconds, "second")}, one stitch is ${bytes(drawn.perStitch)}.`,
-  );
+  if (!clientWidth) return; // in the settings, or on a phone, in another view
+  const size = [clientWidth, clientHeight, devicePixelRatio];
+  ifChanged("cloth", [state.now, ...size], () => {
+    const drawn = drawMovingCloth(frame, state.history, moved);
+    seconds = drawn.seconds;
+    setText(
+      $("#scale"),
+      `The last ${counted(seconds, "second")}, one stitch is ${bytes(drawn.perStitch)}.`,
+    );
+  });
   showPointed();
 }
 
@@ -135,7 +141,7 @@ function showDays() {
   ifChanged("days", [days, width, height, devicePixelRatio], () => {
     const traffic = days.map(({ sent, received }) => [sent, received]);
     // Two stitches a day where there is room, so that they stay square.
-    const { perStitch } = drawCloth(
+    const perStitch = drawCloth(
       canvas,
       canvas.clientWidth < 600 ? traffic : traffic.flatMap((day) => [day, day]),
     );
@@ -463,6 +469,12 @@ for (const button of document.querySelectorAll("[data-copy]"))
 
 // Talking to the proxy
 
+/** Show one of the page's three screens. */
+function showScreen(shown) {
+  for (const name of ["loading", "login", "app"])
+    $(`#${name}`).hidden = name !== shown;
+}
+
 /** Nobody is logged in; `problem` says why that cannot change now. */
 function showLogin(problem = "") {
   clearTimeout(timer);
@@ -472,9 +484,7 @@ function showLogin(problem = "") {
   for (const dialog of document.querySelectorAll("dialog[open]"))
     dialog.close();
   settings.clear();
-  $("#loading").hidden = true;
-  $("#app").hidden = true;
-  $("#login").hidden = false;
+  showScreen("login");
   $("#login").classList.toggle("offline", problem !== "");
   setText($("#login .status"), problem ? "Not answering" : "Running");
   if (problem) $("#login .error").textContent = problem;
@@ -497,9 +507,7 @@ async function refresh() {
     state = answer;
     const returned =
       $("#app").hidden || $("#app").classList.contains("offline");
-    $("#loading").hidden = true;
-    $("#login").hidden = true;
-    $("#app").hidden = false;
+    showScreen("app");
     showOffline(false);
     if (returned && inSettings()) settings.load();
     show();
@@ -638,27 +646,24 @@ setUpDialog(removeDialog, async () => {
   return error;
 });
 
-function point(event) {
+function point(across) {
   if (!state) return;
-  const { left, width } = $("#cloth").getBoundingClientRect();
-  pointed = Math.max(
-    0,
-    seconds - 1 - Math.floor(((event.clientX - left) / width) * seconds),
-  );
+  pointed = Math.max(0, seconds - 1 - Math.floor(across * seconds));
   showPointed();
 }
-function pointDay(event) {
-  const { width } = event.target.getBoundingClientRect();
-  pointedDay = Math.max(
-    0,
-    Math.min(DAYS - 1, Math.floor((event.offsetX / width) * DAYS)),
-  );
+function pointDay(across) {
+  pointedDay = Math.max(0, Math.min(DAYS - 1, Math.floor(across * DAYS)));
   showDays();
 }
-function onPoint(canvas, move, leave) {
-  canvas.addEventListener("pointerdown", move);
-  canvas.addEventListener("pointermove", move);
-  canvas.addEventListener("pointerleave", leave);
+/** `move` gets how far across the node the pointer is, from 0 to 1. */
+function onPoint(node, move, leave) {
+  const track = ({ clientX }) => {
+    const { left, width } = node.getBoundingClientRect();
+    move((clientX - left) / width);
+  };
+  node.addEventListener("pointerdown", track);
+  node.addEventListener("pointermove", track);
+  node.addEventListener("pointerleave", leave);
 }
 onPoint($("#days canvas"), pointDay, () => {
   pointedDay = null;

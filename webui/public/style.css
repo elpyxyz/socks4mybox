@@ -25,6 +25,7 @@
     --control-small: 2.25rem; /* and of those in a list */
     /* The padding of the page. On a very wide screen it grows, so that lines stay readable. */
     --edge: max(clamp(2rem, 4vw, 4.5rem), (100vw - 88rem) / 2);
+    --tabs: 0rem; /* the height of the tabs, which only a phone has */
     --round: 0.875rem;
     --round-card: 1.5rem;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -150,7 +151,8 @@ button {
     touch-action: manipulation;
     background: var(--accent);
     border-color: var(--accent);
-    color: var(--accent-ink);
+    --ink: var(--accent-ink); /* of its words, and of the ring while it waits */
+    color: var(--ink);
     font-weight: 600;
     transition:
         background-color 0.12s,
@@ -159,7 +161,7 @@ button {
 button.quiet {
     background: transparent;
     border-color: var(--border);
-    color: var(--text);
+    --ink: var(--text);
     font-weight: 400;
 }
 button.small {
@@ -181,7 +183,6 @@ button:active {
     translate: 0 1px;
 }
 button:disabled {
-    opacity: 0.5;
     cursor: default;
 }
 input,
@@ -214,12 +215,13 @@ label {
 @media (max-width: 639px), (pointer: coarse) {
     :root {
         --control: 2.75rem;
-        --control-small: 2.75rem;
+        --control-small: var(--control);
     }
 }
 @media (max-width: 639px) {
     :root {
         --edge: clamp(1rem, 5.2vw, 1.5rem);
+        --tabs: 4rem;
     }
 }
 
@@ -760,7 +762,7 @@ nav {
         place-content: center;
         justify-items: center;
         gap: 0.15rem;
-        min-height: 4rem;
+        min-height: var(--tabs);
         border-top: 3px solid transparent;
         color: var(--text-muted);
         font-size: 0.8125rem;
@@ -798,8 +800,6 @@ dialog::backdrop {
 dialog,
 dialog::backdrop {
     opacity: 0;
-    transition: 0.18s ease-out allow-discrete;
-    transition-property: opacity, translate, overlay, display;
 }
 dialog {
     translate: 0 0.75rem;
@@ -839,7 +839,7 @@ dialog h2 {
     position: fixed;
     z-index: 1;
     left: 50%;
-    bottom: calc(1.25rem + env(safe-area-inset-bottom));
+    bottom: calc(1.25rem + var(--tabs) + env(safe-area-inset-bottom));
     translate: -50% 0;
     width: max-content;
     max-width: calc(100% - 2rem);
@@ -853,11 +853,6 @@ dialog h2 {
 .clipboard {
     position: fixed;
     opacity: 0;
-}
-@media (max-width: 639px) {
-    #toast {
-        bottom: calc(5.25rem + env(safe-area-inset-bottom));
-    }
 }
 
 /* Movement. What appears slides in: the cards of a view, a new connection, a message. */
@@ -888,19 +883,25 @@ dialog h2 {
         color: transparent;
     }
 }
-main section,
-#login .fields,
-#connections tbody tr {
-    animation: appear 0.3s ease-out;
-}
-#toast {
-    animation: fade 0.2s ease-out;
+@media (prefers-reduced-motion: no-preference) {
+    main section,
+    #login .fields,
+    #connections tbody tr {
+        animation: appear 0.3s ease-out;
+    }
+    #toast {
+        animation: fade 0.2s ease-out;
+    }
+    dialog,
+    dialog::backdrop {
+        transition: 0.18s ease-out allow-discrete;
+        transition-property: opacity, translate, overlay, display;
+    }
 }
 
 /* A button that waits for the proxy turns its words into a ring, unless the answer is quick. */
 button[aria-busy="true"] {
     position: relative;
-    opacity: 1;
     animation: blank 0s 0.2s forwards;
 }
 button[aria-busy="true"]::after {
@@ -908,26 +909,10 @@ button[aria-busy="true"]::after {
     position: absolute;
     width: 1.1em;
     height: 1.1em;
-    border: 2px solid var(--accent-ink);
+    border: 2px solid var(--ink);
     border-top-color: transparent;
     border-radius: 50%;
     animation:
         turn 0.7s linear infinite,
         fade 0.01s 0.2s backwards;
-}
-button.quiet[aria-busy="true"]::after {
-    border-color: transparent var(--text) var(--text);
-}
-
-@media (prefers-reduced-motion: reduce) {
-    main section,
-    #login .fields,
-    #connections tbody tr,
-    #toast {
-        animation: none;
-    }
-    dialog,
-    dialog::backdrop {
-        transition: none;
-    }
 }

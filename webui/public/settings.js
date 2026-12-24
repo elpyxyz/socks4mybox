@@ -50,11 +50,6 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
     );
   }
 
-  function setLoading(loading) {
-    form.ariaBusy = String(loading);
-    form.inert = loading;
-  }
-
   /** Get the settings, but leave the form alone if somebody is changing it. */
   async function load() {
     try {
@@ -66,7 +61,7 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
     $("#most").textContent = `${answer.most_connections} is the most the proxy has memory for.`;
     for (const field of form.querySelectorAll("[type=number]")) field.max = answer.most_connections;
     showDocker(answer.docker);
-    setLoading(false);
+    form.inert = false;
     if (unsaved()) return;
     fill(answer.settings);
     filled = JSON.stringify(read());
@@ -75,7 +70,7 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit }) {
   /** Forget what was typed, when nobody is logged in any more. */
   function clear() {
     filled = undefined;
-    setLoading(true);
+    form.inert = true;
     form.reset();
     passwordForm.reset();
     for (const error of [$(".error", form), $(".error", passwordForm)]) error.textContent = "";

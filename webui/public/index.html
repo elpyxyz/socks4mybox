@@ -11,6 +11,8 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="settings.css" />
     <script src="app.js" type="module"></script>
+    <link rel="modulepreload" href="cloth.js" />
+    <link rel="modulepreload" href="settings.js" />
   </head>
   <body>
     <div id="loading" role="status" aria-label="Loading"><img src="icon.svg" alt="" /><p>This is taking long. Try to reload the page. If that does not help, check that the proxy’s containers are running.</p></div>
@@ -108,7 +110,7 @@
             <section>
               <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#shield" /></svg><span>Proxy</span></h2>
               <p class="muted">Changes apply as soon as you save, to connections opened from then on. If you later change one in the .env file, that replaces it.</p>
-              <form id="proxy-settings" aria-busy="true" inert>
+              <form id="proxy-settings" inert>
                 <div class="setting" role="radiogroup" aria-labelledby="private-label" aria-describedby="private-note">
                   <div>
                     <h3 id="private-label">Your own network</h3>
