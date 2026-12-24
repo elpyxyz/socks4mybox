@@ -8,6 +8,7 @@ import tempfile
 
 from socks4mybox.control import ControlServer
 from socks4mybox.database import Database
+from socks4mybox.limits import Throttle
 from socks4mybox.users import check_user
 from tests.test_server import (
     PASSWORD_HELLO,
@@ -136,6 +137,21 @@ class ControlTests(ServerTestCase):
             await self.try_password("wrong")
         self.assertEqual((await self.try_password("wrong"))[0], 429)
         self.assertEqual((await self.try_password("Vr3xkQ9ztLm2yBw8nHc5"))[0], 200)
+
+    async def test_long_guesses_are_limited_too(self):
+        codes = [
+            (await self.try_password(f"Password12345678-{number}"))[0]
+            for number in range(105)
+        ]
+        self.assertEqual((codes.count(403), codes.count(429)), (100, 5))
+
+    async def test_long_guesses_from_made_up_addresses_are_limited_too(self):
+        self.control._wrong_in_total = Throttle(2)
+        codes = [
+            (await self.try_password(f"Password12345678-{n}", f"192.0.2.{n}"))[0]
+            for n in range(25)
+        ]
+        self.assertEqual((codes.count(403), codes.count(429)), (20, 5))
 
     async def test_socket_is_private_unless_told_otherwise(self):
         self.assertEqual(stat.S_IMODE(os.stat(self.socket).st_mode), 0o600)

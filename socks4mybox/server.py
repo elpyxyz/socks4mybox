@@ -532,7 +532,7 @@ class Socks5Server:
                 accepted = await self._matches(known, password)
                 # Counted by name too: others behind the same address keep their access.
                 if not accepted and not blocked and username in self._users:
-                    self._wrong_logins.failed(client, username)
+                    self._wrong_logins.failed(client, username, password)
         writer.write(bytes([protocol.LOGIN_VERSION, 0 if accepted else 1]))
         await writer.drain()
         if not accepted:

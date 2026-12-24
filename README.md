@@ -121,8 +121,8 @@ The colors are all in `webui/public/palette.css`, except the two in the logo,
 
 | What | Limit |
 | --- | --- |
-| Wrong passwords for one user from one address | 10 a minute, then that user is blocked from there for up to a minute |
-| Wrong passwords for the web UI from one visitor | the same, and 100 a minute from all visitors together; a browser that has logged in before is counted separately until the proxy restarts |
+| Wrong passwords for one user from one address | 10 a minute, or 100 for long ones (below), then that user is blocked from there for up to a minute |
+| Wrong passwords for the web UI from one visitor | the same, and ten times as many from all visitors together; a browser that has logged in before is counted separately until the proxy restarts |
 | Connections per user, and of all users together | 500 and 750 |
 | Time a finished connection waits for a program that stopped reading | 1 minute |
 | UDP ports per user | half of `UDP_PORTS` |
@@ -130,10 +130,10 @@ The colors are all in `webui/public/palette.css`, except the two in the logo,
 | Addresses tried for one host name | 8, of which 3 at once |
 | Memory and logs per container | 512 MB and 30 MB |
 
-A block after wrong passwords applies only to passwords that could be guessed:
-those with fewer than 16 characters or fewer than 10 different ones. Otherwise
-someone at your address could lock you out on purpose. So use long random passwords,
-such as those the web UI suggests, also for `UI_PASSWORD`.
+Someone at your address can lock you out on purpose by trying wrong passwords. Long
+ones, with 16 or more characters and at least 10 different ones, are counted
+separately and may be tried ten times as often, which makes that harder. So use long
+random passwords, such as those the web UI suggests, also for `UI_PASSWORD`.
 
 UDP itself carries no login, so someone at the same address as your program could
 pose as it. If the program announces the port it sends from, that port gets the
