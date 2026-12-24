@@ -22,6 +22,7 @@ from .local import Network
 from .protocol import Command, Method, ProtocolError, Reply, RequestError
 from .resolver import Address, Resolver
 from .udp import UdpRelay
+from .udp_ports import UdpPorts
 
 if sys.platform == "linux":
     import fcntl
@@ -134,7 +135,11 @@ class Socks5Server:
         self._gssapi = gssapi
         self._handshake_timeout = handshake_timeout
         self._connect_timeout = connect_timeout
-        self._udp_ports = udp_ports
+        self._udp_ports = UdpPorts(udp_ports)
+        # Leave some of a fixed range of ports for others.
+        self._relays_per_user = (
+            CONNECTIONS_PER_USER if udp_ports is None else max(1, len(udp_ports) // 2)
+        )
         self._udp_address = udp_address
         if udp_address and not allow_private:
             # It leads to this machine, though the system may not know, as in Docker.
@@ -163,6 +168,9 @@ class Socks5Server:
         self._server = await asyncio.start_server(
             self._serve_client, self._host, self._port, limit=CHUNK_SIZE // 2
         )
+        self._udp_ports.watch(
+            (sock.family, sock.getsockname()) for sock in self._server.sockets
+        )
 
     async def close(self) -> None:
         """Stop listening and end every open connection."""
@@ -171,6 +179,7 @@ class Socks5Server:
         for task in clients:
             task.cancel()
         await asyncio.gather(*clients, return_exceptions=True)
+        self._udp_ports.close()
         self._resolver.close()
 
     def set_user(self, name: str, password: str) -> None:
@@ -276,7 +285,7 @@ class Socks5Server:
                 ):
                     if command == Command.UDP_ASSOCIATE:
                         requested = host, port
-                        with self._relays.hold(owner, self._relays_per_user()):
+                        with self._relays.hold(owner, self._relays_per_user):
                             await self._serve_udp(
                                 reader, writer, peer, username, owner, check_login, requested
                             )
@@ -352,9 +361,6 @@ class Socks5Server:
         requested: tuple[str, int],
     ) -> None:
         client_host = writer.get_extra_info("peername")[0]
-        # The request may name the address the client will send from. Most leave it
-        # out, and behind a NAT it is wrong, so it counts only if the host is right.
-        claimed_port = requested[1] if requested[0] == client_host else 0
         connection = Connection(
             next(self._ids), peer, username, "", 0, asyncio.current_task(), udp=True
         )
@@ -372,7 +378,8 @@ class Socks5Server:
 
         relay = UdpRelay(
             client_host,
-            claimed_port,
+            requested,
+            self._udp_ports,
             self._resolver,
             owner,
             count_sent,
@@ -382,7 +389,7 @@ class Socks5Server:
         local = writer.get_extra_info("sockname")
         try:
             family = writer.get_extra_info("socket").family
-            await relay.open(family, local, self._udp_ports)
+            await relay.open(family, local)
             check_login()
             with self._track(connection):
                 log.info("%s: relaying UDP on port %d", peer, relay.port)
@@ -395,12 +402,6 @@ class Socks5Server:
                     pass
         finally:
             relay.close()
-
-    def _relays_per_user(self) -> int:
-        """Leave some of a fixed range of ports for others."""
-        if self._udp_ports is None:
-            return CONNECTIONS_PER_USER
-        return max(1, len(self._udp_ports) // 2)
 
     @contextlib.contextmanager
     def _track(self, connection: Connection) -> Iterator[None]:
