@@ -2,6 +2,7 @@ import { drawCloth, drawMovingCloth } from "./cloth.js";
 import { setUpSettings } from "./settings.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => root.querySelectorAll(selector);
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -170,6 +171,15 @@ function showDays() {
 // Rows are kept between updates so that a focused button stays focused.
 const rows = new Map();
 
+// A connection that used no login. A real user could be called Anonymous too,
+// so the placeholder is written in italics and says what it means.
+const ANONYMOUS = "Anonymous";
+const NO_LOGIN = "No login was used";
+
+// One row for each user, above their connections, and the groups folded away.
+const groups = new Map();
+const folded = new Set();
+
 /** A table cell; `label` stands in for the column's heading in narrow tables. */
 function cell(text, { label = "", className = "" } = {}, ...children) {
   const node = element("td", { textContent: text, className }, ...children);
@@ -204,6 +214,74 @@ function showSection(section, filled) {
   $("table, ul", section).hidden = !filled;
 }
 
+/** How a connection can be sorted on. Text sorts up, numbers down. */
+const ORDERS = {
+  time: { name: "Connection time", of: (c) => state.now - c.started },
+  from: { name: "From", text: (c) => c.client },
+  to: { name: "To", text: (c) => c.host || c.ip },
+  down: { name: "Down", of: (c) => c.received },
+  up: { name: "Up", of: (c) => c.sent },
+  speed: {
+    name: "Avg. speed",
+    // Under a second, an average says little and jumps about.
+    of: (c) => (c.received + c.sent) / Math.max(1, state.now - c.started),
+  },
+};
+// The newest connection has been open for the least time, so this order puts
+// it first, as the table did before it could be sorted.
+let sortBy = "time";
+let sortUp = true;
+
+/** Compares two connections the way the operator asked for. */
+function comparing() {
+  const order = ORDERS[sortBy];
+  const compare = order.text
+    ? (a, b) =>
+        order.text(a).localeCompare(order.text(b), undefined, { numeric: true })
+    : (a, b) => order.of(a) - order.of(b);
+  return (a, b) => (sortUp ? 1 : -1) * compare(a, b);
+}
+
+/** The connections, in the order the operator asked for. */
+function sorted(connections) {
+  return [...connections].sort(comparing());
+}
+
+/** The group a connection belongs to: its user, or the program's address. */
+function groupOf(connection) {
+  return connection.user ?? `\u0000${withoutPort(connection.client)}`;
+}
+
+/** Puts the groups and their rows in order, and says so on the headings. */
+function sortTable(section, byGroup) {
+  for (const heading of $$("th[data-sort]", section)) {
+    const sorted = heading.dataset.sort === sortBy;
+    heading.setAttribute(
+      "aria-sort",
+      sorted ? (sortUp ? "ascending" : "descending") : "none",
+    );
+    $("button", heading).dataset.arrow = sorted ? (sortUp ? "↑" : "↓") : "";
+  }
+  const body = $("tbody", section);
+  // A group comes where its first connection would have come on its own.
+  const compare = comparing();
+  const wanted = [];
+  for (const [key, list] of [...byGroup].sort(([, a], [, b]) =>
+    compare(sorted(a)[0], sorted(b)[0]),
+  )) {
+    wanted.push(groups.get(key));
+    if (folded.has(key)) continue;
+    for (const { id } of sorted(list)) {
+      const row = rows.get(id);
+      wanted.push(row, row.details);
+    }
+  }
+  // Moving a row takes focus off its buttons, so only move what has to move.
+  if (wanted.some((row, index) => body.children[index] !== row)) {
+    body.replaceChildren(...wanted);
+  }
+}
+
 function showConnections() {
   const { connections, now } = state;
   const section = $("#connections");
@@ -225,7 +303,7 @@ function showConnections() {
     if (!row) {
       row = connectionRow(connection);
       rows.set(connection.id, row);
-      $("tbody", section).prepend(row, row.details);
+      $("tbody", section).append(row, row.details);
     }
     const { host, ip, port, udp, sent, received } = connection;
     // Under a second, an average says little and jumps about.
@@ -241,7 +319,7 @@ function showConnections() {
     const values = row.details.querySelectorAll("dd");
     const texts = [
       connection.client,
-      connection.user ?? "No login",
+      connection.user ?? `${ANONYMOUS} (${NO_LOGIN.toLowerCase()})`,
       clock(connection.started),
       ip === host ? "Not sent by the program" : host,
       ip || "Not known yet",
@@ -251,7 +329,114 @@ function showConnections() {
     ];
     texts.forEach((text, index) => setText(values[index], text));
   }
+
+  const byGroup = new Map();
+  for (const connection of connections) {
+    const key = groupOf(connection);
+    byGroup.set(key, [...(byGroup.get(key) ?? []), connection]);
+  }
+  for (const [key, row] of groups) {
+    if (!byGroup.has(key)) {
+      row.remove();
+      groups.delete(key);
+      folded.delete(key);
+    }
+  }
+  for (const [key, list] of byGroup) {
+    let row = groups.get(key);
+    if (!row) {
+      row = groupRow(key, list[0]);
+      groups.set(key, row);
+    }
+    const add = (of) => list.reduce((sum, c) => sum + of(c), 0);
+    const [first, , time, down, up, speed] = row.cells;
+    const oldest = Math.max(...list.map((c) => now - c.started));
+    setText(first.lastChild, counted(list.length, "connection"));
+    setText(time, duration(oldest));
+    setText(down, bytes(add((c) => c.received)));
+    setText(up, bytes(add((c) => c.sent)));
+    setText(speed, rate(add((c) => c.received + c.sent) / Math.max(1, oldest)));
+    row.fold.textContent = folded.has(key) ? "Show" : "Hide";
+    row.fold.setAttribute("aria-expanded", !folded.has(key));
+  }
+  sortTable(section, byGroup);
 }
+
+/** The row above a user's connections, which folds them away. */
+function groupRow(key, connection) {
+  const anonymous = connection.user == null;
+  const name = element("span", { textContent: anonymous ? ANONYMOUS : key });
+  if (anonymous) {
+    name.className = "anonymous";
+    name.title = `${NO_LOGIN}, by ${withoutPort(connection.client)}`;
+  }
+  const whose = anonymous
+    ? `${ANONYMOUS.toLowerCase()} connections of ${withoutPort(connection.client)}`
+    : `the connections of ${key}`;
+  const fold = smallButton(
+    "Hide",
+    `Hide ${whose}`,
+    () => {
+      if (folded.has(key)) folded.delete(key);
+      else folded.add(key);
+      fold.setAttribute(
+        "aria-label",
+        `${folded.has(key) ? "Show" : "Hide"} ${whose}`,
+      );
+      showConnections();
+    },
+    true,
+  );
+  const number = (label) => cell("", { label, className: "number" });
+  const row = tableRow(
+    cell("", { label: "User" }, name, element("small")),
+    cell(""),
+    number("Connection time"),
+    number("Down"),
+    number("Up"),
+    number("Avg. speed"),
+    cell("", {}, fold),
+  );
+  row.className = "group";
+  row.fold = fold;
+  return row;
+}
+
+/** The headings and, where they are hidden, the Sort by controls. */
+function setUpSorting() {
+  const section = $("#connections");
+  for (const heading of $$("th[data-sort]", section)) {
+    const { sort } = heading.dataset;
+    const button = element("button", {
+      className: "sort",
+      textContent: heading.textContent.trim(),
+    });
+    button.addEventListener("click", () => {
+      sortUp = sort === sortBy ? !sortUp : !ORDERS[sort].of;
+      sortBy = sort;
+      $("#sort-by").value = sortBy;
+      showConnections();
+    });
+    heading.replaceChildren(button);
+  }
+  const select = $("#sort-by");
+  select.replaceChildren(
+    ...Object.entries(ORDERS).map(([key, { name }]) =>
+      element("option", { value: key, textContent: name }),
+    ),
+  );
+  select.value = sortBy;
+  select.addEventListener("change", () => {
+    sortBy = select.value;
+    sortUp = !ORDERS[sortBy].of;
+    showConnections();
+  });
+  $("#sort-other-way").addEventListener("click", () => {
+    sortUp = !sortUp;
+    showConnections();
+  });
+}
+setUpSorting();
 
 const DETAILS = [
   "Program’s address",
@@ -303,16 +488,22 @@ function connectionRow(connection) {
   );
   toggle.setAttribute("aria-expanded", "false");
   toggle.setAttribute("aria-controls", details.id);
-  const lines = (first = "", second = "") => [
-    element("span", { textContent: first }),
-    element("small", { textContent: second }),
-  ];
+  const lines = (first = "", second = "", { anonymous = false } = {}) => {
+    const below = element("small", { textContent: second });
+    if (anonymous) {
+      below.className = "anonymous";
+      below.title = NO_LOGIN;
+    }
+    return [element("span", { textContent: first }), below];
+  };
   const number = (label) => cell("", { label, className: "number" });
   const row = tableRow(
     cell(
       "",
       { label: "From" },
-      ...lines(withoutPort(connection.client), connection.user ?? ""),
+      ...lines(withoutPort(connection.client), connection.user ?? ANONYMOUS, {
+        anonymous: connection.user == null,
+      }),
     ),
     cell("", {}, ...lines()),
     number("Connection time"),
@@ -345,6 +536,14 @@ function describe(event) {
   return cell(`${event.target}, open for ${duration(event.seconds)}`);
 }
 
+/** The user of an event, or Anonymous where nobody logged in. */
+function anonymously(user) {
+  if (user != null) return cell(user);
+  const node = cell(ANONYMOUS, { className: "anonymous" });
+  node.title = NO_LOGIN;
+  return node;
+}
+
 function showEvents() {
   const section = $("#activity");
   showSection(section, state.events.length > 0);
@@ -353,7 +552,7 @@ function showEvents() {
       const moved = event.kind === "closed";
       return tableRow(
         describe(event),
-        cell(event.user ?? ""),
+        anonymously(event.user),
         cell(event.client),
         cell(moved ? bytes(event.received) : "", {
           label: "Received",
