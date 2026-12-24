@@ -177,6 +177,7 @@ case "$*" in
 *"restart /data take"*) cat request ;;
 *"restart /data finish"*) shift 9; printf '%s|' "$@" >finished ;;
 *" up "*) cp .env "env-$(grep -c ' up ' calls)"
+    if [ "$STOPPED" ]; then touch .stopped; fi
     if grep -q "$FAIL_WITH" .env; then echo "caddy-1 (7bd0f680ba1eb62d): port is taken"; exit 1; fi ;;
 esac
 """
@@ -192,8 +193,7 @@ class ScriptTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
-        (self.folder / "deploy").mkdir()
-        shutil.copy(SCRIPT, self.folder / "deploy")
+        shutil.copytree(SCRIPT.parent, self.folder / "deploy")
         docker = self.folder / "docker"
         docker.write_text(FAKE_DOCKER)
         docker.chmod(0o755)
@@ -201,13 +201,14 @@ class ScriptTests(unittest.TestCase):
         self.env.write_text(self.ENV)
         self.env.chmod(0o600)
 
-    def run_script(self, request, fail_with="^$"):
+    def run_script(self, request, fail_with="^$", stopped=""):
         (self.folder / "request").write_text(request)
         return subprocess.run(
             [self.folder / "deploy" / SCRIPT.name],
             env={
                 "PATH": f"{self.folder}:{os.environ['PATH']}",
                 "FAIL_WITH": fail_with,
+                "STOPPED": stopped,
             },
             capture_output=True,
             text=True,
@@ -236,6 +237,11 @@ class ScriptTests(unittest.TestCase):
         self.assertEqual(self.env.read_text(), self.ENV)
         self.assertEqual((self.folder / "env-2").read_text(), self.ENV)
         self.assertIn("caddy-1: port is taken", (self.folder / "finished").read_text())
+
+    def test_does_not_start_again_what_was_stopped_meanwhile(self):
+        self.run_script(REQUEST, fail_with="proxy.example.com", stopped="yes")
+        self.assertEqual(self.env.read_text(), self.ENV)
+        self.assertFalse((self.folder / "env-2").exists())
 
     def test_does_not_trust_the_container(self):
         requests = [f"UI_DOMAIN={domain}\nPROXY_MEMORY=512\n" for domain in BAD_DOMAINS]

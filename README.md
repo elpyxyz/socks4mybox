@@ -20,7 +20,7 @@ Then start it in one of two ways:
 
 | | Docker | Plain Python |
 | --- | --- | --- |
-| **Command** | `./deploy/run-docker.sh` | `./deploy/run-python.sh` |
+| **Command** | `./deploy/install.sh` | `./deploy/run-python.sh` |
 | **Needs** | Docker 25+ with Compose | Python 3.12+ |
 | **Web UI** | yes | no |
 | **Runs** | in the background | until you press Ctrl+C |

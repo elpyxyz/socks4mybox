@@ -12,9 +12,10 @@
 
 - **The web UI is plain HTTP without `UI_DOMAIN`.** Do not open `UI_BIND` on a network
   you do not trust.
-- **`deploy/apply-settings.sh --watch` lets whoever logs in to the web UI change its
-  domain and the proxy's memory limit, and restart both.** It takes nothing else from
-  the web UI, which has no access to Docker or the rest of the machine.
+- **Whoever logs in to the web UI can change its domain and the proxy's memory limit,
+  and restart both.** A helper that `install.sh` sets up on the machine does this. It
+  takes nothing else from the web UI, which has no access to Docker or the rest of the
+  machine. `./deploy/install.sh --without-helper` leaves it out.
 - **Docker bypasses host firewalls** such as `ufw` for the ports it publishes.
 - **Before version 28, Docker also let other machines on the same local network reach
   ports that are only open on `127.0.0.1`.** With an older one, add a user.

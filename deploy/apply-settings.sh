@@ -5,18 +5,17 @@
 #   ./deploy/apply-settings.sh           applies what is waiting, then ends
 #   ./deploy/apply-settings.sh --watch   keeps running and applies every change
 #
+# deploy/install.sh sets up the second one to run in the background.
+#
 # Docker gives control of the whole machine, so the web UI has no access to it. It
 # can only ask this script, which takes nothing but a valid domain and memory limit.
 # If the containers do not start with them, the old .env comes back.
 set -eu
 
 cd "$(dirname "$0")/.."
+. ./deploy/common.sh
 
 say() { echo "apply-settings.sh: $*"; }
-fail() {
-    say "$*" >&2
-    exit 1
-}
 
 case ${1:-} in
 '') action=take ;;
@@ -24,15 +23,9 @@ case ${1:-} in
 *) fail "the only option is --watch" ;;
 esac
 
-docker info >/dev/null 2>&1 ||
-    fail "cannot reach Docker. Start it, or run this script with sudo if your user may not use it."
-[ -e .env ] || fail "there is no .env. Run ./deploy/run-docker.sh first."
+need_env
 
 ask() { docker compose exec -T proxy python -m socks4mybox.restart /data "$@" </dev/null; }
-
-start() {
-    docker compose up -d --force-recreate --remove-orphans --wait --wait-timeout 180 2>&1
-}
 
 # Whether $1 as a whole matches the pattern $2.
 matches() {
@@ -70,7 +63,7 @@ apply() {
     before=$(cat .env)
     set_value UI_DOMAIN "$domain"
     set_value PROXY_MEMORY "$memory"
-    if output=$(start); then
+    if output=$(start --force-recreate 2>&1); then
         ask finish "$request" || true
         say "done"
         return
@@ -79,7 +72,11 @@ apply() {
     printf '%s\n' "$output" >&2
     say "that failed, so the old settings come back" >&2
     printf '%s\n' "$before" >.env
-    start >&2 || say "the old settings did not start either. See: docker compose logs" >&2
+    if [ -e .stopped ]; then
+        say "but the proxy stays stopped, as stop.sh was used meanwhile" >&2
+        return 1
+    fi
+    start --force-recreate >&2 || say "the old settings did not start either. See: docker compose logs" >&2
     # Without the long ids of containers.
     reason=$(printf '%s\n' "$output" | tail -n 1 | sed 's/ *([0-9a-f]\{12,\})//g')
     ask finish "$request" "The containers did not start with these settings, so the old ones are back. Docker said: $reason" || true
@@ -87,16 +84,36 @@ apply() {
 }
 
 if [ "$action" = take ]; then
-    request=$(ask take) || fail "the proxy is not running. Start it with ./deploy/run-docker.sh"
+    need_docker
+    request=$(ask take) || fail "the proxy is not running. Start it with ./deploy/run.sh"
     [ -n "$request" ] || fail "nothing is waiting. Choose the settings in the web UI first."
     apply "$request"
     exit
 fi
 
-say "waiting for changes from the web UI. Press Ctrl+C to stop."
+# When the machine starts, Docker may take longer than this.
+until docker info >/dev/null 2>&1; do
+    [ -n "${waiting:-}" ] || say "waiting for Docker"
+    waiting=yes
+    sleep 5
+done
+
+# Only one can watch: the last one started. install.sh removes this file to end it.
+echo $$ >.helper
+
+say "waiting for changes from the web UI"
 while :; do
-    if ! request=$(ask wait); then
-        sleep 5 # the proxy is not running
+    if request=$(ask wait 2>/dev/null); then
+        up=yes
+    else
+        [ -z "${up:-}" ] || say "the proxy is not running"
+        up=
+        request=
+        sleep 5
+    fi
+    if [ "$(cat .helper 2>/dev/null)" != $$ ]; then
+        say "ending, as another one has started or this was removed"
+        exit
     elif [ -n "$request" ]; then
         apply "$request" || sleep 1
     fi

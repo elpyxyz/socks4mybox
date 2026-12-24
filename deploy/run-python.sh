@@ -3,7 +3,7 @@
 #
 #   ./deploy/run-python.sh
 #
-# There is nothing to install, and no web UI: that comes with run-docker.sh.
+# There is nothing to install, and no web UI: that comes with install.sh.
 # Options go to the proxy, such as --port 1081; --help lists them. If there is a
 # users.txt in the checkout, with one username:password per line, clients must log in.
 set -eu
