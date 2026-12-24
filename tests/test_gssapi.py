@@ -27,6 +27,7 @@ from socks4mybox.gssapi_login import GssapiLogin
 
 GSSAPI_HELLO = b"\x05\x01\x01"
 ABORT = b"\x01\xff"
+ASSOCIATE = ipv4_request(0, "0.0.0.0", command=3)
 AUTHENTICATE, PROTECTION, DATA = 1, 2, 3
 
 
@@ -161,6 +162,26 @@ class TunnelTests(GssapiTestCase):
         reply = await self.receive(stream, context, 10)
         self.assertEqual(reply[:2], b"\x05\x05")
         await self.assert_closed(stream)
+
+
+class UdpTests(GssapiTestCase):
+    async def test_refused_when_datagrams_would_need_protection(self):
+        proxy = await self.start_gssapi_proxy()
+        for level in (1, 2):
+            with self.subTest(level=level):
+                stream, context = await self.authenticate(proxy)
+                await self.agree(stream, context, level)
+                self.send(stream, context, ASSOCIATE, level == 2)
+                reply = await self.receive(stream, context, 10, level == 2)
+                self.assertEqual(reply[:2], b"\x05\x07")
+                await self.assert_closed(stream)
+
+    async def test_works_for_clients_that_agreed_on_no_protection(self):
+        proxy = await self.start_gssapi_proxy(allow_unprotected=True)
+        stream, context = await self.authenticate(proxy)
+        await self.agree(stream, context, 0)
+        reply = await self.exchange(stream, ASSOCIATE, 10)
+        self.assertEqual(reply[:2], b"\x05\x00")
 
 
 class TamperingTests(GssapiTestCase):

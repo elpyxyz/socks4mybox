@@ -162,9 +162,10 @@ curl 8.5.0, which Ubuntu 24.04 ships, has a bug that makes this fail on its side
 | --- | --- |
 | `CONNECT` (TCP) | yes |
 | `UDP ASSOCIATE` | yes, except fragments, which RFC 1928 makes optional |
+| `UDP ASSOCIATE` after a signed or encrypted GSSAPI login | no, answered with "command not supported" |
 | IPv4, IPv6 and host name targets | yes |
 | No authentication, username/password (RFC 1929) | yes |
-| `BIND`, `UDP ASSOCIATE` | no, answered with "command not supported" |
+| `BIND` | no, answered with "command not supported" |
 | GSSAPI authentication (RFC 1961) | optional, Kerberos only |
 
 RFC 1928 requires servers to support GSSAPI, so the proxy meets that point only
