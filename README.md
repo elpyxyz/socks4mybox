@@ -130,7 +130,8 @@ pip install '.[gssapi]'
 
 Anyone who can get a ticket for that service may log in. To name who may, add
 `--gssapi-principal alice@EXAMPLE.COM`, once per person. Clients that neither sign nor
-encrypt their traffic, such as curl, also need `--gssapi-allow-unprotected`.
+encrypt their traffic also need `--gssapi-allow-unprotected`. The Kerberos login of
+curl itself is broken in at least 8.5.0 and 8.18.0, which Ubuntu 24.04 and 26.04 ship.
 
 ## Security
 
