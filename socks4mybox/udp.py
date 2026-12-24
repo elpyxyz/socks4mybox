@@ -27,6 +27,9 @@ NAME_LIFETIME = 60
 NAMES_KEPT = 256
 LOOKUPS_AT_ONCE = 4
 WAITING_BYTES = 256 * 1024
+# What keeping a datagram takes besides its payload, which may be empty.
+WAITING_OVERHEAD = 128
+LOOKUP_TIMEOUT = 10
 
 
 class _Endpoint(asyncio.DatagramProtocol):
@@ -138,14 +141,14 @@ class UdpRelay:
             self._send(*address, port, payload)
         elif (known := self._names.get(host)) and known[2] > now:
             self._send(known[0], known[1], port, payload)
-        elif self._waiting_bytes + len(payload) > WAITING_BYTES:
+        elif self._waiting_bytes + _size_waiting(payload) > WAITING_BYTES:
             return
         elif host in self._waiting:
             self._waiting[host].append((port, payload))
-            self._waiting_bytes += len(payload)
+            self._waiting_bytes += _size_waiting(payload)
         elif len(self._waiting) < LOOKUPS_AT_ONCE:
             self._waiting[host] = [(port, payload)]
-            self._waiting_bytes += len(payload)
+            self._waiting_bytes += _size_waiting(payload)
             lookup = asyncio.create_task(self._look_up(host))
             self._lookups.add(lookup)
             lookup.add_done_callback(self._lookups.discard)
@@ -155,13 +158,14 @@ class UdpRelay:
 
     async def _look_up(self, host: str) -> None:
         try:
-            found = await self._resolver.look_up(host, self._owner)
+            async with asyncio.timeout(LOOKUP_TIMEOUT):
+                found = await self._resolver.look_up(host, self._owner)
         except (OSError, ValueError, RequestError) as error:
             log.debug("datagrams to %r dropped: %s", host, error)
             return
         finally:
             waiting = self._waiting.pop(host)
-            self._waiting_bytes -= sum(len(payload) for _, payload in waiting)
+            self._waiting_bytes -= sum(_size_waiting(payload) for _, payload in waiting)
         for family, address in found:
             if family in self._outside:
                 if len(self._names) >= NAMES_KEPT:
@@ -182,6 +186,10 @@ class UdpRelay:
         if self._client:
             _send(self._inside, protocol.encode_datagram(*source[:2], data), self._client)
             self._count_received(len(data))
+
+
+def _size_waiting(payload: bytes) -> int:
+    return len(payload) + WAITING_OVERHEAD
 
 
 def _bind(family: int, address: tuple, ports: Sequence[int] | None) -> socket.socket:

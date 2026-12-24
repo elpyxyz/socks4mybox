@@ -210,6 +210,7 @@ class ProtectedWriter:
         self.drain = writer.drain
         self.write_eof = writer.write_eof
         self.get_extra_info = writer.get_extra_info
+        self.transport = writer.transport
 
     def write(self, data: bytes) -> None:
         for start in range(0, len(data), self._limit):

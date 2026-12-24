@@ -27,6 +27,7 @@ services:
       # Programs cannot reach the container's own address, only the published one.
       - --udp-address=${UDP_ADDRESS:-${SOCKS_BIND:-127.0.0.1}}
       - --private-network=${PRIVATE_NETWORK:-block}
+      - --block-networks=${BLOCK_NETWORKS:-}
       - --users-file=/data/users.txt
       - --control-socket=/run/socks4mybox/control.sock
     environment:
