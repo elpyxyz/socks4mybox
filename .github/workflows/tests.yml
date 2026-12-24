@@ -53,7 +53,7 @@ jobs:
           kill $!
       - name: Docker
         run: |
-          ./deploy/install.sh
+          ./deploy/install.sh --without-pull
           $FETCH socks5h://127.0.0.1:1080 https://example.com
       - name: The web UI, with a visitor who claims a new address for every guess
         run: |
@@ -86,11 +86,11 @@ jobs:
           exit 1
       - name: Docker as root, with a system service, and without the helper
         run: |
-          ./deploy/install.sh --without-helper
+          ./deploy/install.sh --without-pull --without-helper
           test ! -e .helper
-          sudo ./deploy/install.sh
+          sudo ./deploy/install.sh --without-pull
           systemctl is-active socks4mybox-helper
-          sudo ./deploy/install.sh --without-helper
+          sudo ./deploy/install.sh --without-pull --without-helper
           if systemctl is-active socks4mybox-helper; then exit 1; fi
       - name: Stop, build, run and restart
         run: |
@@ -106,7 +106,7 @@ jobs:
       - name: Docker again, open to other machines but without users
         run: |
           sed -i 's/^SOCKS_BIND=.*/SOCKS_BIND=0.0.0.0/' .env
-          ./deploy/install.sh
+          ./deploy/install.sh --without-pull
           if curl -sS --max-time 20 -o /dev/null --proxy socks5h://127.0.0.1:1080 https://example.com; then
             echo "The proxy let in a program without a login."
             exit 1
