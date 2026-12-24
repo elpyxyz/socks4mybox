@@ -11,7 +11,7 @@ This starts the proxy and a web UI where you add users, watch traffic and end
 connections.
 
 ```sh
-./deploy/install.sh
+./deploy/install-docker.sh
 ```
 
 It needs Docker with Compose. The first run creates `.env` with a random password
@@ -177,10 +177,12 @@ the proxy can, and others on the machine could connect to one as well.
 ## Run it without Docker
 
 ```sh
-python3 -m socks4mybox
+./deploy/run-python.sh
 ```
 
-This listens on `127.0.0.1:1080`, for programs on the same machine only. Try it:
+This needs only Python 3.12 or newer, and runs the proxy until you press Ctrl+C. It
+has no web UI and remembers nothing. It listens on `127.0.0.1:1080`, for programs on
+the same machine only. Try it:
 
 ```sh
 curl --proxy socks5h://127.0.0.1:1080 https://example.com
@@ -190,12 +192,12 @@ curl --proxy socks5h://127.0.0.1:1080 https://example.com
 
 ### Serve other machines
 
-Put one `username:password` per line in a file, keep that file private, and point
-the proxy at it:
+Put one `username:password` per line in `users.txt` next to this README, and keep
+that file private. The script uses it if it is there:
 
 ```sh
 chmod 600 users.txt
-python3 -m socks4mybox --host 0.0.0.0 --users-file users.txt
+./deploy/run-python.sh --host 0.0.0.0
 ```
 
 Without a users file the proxy refuses to listen beyond the local machine,
@@ -219,7 +221,8 @@ notice who tries ports they were not given.
 The database belongs to the web UI: without `--control-socket` the proxy uses the
 users file as it is, and remembers nothing.
 
-Run `python3 -m socks4mybox --help` for all options.
+The script passes its options on to `python3 -m socks4mybox`, which you can also run
+yourself. Add `--help` to see them all.
 
 ### Kerberos logins (GSSAPI)
 

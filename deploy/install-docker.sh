@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts the proxy and its web UI with Docker Compose, from this checkout:
 #
-#   ./deploy/install.sh
+#   ./deploy/install-docker.sh
 #
 # The first run creates .env with a random UI_PASSWORD. Later runs keep .env, the
 # users and the rest of the data, and rebuild and restart what has changed.
@@ -10,7 +10,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 fail() {
-    echo "install.sh: $*" >&2
+    echo "install-docker.sh: $*" >&2
     exit 1
 }
 
