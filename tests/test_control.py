@@ -13,6 +13,7 @@ from socks4mybox.public_address import PublicAddress
 from socks4mybox.database import Database
 from socks4mybox.limits import LoginThrottle
 from socks4mybox.passwords import Secret
+from socks4mybox.server import Usage
 from socks4mybox.users import check_user
 from tests.test_public_address import answering
 from tests.test_server import NO_AUTH_HELLO, ServerTestCase, free_port, ipv4_request
@@ -98,6 +99,7 @@ class ControlTests(ControlTestCase):
             "logout",
             "users/save",
             "users/remove",
+            "users/days",
             "connections/close",
             "settings/save",
             "password",
@@ -372,6 +374,19 @@ class ControlTests(ControlTestCase):
         self.assertEqual(len(after["events"]), 2)
         for key in ("users", "events", "days", "usage"):
             self.assertEqual(after[key], before[key], key)
+
+    async def test_the_days_of_one_user(self):
+        await self.log_in()
+        self.database.record("2026-12-23", {"alice": Usage(1, 2, 3)}, None)
+        self.database.record("2026-12-24", {None: Usage(4, 5, 6)}, None)
+        for name, days in (
+            ("alice", [{"day": "2026-12-23", "opened": 1, "sent": 2, "received": 3}]),
+            ("nobody", []),
+        ):
+            with self.subTest(name=name):
+                status, _, answer = await self.call("users/days", {"name": name})
+                self.assertEqual((status, answer), (200, {"days": days}))
+        self.assertEqual((await self.call("users/days", {}))[0], 400)
 
     async def test_traffic_is_kept_until_it_can_be_saved(self):
         await self.open_connection(await self.start_echo())

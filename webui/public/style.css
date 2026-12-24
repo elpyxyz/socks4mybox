@@ -759,22 +759,22 @@ tr.details button {
     }
 }
 
-#days canvas {
+.days canvas {
     display: block;
     width: 100%;
     aspect-ratio: 60 / 17;
     border-radius: var(--round);
     touch-action: pan-y;
 }
-#days p {
+.days p {
     margin-top: 0.75rem;
 }
-#days p span {
+.days p span {
     display: inline-block;
     margin-right: 0.6rem;
 }
 @container (max-width: 599px) {
-    #days canvas {
+    .days canvas {
         aspect-ratio: 30 / 17;
     }
 }

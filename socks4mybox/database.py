@@ -200,6 +200,18 @@ class Database:
             for day, opened, sent, received in reversed(rows)
         ]
 
+    def user_days(self, user: str) -> list[dict]:
+        """All days kept on which this user had traffic, oldest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT day, opened, sent, received FROM traffic WHERE user = ? ORDER BY day",
+                (user,),
+            ).fetchall()
+        return [
+            {"day": day, "opened": opened, "sent": sent, "received": received}
+            for day, opened, sent, received in rows
+        ]
+
     def usage(self) -> dict[str, dict]:
         """Traffic of each user over all days kept, including removed users."""
         with self._lock:

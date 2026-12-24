@@ -64,6 +64,11 @@ class DatabaseTests(DatabaseTestCase):
             [(day["day"], day["opened"], day["sent"]) for day in database.days()],
             [("2026-12-23", 1, 1), ("2026-12-24", 3, 130)],
         )
+        self.assertEqual(
+            [(day["day"], day["opened"], day["sent"]) for day in database.user_days("alice")],
+            [("2026-12-23", 1, 1), ("2026-12-24", 2, 30)],
+        )
+        self.assertEqual(database.user_days("bob"), [])
         usage = database.usage()
         self.assertEqual((usage["alice"]["sent"], usage[""]["sent"]), (31, 100))
 

@@ -19,9 +19,11 @@
         <link rel="stylesheet" href="palette.css" />
         <link rel="stylesheet" href="style.css" />
         <link rel="stylesheet" href="settings.css" />
+        <link rel="stylesheet" href="user.css" />
         <script src="app.js" type="module"></script>
         <link rel="modulepreload" href="cloth.js" />
         <link rel="modulepreload" href="settings.js" />
+        <link rel="modulepreload" href="user.js" />
     </head>
     <body>
         <div id="loading" role="status" aria-label="Loading">
@@ -164,7 +166,7 @@
                                 <tbody role="rowgroup"></tbody>
                             </table>
                         </section>
-                        <section id="days" data-in="activity" hidden>
+                        <section id="days" class="days" data-in="activity" hidden>
                             <h2>
                                 <svg class="icon" aria-hidden="true">
                                     <use href="icons.svg#days" /></svg
@@ -304,6 +306,129 @@
                                     ><span>Copy</span>
                                 </button>
                             </div>
+                        </section>
+                    </div>
+                </div>
+            </main>
+
+            <main id="user">
+                <div class="who">
+                    <span class="monogram" aria-hidden="true"></span>
+                    <div>
+                        <h2 id="user-name" tabindex="-1"></h2>
+                        <p class="muted"></p>
+                    </div>
+                    <div class="actions">
+                        <button id="user-change">Change password</button>
+                        <button id="user-remove" class="quiet">Remove</button>
+                    </div>
+                </div>
+                <div class="work">
+                    <div class="lists">
+                        <section id="user-connections">
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#now" /></svg
+                                ><span></span>
+                            </h2>
+                            <p class="empty">
+                                Programs that use this login show up here while
+                                they are connected.
+                            </p>
+                            <table role="table">
+                                <thead role="rowgroup">
+                                    <tr role="row">
+                                        <th role="columnheader">
+                                            To
+                                        </th>
+                                        <th role="columnheader">
+                                            From
+                                        </th>
+                                        <th role="columnheader" class="number">
+                                            Connection time
+                                        </th>
+                                        <th role="columnheader" class="number">
+                                            Down
+                                        </th>
+                                        <th role="columnheader" class="number">
+                                            Up
+                                        </th>
+                                        <td role="cell"></td>
+                                    </tr>
+                                </thead>
+                                <tbody role="rowgroup"></tbody>
+                            </table>
+                        </section>
+                        <section id="user-days" class="days" hidden>
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#days" /></svg
+                                ><span>The last 30 days</span>
+                            </h2>
+                            <canvas aria-hidden="true"></canvas>
+                            <p class="muted">
+                                <span class="when"></span
+                                ><span class="key received"></span
+                                ><span class="key sent"></span
+                                ><span class="opened"></span
+                                ><span class="scale"></span>
+                            </p>
+                        </section>
+                        <section id="user-activity">
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#activity" /></svg
+                                ><span>Recent activity</span>
+                            </h2>
+                            <p class="empty">
+                                Nothing of this user is among the latest events
+                                the proxy keeps.
+                            </p>
+                            <table role="table">
+                                <thead role="rowgroup">
+                                    <tr role="row">
+                                        <th role="columnheader">
+                                            What happened
+                                        </th>
+                                        <th role="columnheader">
+                                            From
+                                        </th>
+                                        <th role="columnheader" class="number">
+                                            Received
+                                        </th>
+                                        <th role="columnheader" class="number">
+                                            Sent
+                                        </th>
+                                        <th role="columnheader" class="number">
+                                            Time
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody role="rowgroup"></tbody>
+                            </table>
+                        </section>
+                    </div>
+                    <div class="panel">
+                        <section id="user-totals">
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#total" /></svg
+                                ><span>In the last year</span>
+                            </h2>
+                            <dl></dl>
+                        </section>
+                        <section id="user-addresses">
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#connect" /></svg
+                                ><span>Used from</span>
+                            </h2>
+                            <p class="muted">
+                                The addresses in the open connections and the
+                                recent activity.
+                            </p>
+                            <p class="empty">None yet.</p>
+                            <ul></ul>
                         </section>
                     </div>
                 </div>
