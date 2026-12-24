@@ -7,4 +7,5 @@ cd "$(dirname "$0")/.."
 
 need_docker
 need_env
+docker compose build
 start --force-recreate || fail "the restart failed. The reason is above, or in: docker compose logs"
