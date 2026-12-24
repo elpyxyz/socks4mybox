@@ -164,7 +164,7 @@ function showConnections() {
   const { connections, now } = state;
   const section = $("#connections");
   showSection(section, connections.length > 0);
-  setText($("h2", section), `${connections.length ? counted(connections.length, "connection") : "No connections"} open`);
+  setText($("h2 span", section), `${connections.length ? counted(connections.length, "connection") : "No connections"} open`);
   const open = new Set(connections.map(({ id }) => id));
   for (const [id, row] of rows) {
     if (!open.has(id)) {
@@ -235,6 +235,13 @@ function showEvents() {
   );
 }
 
+/** Two letters that stand for a user, like S4 for this program. */
+function monogram(name) {
+  const [first = "", second] = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const [a = "?", b = ""] = first;
+  return a.toUpperCase() + (second ? [...second][0].toUpperCase() : b.toLowerCase());
+}
+
 function showUsers() {
   const section = $("#users");
   showSection(section, state.users.length > 0);
@@ -245,7 +252,12 @@ function showUsers() {
       return element(
         "li",
         {},
-        element("div", {}, element("div", { className: "name", textContent: name }), element("div", { className: "muted" })),
+        element(
+          "div",
+          { className: "user" },
+          element("span", { className: "monogram", textContent: monogram(name), ariaHidden: "true" }),
+          element("div", {}, element("div", { className: "name", textContent: name }), element("div", { className: "muted" })),
+        ),
         element("div", { className: "actions" }, change, remove),
       );
     }),
@@ -301,7 +313,8 @@ function showView() {
   for (const link of views) link.removeAttribute("aria-current");
   current.setAttribute("aria-current", "page");
   $("#app").dataset.view = current.hash.slice(1);
-  $("#switch").textContent = inSettings() ? "Dashboard" : "Settings";
+  $("#switch span").textContent = inSettings() ? "Dashboard" : "Settings";
+  $("#switch use").setAttribute("href", `icons.svg#${inSettings() ? "dashboard" : "settings"}`);
   scrollTo(0, 0);
   if (state) {
     show();
@@ -315,10 +328,11 @@ $("#switch").addEventListener("click", () => {
   showView();
 });
 $("nav").addEventListener("click", (event) => {
-  if (!event.target.hash) return;
+  const link = event.target.closest("a");
+  if (!link) return;
   // Not by following the link, which would scroll to the section.
   event.preventDefault();
-  history.replaceState(null, "", event.target.hash);
+  history.replaceState(null, "", link.hash);
   showView();
 });
 addEventListener("hashchange", showView);
@@ -347,10 +361,11 @@ async function copy(button) {
     field.remove();
     button.focus();
   }
-  const label = button.dataset.text ?? button.textContent;
+  const words = $("span", button);
+  const label = button.dataset.text ?? words.textContent;
   button.dataset.text = label;
-  button.textContent = copied ? "Copied" : "Not copied";
-  setTimeout(() => (button.textContent = label), 2000);
+  words.textContent = copied ? "Copied" : "Not copied";
+  setTimeout(() => (words.textContent = label), 2000);
 }
 for (const button of document.querySelectorAll("[data-copy]")) button.addEventListener("click", () => copy(button));
 

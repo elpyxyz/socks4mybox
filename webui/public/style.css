@@ -20,8 +20,8 @@
   --inset: 1.5rem; /* between the border of a card and what is in it */
   /* The padding of the page. On a very wide screen it grows, so that lines stay readable. */
   --edge: max(clamp(2rem, 4vw, 4.5rem), (100vw - 88rem) / 2);
-  --round: 0.625rem;
-  --round-card: 0.875rem;
+  --round: 0.875rem;
+  --round-card: 1.5rem;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
@@ -37,7 +37,7 @@ body {
 }
 h1, h2, p, ul, dl, dd { margin: 0; padding: 0; }
 /* As large as fits beside the logo and the button, down to 320 pixels. */
-h1 { font-size: clamp(1.0625rem, 11vw - 1.1rem, 2.25rem); font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
+h1 { font-size: clamp(1.25rem, 11vw - 0.75rem, 2.25rem); font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
 h2 { font-size: 1.375rem; font-weight: 600; line-height: 1.25; }
 .muted, .empty { color: var(--text-muted); text-wrap: pretty; }
 .empty { max-width: 34rem; }
@@ -45,10 +45,22 @@ h2 { font-size: 1.375rem; font-weight: 600; line-height: 1.25; }
 .warn { color: var(--warn); }
 .error:empty { display: none; }
 
+/* Icons and monograms, both after the logo */
+
+.icon { flex: none; width: 1.25em; height: 1.25em; fill: none; stroke: currentcolor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+h2:has(.icon) { display: flex; align-items: center; gap: 0.75rem; }
+h2 .icon, .monogram { width: 2.25rem; height: 2.25rem; border-radius: 0.75rem; background: var(--surface-2); color: var(--accent); }
+h2 .icon { padding: 0.5rem; }
+.monogram { flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 0.875rem; font-weight: 700; }
+
 /* Controls */
 
 button, input, textarea { font: inherit; border: 1px solid var(--border); border-radius: var(--round); }
 button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
   min-height: var(--control);
   padding: 0.25rem 1.1rem;
   cursor: pointer;
@@ -227,7 +239,8 @@ td:last-child:has(button) { width: 0; }
 
 ul { list-style: none; }
 li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; padding: 0.9rem 0; border-top: 1px solid var(--border); }
-li > div:first-child { flex: 1 1 8rem; min-width: 0; line-height: 1.35; }
+.user { flex: 1 1 12rem; min-width: 0; display: flex; align-items: center; gap: 0.75rem; line-height: 1.35; }
+.user > div { min-width: 0; }
 li .name { font-size: 1.125rem; font-weight: 600; overflow-wrap: anywhere; white-space: pre-wrap; }
 #users li:last-child { padding-bottom: 0; }
 
@@ -260,6 +273,11 @@ nav { display: none; }
   .panel { grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); }
 }
 
+/* The header has no room for both, and on a phone not even for the words. */
+@media (max-width: 767px) {
+  header button .icon { display: none; }
+}
+
 @media (max-width: 899px) {
   .reading > .muted { text-align: left; flex-basis: 100%; }
 }
@@ -276,6 +294,9 @@ nav { display: none; }
   #app:is([data-view="now"], [data-view="activity"]) .panel { display: none; }
   .work { padding-block: 2rem 2.5rem; }
   #app:not([data-view="now"]) .work { padding-top: 0.5rem; }
+  header button .icon { display: block; }
+  header button { width: var(--control); padding: 0; }
+  header button span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   code { font-size: 0.8125rem; }
   .reading { column-gap: 1.5rem; }
   .rate { min-width: 8rem; }
@@ -291,14 +312,18 @@ nav { display: none; }
   }
   nav a {
     display: grid;
-    place-items: center;
-    min-height: 3.5rem;
+    place-content: center;
+    justify-items: center;
+    gap: 0.15rem;
+    min-height: 4rem;
     border-top: 3px solid transparent;
     color: var(--text-muted);
-    font-size: 0.875rem;
+    font-size: 0.8125rem;
     text-decoration: none;
   }
   nav a[aria-current] { border-top-color: var(--accent); color: var(--text); font-weight: 600; }
+  nav .icon { width: 1.5rem; height: 1.5rem; }
+  nav a[aria-current] .icon { color: var(--accent); }
   nav a:focus-visible { outline-offset: -4px; }
 }
 
@@ -341,5 +366,5 @@ dialog h2 + *, #login h2 + * { margin-top: 0; }
 #toast:empty { display: none; }
 .clipboard { position: fixed; opacity: 0; }
 @media (max-width: 639px) {
-  #toast { bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+  #toast { bottom: calc(5.25rem + env(safe-area-inset-bottom)); }
 }

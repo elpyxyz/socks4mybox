@@ -37,8 +37,8 @@
           <h1>SOCKS4MyBOX</h1>
           <p class="status"></p>
         </div>
-        <button id="switch" class="quiet">Settings</button>
-        <button id="logout" class="quiet">Log out</button>
+        <button id="switch" class="quiet"><svg class="icon" aria-hidden="true"><use href="icons.svg#settings" /></svg><span>Settings</span></button>
+        <button id="logout" class="quiet"><svg class="icon" aria-hidden="true"><use href="icons.svg#leave" /></svg><span>Log out</span></button>
       </header>
       <p id="offline" role="alert" hidden>The proxy is not answering. These are the last known numbers; still trying.</p>
 
@@ -55,7 +55,7 @@
         <div class="work">
           <div class="lists">
             <section id="connections" data-in="now">
-              <h2></h2>
+              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#now" /></svg><span></span></h2>
               <p class="empty">Programs that use the proxy show up here while they are connected.</p>
               <table role="table">
                 <thead role="rowgroup">
@@ -65,12 +65,12 @@
               </table>
             </section>
             <section id="days" data-in="activity" hidden>
-              <h2>The last 30 days</h2>
+              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#days" /></svg><span>The last 30 days</span></h2>
               <canvas aria-hidden="true"></canvas>
               <p class="muted"><span class="when"></span><span class="key received"></span><span class="key sent"></span><span class="opened"></span><span class="scale"></span></p>
             </section>
             <section id="activity" data-in="activity">
-              <h2>Recent activity</h2>
+              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#activity" /></svg><span>Recent activity</span></h2>
               <p class="empty">Finished connections, failed requests and wrong logins show up here.</p>
               <table role="table">
                 <thead role="rowgroup">
@@ -82,20 +82,20 @@
           </div>
           <div class="panel">
             <section id="users" data-in="users">
-              <div class="title"><h2>Users</h2><button id="add-user">Add user</button></div>
+              <div class="title"><h2><svg class="icon" aria-hidden="true"><use href="icons.svg#users" /></svg><span>Users</span></h2><button id="add-user"><svg class="icon" aria-hidden="true"><use href="icons.svg#add" /></svg><span>Add user</span></button></div>
               <p class="empty">Nobody can use the proxy yet. Add a user to let the first program in.</p>
               <ul></ul>
             </section>
             <section id="connect" data-in="connect">
-              <h2>Connect a program</h2>
+              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#connect" /></svg><span>Connect a program</span></h2>
               <dl>
                 <div><dt>Type</dt><dd>SOCKS5</dd></div>
-                <div><dt>Server</dt><dd id="server"></dd><button class="quiet small" data-copy="server" aria-label="Copy the server">Copy</button></div>
-                <div><dt>Port</dt><dd id="port"></dd><button class="quiet small" data-copy="port" aria-label="Copy the port">Copy</button></div>
+                <div><dt>Server</dt><dd id="server"></dd><button class="quiet small" data-copy="server" aria-label="Copy the server"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy" /></svg><span>Copy</span></button></div>
+                <div><dt>Port</dt><dd id="port"></dd><button class="quiet small" data-copy="port" aria-label="Copy the port"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy" /></svg><span>Copy</span></button></div>
               </dl>
               <p class="muted">Or try it with curl, which asks for the password:</p>
               <code id="command"></code>
-              <button class="quiet small" data-copy="command">Copy command</button>
+              <button class="quiet small" data-copy="command"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy" /></svg><span>Copy command</span></button>
             </section>
           </div>
         </div>
@@ -105,7 +105,7 @@
         <div class="work">
           <div class="lists">
             <section>
-              <h2>Proxy</h2>
+              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#shield" /></svg><span>Proxy</span></h2>
               <p class="muted">Changes apply as soon as you save, to connections opened from then on. If you later change one in the .env file, that replaces it.</p>
               <form id="proxy-settings">
                 <div class="setting" role="radiogroup" aria-labelledby="private-label" aria-describedby="private-note">
@@ -151,16 +151,16 @@
               </form>
             </section>
             <section id="docker" hidden>
-              <h2>Addresses and ports</h2>
+              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#ports" /></svg><span>Addresses and ports</span></h2>
               <p class="muted">Docker opens these when it starts the containers, so they can only be changed in the .env file next to compose.yaml.</p>
               <dl></dl>
               <p class="muted">After editing the file, run this in the same folder:</p>
-              <div class="command"><code id="up">docker compose up -d</code><button class="quiet small" data-copy="up" aria-label="Copy the command">Copy</button></div>
+              <div class="command"><code id="up">docker compose up -d</code><button class="quiet small" data-copy="up" aria-label="Copy the command"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy" /></svg><span>Copy</span></button></div>
             </section>
           </div>
           <div class="panel">
             <section id="password">
-              <h2>Web UI password</h2>
+              <h2><svg class="icon" aria-hidden="true"><use href="icons.svg#lock" /></svg><span>Web UI password</span></h2>
               <form id="password-form">
                 <label>Current password <input name="current" type="password" autocomplete="current-password" required /></label>
                 <label>New password <input name="new" type="password" autocomplete="new-password" minlength="12" maxlength="1000" required /></label>
@@ -175,11 +175,11 @@
       </main>
 
       <nav aria-label="Views">
-        <a href="#now">Now</a>
-        <a href="#activity">Activity</a>
-        <a href="#users">Users</a>
-        <a href="#connect">Connect</a>
-        <a href="#settings">Settings</a>
+        <a href="#now"><svg class="icon" aria-hidden="true"><use href="icons.svg#now" /></svg><span>Now</span></a>
+        <a href="#activity"><svg class="icon" aria-hidden="true"><use href="icons.svg#activity" /></svg><span>Activity</span></a>
+        <a href="#users"><svg class="icon" aria-hidden="true"><use href="icons.svg#users" /></svg><span>Users</span></a>
+        <a href="#connect"><svg class="icon" aria-hidden="true"><use href="icons.svg#connect" /></svg><span>Connect</span></a>
+        <a href="#settings"><svg class="icon" aria-hidden="true"><use href="icons.svg#settings" /></svg><span>Settings</span></a>
       </nav>
     </div>
 
@@ -192,7 +192,7 @@
         <label>Password <input name="password" id="new-password" autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="255" required /></label>
         <div class="actions">
           <button type="button" class="quiet small" id="generate">Generate password</button>
-          <button type="button" class="quiet small" data-copy="new-password">Copy password</button>
+          <button type="button" class="quiet small" data-copy="new-password"><svg class="icon" aria-hidden="true"><use href="icons.svg#copy" /></svg><span>Copy password</span></button>
         </div>
         <p class="muted" id="user-note"></p>
         <p class="error" role="alert"></p>
