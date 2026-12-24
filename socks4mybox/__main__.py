@@ -15,9 +15,11 @@ from .database import Database, DatabaseError
 from .gssapi_login import GssapiLogin
 from .local import Network
 from .server import Socks5Server
+from .settings import Settings, parse_address, parse_networks
 from .users import load_users, read_users
 
 PASSWORD_VARIABLE = "SOCKS4MYBOX_UI_PASSWORD"
+DOCKER_PREFIX = "SOCKS4MYBOX_SHOW_"
 
 
 def _is_loopback(host: str) -> bool:
@@ -51,15 +53,9 @@ def _file_mode(text: str) -> int:
     return mode
 
 
-def _address(text: str) -> str:
-    """An IP address; Docker's settings write IPv6 ones in brackets."""
-    return str(ipaddress.ip_address(text.removeprefix("[").removesuffix("]")))
-
-
-def _networks(text: str) -> list[Network]:
+def _networks(text: str) -> tuple[Network, ...]:
     """Networks or single addresses, separated by commas; there may be none."""
-    parts = filter(None, (part.strip() for part in text.split(",")))
-    return [ipaddress.ip_network(part, strict=False) for part in parts]
+    return parse_networks(text.split(","))
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
@@ -81,7 +77,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--udp-address",
-        type=_address,
+        type=parse_address,
         metavar="IP",
         help="address clients should send UDP to, if they cannot use the one this "
         "machine sees; most take 0.0.0.0 to mean the proxy's own address",
@@ -96,7 +92,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--block-networks",
         type=_networks,
-        default=[],
+        default=(),
         metavar="LIST",
         help="more addresses or networks clients cannot reach, separated by commas, "
         "such as this machine's public address if a router or Docker hides it",
@@ -155,7 +151,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "-v", "--verbose", action="store_true", help="also log dropped connections"
     )
     args = parser.parse_args(argv)
-    args.allow_private = args.private_network == "allow"
+    args.settings = Settings(
+        allow_private=args.private_network == "allow",
+        block_networks=args.block_networks,
+        udp_address=args.udp_address,
+    )
 
     if bool(args.control_socket) != bool(args.database):
         parser.error(
@@ -218,6 +218,15 @@ def open_database(path: str, users_file: str | None) -> Database:
     return database
 
 
+def _docker_settings() -> dict[str, str]:
+    """What compose.yaml passes on from .env only for the web UI to show."""
+    return {
+        name.removeprefix(DOCKER_PREFIX): value
+        for name, value in os.environ.items()
+        if name.startswith(DOCKER_PREFIX)
+    }
+
+
 async def _run(args: argparse.Namespace, database: Database | None) -> None:
     server = Socks5Server(
         args.host,
@@ -225,18 +234,20 @@ async def _run(args: argparse.Namespace, database: Database | None) -> None:
         users=database.users() if database else args.users,
         gssapi=args.gssapi,
         udp_ports=args.udp_ports,
-        udp_address=args.udp_address,
-        allow_private=args.allow_private,
-        block_networks=args.block_networks,
+        settings=args.settings,
     )
+    control = None
+    if database:
+        # Before the first client can connect, as this brings back settings made in
+        # the web UI.
+        control = ControlServer(
+            server, database, os.environ[PASSWORD_VARIABLE], docker=_docker_settings()
+        )
     await server.start()
     for address in server.addresses:
         logging.info("listening on %s port %d", *address[:2])
 
-    control = None
-    if database:
-        password = os.environ[PASSWORD_VARIABLE]
-        control = ControlServer(server, database, password)
+    if control:
         await control.start(args.control_socket, args.control_socket_mode)
         logging.info("web UI API on %s", args.control_socket)
 

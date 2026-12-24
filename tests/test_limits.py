@@ -195,15 +195,14 @@ class ShareTests(LimitTestCase):
 
     async def test_connections_per_user_are_limited(self):
         port = await self.start_echo()
-        with mock.patch("socks4mybox.server.CONNECTIONS_PER_USER", 2):
-            proxy = await self.start_proxy(users=USERS)
-            codes = {}
-            for name in ("alice", "bob"):
-                codes[name] = []
-                for _ in range(3):
-                    stream, _ = await self.log_in(proxy, name, "s3cret")
-                    reply = await self.exchange(stream, ipv4_request(port), 10)
-                    codes[name].append(reply[1])
+        proxy = await self.start_proxy(users=USERS, connections_per_user=2)
+        codes = {}
+        for name in ("alice", "bob"):
+            codes[name] = []
+            for _ in range(3):
+                stream, _ = await self.log_in(proxy, name, "s3cret")
+                reply = await self.exchange(stream, ipv4_request(port), 10)
+                codes[name].append(reply[1])
         self.assertEqual(codes, {"alice": [0, 0, 1], "bob": [0, 0, 1]})
 
     async def test_no_user_can_take_more_than_half_of_the_udp_ports(self):
@@ -412,11 +411,8 @@ class UnreadDataTests(ServerTestCase):
     async def test_counts_as_open_until_everything_is_read(self):
         port = await self.start_echo()
         for size in (100_000, 1_000_000):
-            with (
-                self.subTest(size=size),
-                mock.patch("socks4mybox.server.CONNECTIONS_PER_USER", 1),
-            ):
-                proxy = await self.start_proxy()
+            with self.subTest(size=size):
+                proxy = await self.start_proxy(connections_per_user=1)
                 sock = await self.finished_but_unread(proxy, size)
                 self.assertEqual(len(proxy.connections), 1)
                 self.assertEqual((await self.connect(proxy, ipv4_request(port)))[1], 1)
@@ -516,14 +512,13 @@ class UnreadDataTests(ServerTestCase):
 class TotalTests(ServerTestCase):
     async def test_connections_of_all_users_together_are_limited(self):
         port = await self.start_echo()
-        with mock.patch("socks4mybox.server.CONNECTIONS_IN_TOTAL", 2):
-            proxy = await self.start_proxy(users=USERS)
-            codes = []
-            for name in (b"alice", b"bob", b"bob"):
-                stream = await self.dial(proxy)
-                await self.exchange(stream, PASSWORD_HELLO, 2)
-                await self.exchange(stream, login(name, b"s3cret"), 2)
-                codes.append((await self.exchange(stream, ipv4_request(port), 10))[1])
+        proxy = await self.start_proxy(users=USERS, connections_in_total=2)
+        codes = []
+        for name in (b"alice", b"bob", b"bob"):
+            stream = await self.dial(proxy)
+            await self.exchange(stream, PASSWORD_HELLO, 2)
+            await self.exchange(stream, login(name, b"s3cret"), 2)
+            codes.append((await self.exchange(stream, ipv4_request(port), 10))[1])
         self.assertEqual(codes, [0, 0, 1])
 
 

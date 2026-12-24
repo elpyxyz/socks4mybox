@@ -70,14 +70,17 @@ class Resolver:
     def __init__(
         self, allow_private: bool, block_networks: Collection[Network] = ()
     ) -> None:
-        self._allow_private = allow_private
-        self._block_networks = block_networks
+        self.configure(allow_private, block_networks)
         self._local_networks: list[Network] | None = None
         self._local_until = 0.0
         self._threads = ThreadPoolExecutor(THREADS, thread_name_prefix="lookup")
         self._turns: weakref.WeakValueDictionary[str, asyncio.Semaphore] = (
             weakref.WeakValueDictionary()
         )
+
+    def configure(self, allow_private: bool, block_networks: Collection[Network]) -> None:
+        self._allow_private = allow_private
+        self._block_networks = block_networks
 
     def close(self) -> None:
         self._threads.shutdown(wait=False, cancel_futures=True)

@@ -18,18 +18,34 @@ docker compose up -d --build
 Open <http://localhost:8088>, log in with that password and add a user. Until
 there is one, nobody can use the proxy. The page then shows how to connect.
 
-Both ports are open to this machine only. `.env` can change that, and the ports:
+Both ports are open to this machine only. `.env` can change that, and the ports.
+Those marked with * can also be changed on the web UI's settings page:
 
 | Setting | Default | |
 | --- | --- | --- |
-| `UI_PASSWORD` | none, required | the web UI's password |
+| `UI_PASSWORD` * | none, required | the web UI's password |
 | `UI_DOMAIN` | none | a domain for the web UI, with HTTPS (below) |
 | `SOCKS_BIND`, `SOCKS_PORT` | `127.0.0.1`, `1080` | where the proxy listens |
 | `UDP_PORTS` | `20000-20099` | where it takes UDP (below) |
-| `UDP_ADDRESS` | same as `SOCKS_BIND` | where programs should send UDP (below) |
-| `PRIVATE_NETWORK` | `block` | `allow` lets programs reach your own network too |
-| `BLOCK_NETWORKS` | none | more addresses programs cannot reach, such as your own public one (below) |
+| `UDP_ADDRESS` * | same as `SOCKS_BIND` | where programs should send UDP (below) |
+| `PRIVATE_NETWORK` * | `block` | `allow` lets programs reach your own network too |
+| `BLOCK_NETWORKS` * | none | more addresses programs cannot reach, such as your own public one (below) |
 | `UI_BIND`, `UI_PORT` | `127.0.0.1`, `8088` | where the web UI listens |
+
+### Change settings in the web UI
+
+The settings page changes the ones marked above, and how many connections users can
+have, without a restart. It keeps them in the database and never writes to `.env`.
+
+- The later change counts. A setting made in the web UI replaces the one in `.env`,
+  also after a restart, until you change that same setting in `.env` and run
+  `docker compose up -d`.
+- That is also the way back in if you forget a password set in the web UI: put a
+  different `UI_PASSWORD` in `.env`.
+- Open connections stay open. End them on the dashboard if they should not.
+- The page only shows the addresses, ports and domain. Docker sets those up when it
+  starts the containers, and the proxy has no access to Docker, on purpose: whoever
+  controls Docker controls the machine.
 
 ### Use the web UI from elsewhere
 
@@ -90,6 +106,7 @@ The proxy keeps its data in one SQLite database file, `socks4mybox.db` in the
 | What | How long |
 | --- | --- |
 | Users | until you remove them |
+| Settings changed in the web UI | until you change them back, or in `.env` |
 | Recent activity, with who connected where | the latest 100 entries |
 | Traffic per user and day | one year, also for removed users |
 
@@ -123,7 +140,7 @@ The colors are all in `webui/public/palette.css`, except the two in the logo,
 | --- | --- |
 | Wrong passwords for one user from one address | 10 a minute, or 100 for long ones (below), then that user is blocked from there for up to a minute |
 | Wrong passwords for the web UI from one visitor | the same, and ten times as many from all visitors together; a browser that has logged in before is counted separately until the proxy restarts |
-| Connections per user, and of all users together | 500 and 750 |
+| Connections per user, and of all users together | 500 and 750; the settings page can change both, up to 750 |
 | Time a finished connection waits for a program that stopped reading | 1 minute |
 | UDP ports per user | half of `UDP_PORTS` |
 | Clients that have not logged in yet | 200 from one address, 1,000 in total; beyond that the oldest is dropped |

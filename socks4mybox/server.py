@@ -11,7 +11,7 @@ import struct
 import sys
 import time
 from collections import Counter, defaultdict, deque
-from collections.abc import Callable, Collection, Coroutine, Iterator, Mapping, Sequence
+from collections.abc import Callable, Coroutine, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from weakref import WeakValueDictionary
@@ -19,10 +19,10 @@ from weakref import WeakValueDictionary
 from . import protocol
 from .gssapi_login import GssapiLogin, LoginRefused, ProtectedWriter, Reader, Writer
 from .limits import LimitReached, LoginThrottle, Queue, Shares, network
-from .local import Network
 from .passwords import NOBODY, Secret
 from .protocol import Command, Method, ProtocolError, Reply, RequestError
 from .resolver import Address, Resolver
+from .settings import Settings
 from .udp import UdpRelay
 from .udp_ports import UdpPorts
 
@@ -45,11 +45,6 @@ HAPPY_EYEBALLS_DELAY = 0.25
 ADDRESSES_TRIED = 8
 ADDRESSES_TRIED_AT_ONCE = 3
 EVENTS_KEPT = 100
-# Without logins, a "user" is whoever shares an address.
-CONNECTIONS_PER_USER = 500
-# So that several users cannot fill the memory together either: if both sides of all
-# of these stop reading, they take about 400 of the 512 MB the container may use.
-CONNECTIONS_IN_TOTAL = 750
 HANDSHAKES_PER_CLIENT = 200
 HANDSHAKES_IN_TOTAL = 1000
 CROWD_LOGGED_EVERY = 60
@@ -123,11 +118,15 @@ class Socks5Server:
     as a ``Secret``.
 
     Each UDP relay listens on a port of its own: one of ``udp_ports``, or any free
-    port. Clients are told to send to ``udp_address``, by default the address they
-    reached the server on, which is wrong for them if there is a NAT in between.
+    port. Clients are told to send to ``udp_address`` of the settings, by default the
+    address they reached the server on, which is wrong for them if there is a NAT in
+    between.
 
-    Clients can reach public internet addresses only, unless ``allow_private``,
-    and never ``block_networks``.
+    ``settings`` can be replaced later with ``configure``. Clients can reach public
+    internet addresses only, unless ``allow_private``, and never ``block_networks``.
+    Without logins, a "user" is whoever shares an address. The limit in total is there
+    because several users could fill the memory together: if both sides of 750
+    connections stop reading, they take about 400 of the 512 MB the container may use.
     """
 
     def __init__(
@@ -140,9 +139,7 @@ class Socks5Server:
         handshake_timeout: float = 10,
         connect_timeout: float = 10,
         udp_ports: Sequence[int] | None = None,
-        udp_address: str | None = None,
-        allow_private: bool = False,
-        block_networks: Collection[Network] = (),
+        settings: Settings = Settings(),
     ) -> None:
         self._host = host
         self._port = port
@@ -162,14 +159,10 @@ class Socks5Server:
         self._udp_ports = UdpPorts(udp_ports)
         # Leave some of a fixed range of ports for others.
         self._relays_per_user = (
-            CONNECTIONS_PER_USER if udp_ports is None else max(1, len(udp_ports) // 2)
+            sys.maxsize if udp_ports is None else max(1, len(udp_ports) // 2)
         )
-        self._udp_address = udp_address
-        if udp_address and not allow_private:
-            # It leads to this machine, though the system may not know, as in Docker.
-            own = ipaddress.ip_network(udp_address.partition("%")[0])
-            block_networks = [*block_networks, own]
-        self._resolver = Resolver(allow_private, block_networks)
+        self._resolver = Resolver(settings.allow_private)
+        self.configure(settings)
         self._password_checkers = ThreadPoolExecutor(PASSWORD_CHECKERS, "password")
         self._checking: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self._wrong_logins = LoginThrottle()
@@ -211,6 +204,16 @@ class Socks5Server:
         self._udp_ports.close()
         self._resolver.close()
         self._password_checkers.shutdown(wait=False, cancel_futures=True)
+
+    def configure(self, settings: Settings) -> None:
+        """Use other settings from now on. Open connections stay open."""
+        self.settings = settings
+        blocked = settings.block_networks
+        if settings.udp_address and not settings.allow_private:
+            # It leads to this machine, though the system may not know, as in Docker.
+            own = ipaddress.ip_network(settings.udp_address.partition("%")[0])
+            blocked = (*blocked, own)
+        self._resolver.configure(settings.allow_private, blocked)
 
     def set_user(self, name: str, password: str) -> None:
         """Add a user or change their password, ending what the old one opened."""
@@ -314,8 +317,8 @@ class Socks5Server:
             owner = client if username is None else username
             try:
                 with (
-                    self._sessions.hold(owner, CONNECTIONS_PER_USER),
-                    self._sessions.hold(None, CONNECTIONS_IN_TOTAL),
+                    self._sessions.hold(owner, self.settings.connections_per_user),
+                    self._sessions.hold(None, self.settings.connections_in_total),
                 ):
                     if command == Command.UDP_ASSOCIATE:
                         requested = host, port
@@ -435,7 +438,7 @@ class Socks5Server:
             check_login()
             with self._track(connection):
                 log.info("%s: relaying UDP on port %d", peer, relay.port)
-                address = self._udp_address or local[0]
+                address = self.settings.udp_address or local[0]
                 writer.write(protocol.encode_reply(Reply.SUCCEEDED, address, relay.port))
                 # A vanished client would otherwise keep its port for hours.
                 _enable_keepalive(writer, idle=60)

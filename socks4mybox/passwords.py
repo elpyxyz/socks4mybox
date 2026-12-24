@@ -40,6 +40,11 @@ class Secret:
             self._digest, _digest(password)
         )
 
+    @property
+    def known(self) -> bool:
+        """Whether ``matches_known`` is right about every password."""
+        return self._digest is not None
+
     def matches(self, password: bytes) -> bool:
         """For what is not known: slow, whatever the answer, so use a thread."""
         _, n, r, p, salt, expected = (self._hashed or _NOBODY).split("$")

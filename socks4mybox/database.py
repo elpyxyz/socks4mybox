@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from .passwords import Secret, hash_password
 from .server import Event, Usage
 
-VERSION = 1
+VERSION = 2
 DAYS_KEPT = 365
 DAYS_SHOWN = 30
 
@@ -28,6 +28,12 @@ _SCHEMA = (
         PRIMARY KEY (day, user)
     ) STRICT""",
 )
+# Added in version 2. What the web UI changed, and what it was changed from, which
+# tells whether somebody has changed it outside the web UI since.
+_SETTINGS_SCHEMA = (
+    "CREATE TABLE settings "
+    "(name TEXT PRIMARY KEY, value TEXT NOT NULL, instead_of TEXT NOT NULL) STRICT"
+)
 _EVENT_FIELDS = ", ".join(field.name for field in dataclasses.fields(Event))
 
 
@@ -36,7 +42,7 @@ class DatabaseError(Exception):
 
 
 class Database:
-    """Users with hashed passwords, recent events, and traffic by day and user.
+    """Users with hashed passwords, settings, recent events, and traffic by day and user.
 
     Safe to use from several threads.
     """
@@ -68,14 +74,16 @@ class Database:
             ((version,),) = db.execute("PRAGMA user_version")
             if version == VERSION:
                 return
-            if version:
+            if version > VERSION:
                 raise DatabaseError("made by a newer version of socks4mybox")
-            for statement in _SCHEMA:
-                db.execute(statement)
-            db.executemany(
-                "INSERT INTO users VALUES (?, ?)",
-                ((name, hash_password(word)) for name, word in first_users().items()),
-            )
+            if version < 1:
+                for statement in _SCHEMA:
+                    db.execute(statement)
+                db.executemany(
+                    "INSERT INTO users VALUES (?, ?)",
+                    ((name, hash_password(word)) for name, word in first_users().items()),
+                )
+            db.execute(_SETTINGS_SCHEMA)
             db.execute(f"PRAGMA user_version = {VERSION}")
 
     @contextlib.contextmanager
@@ -109,6 +117,23 @@ class Database:
     def remove_user(self, name: str) -> None:
         with self._transaction() as db:
             db.execute("DELETE FROM users WHERE name = ?", (name,))
+
+    def settings(self) -> dict[str, tuple[str, str]]:
+        """What the web UI changed: each value, and the one it replaced."""
+        with self._lock:
+            rows = self._db.execute("SELECT name, value, instead_of FROM settings")
+            return {name: (value, instead_of) for name, value, instead_of in rows}
+
+    def save_settings(self, changes: Mapping[str, tuple[str, str] | None]) -> None:
+        """Save values as ``settings`` returns them; None forgets one."""
+        with self._transaction() as db:
+            for name, change in changes.items():
+                if change is None:
+                    db.execute("DELETE FROM settings WHERE name = ?", (name,))
+                else:
+                    db.execute(
+                        "INSERT OR REPLACE INTO settings VALUES (?, ?, ?)", (name, *change)
+                    )
 
     def events(self) -> list[Event]:
         """The events saved last, oldest first."""

@@ -36,6 +36,13 @@ services:
       - --control-socket-mode=666
     environment:
       SOCKS4MYBOX_UI_PASSWORD: ${UI_PASSWORD:?set UI_PASSWORD in .env}
+      # For the web UI to show. Docker uses these, so the proxy cannot change them.
+      SOCKS4MYBOX_SHOW_SOCKS_BIND: ${SOCKS_BIND:-127.0.0.1}
+      SOCKS4MYBOX_SHOW_SOCKS_PORT: ${SOCKS_PORT:-1080}
+      SOCKS4MYBOX_SHOW_UDP_PORTS: ${UDP_PORTS:-20000-20099}
+      SOCKS4MYBOX_SHOW_UI_BIND: ${UI_BIND:-127.0.0.1}
+      SOCKS4MYBOX_SHOW_UI_PORT: ${UI_PORT:-8088}
+      SOCKS4MYBOX_SHOW_UI_DOMAIN: ${UI_DOMAIN:-}
     ports:
       - "${SOCKS_BIND:-127.0.0.1}:${SOCKS_PORT:-1080}:${SOCKS_PORT:-1080}"
       - "${SOCKS_BIND:-127.0.0.1}:${UDP_PORTS:-20000-20099}:${UDP_PORTS:-20000-20099}/udp"

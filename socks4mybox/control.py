@@ -8,7 +8,6 @@ page and passes /api/ on to this socket.
 import asyncio
 import contextlib
 import dataclasses
-import hmac
 import json
 import logging
 import os
@@ -16,13 +15,15 @@ import secrets
 import sqlite3
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 
 from .database import Database
 from .limits import LoginThrottle, Throttle, allowance
+from .passwords import Secret, hash_password
 from .server import Socks5Server
+from .settings import MOST_CONNECTIONS
 from .users import check_user
 
 log = logging.getLogger(__name__)
@@ -38,6 +39,10 @@ READ_TIMEOUT = 10
 WRONG_LOGINS_IN_TOTAL = 100
 HISTORY_SECONDS = 120
 SAVE_SECONDS = 10
+SHORTEST_PASSWORD = 12
+LONGEST_PASSWORD = 1000
+# Its name in the database, next to those of the proxy's settings.
+PASSWORD_SETTING = "ui_password"
 
 
 class HTTPError(Exception):
@@ -47,9 +52,21 @@ class HTTPError(Exception):
 
 
 class ControlServer:
-    """The API, which also saves what the proxy did to the database."""
+    """The API, which also saves what the proxy did to the database.
 
-    def __init__(self, proxy: Socks5Server, database: Database, password: str) -> None:
+    Settings changed in the web UI are kept in the database and replace those the
+    proxy was started with, including ``password``. If one it is started with is
+    another one than when it was changed, that is the later change, and counts.
+    ``docker`` holds settings only to show, by their name in .env.
+    """
+
+    def __init__(
+        self,
+        proxy: Socks5Server,
+        database: Database,
+        password: str,
+        docker: Mapping[str, str] = {},
+    ) -> None:
         self._proxy = proxy
         self._database = database
         self._users = set(database.users())
@@ -57,7 +74,12 @@ class ControlServer:
         self._saved_event = proxy.events[-1] if proxy.events else None
         self._days = database.days()
         self._usage = database.usage()
-        self._password = password.encode()
+        self._defaults = proxy.settings
+        self._docker = docker
+        self._default_password = password
+        self._password = Secret(password=password)
+        self._checking = asyncio.Lock()
+        self._restore_settings()
         self._sessions: dict[str, float] = {}
         self._known: deque[str] = deque(maxlen=KNOWN_KEPT)
         self._wrong_logins = LoginThrottle()
@@ -68,6 +90,36 @@ class ControlServer:
         self._server: asyncio.Server | None = None
         self._sampler: asyncio.Task | None = None
         self._saver: asyncio.Task | None = None
+
+    def _restore_settings(self) -> None:
+        saved = self._database.settings()
+        outdated = []
+        if change := saved.pop(PASSWORD_SETTING, None):
+            hashed, instead_of = change
+            if Secret(hashed=instead_of).matches(self._default_password.encode()):
+                self._password = Secret(hashed=hashed)
+                log.info("using the web UI password set in the web UI")
+            else:
+                outdated.append(PASSWORD_SETTING)
+        defaults = self._defaults.to_json()
+        changes = {}
+        for name, (value, instead_of) in saved.items():
+            if name in defaults and json.loads(instead_of) == defaults[name]:
+                changes[name] = json.loads(value)
+            else:
+                outdated.append(name)
+        try:
+            self._proxy.configure(self._defaults.changed(changes))
+        except ValueError as error:
+            # Such as two limits that no longer go together.
+            log.warning("not using the settings made in the web UI: %s", error)
+            outdated += changes
+        else:
+            if changes:
+                log.info("using settings made in the web UI: %s", ", ".join(changes))
+        if outdated:
+            log.info("changed outside the web UI since: %s", ", ".join(outdated))
+            self._database.save_settings(dict.fromkeys(outdated))
 
     async def start(self, path: str, mode: int = 0o600) -> None:
         """Listen on ``path``. ``mode`` decides which other accounts can connect."""
@@ -138,7 +190,7 @@ class ControlServer:
         try:
             async with asyncio.timeout(READ_TIMEOUT):
                 method, path, headers, body = await _read_request(reader)
-            status, answer, extra = self._route(method, path, headers, body)
+            status, answer, extra = await self._route(method, path, headers, body)
         except HTTPError as error:
             status, answer = error.status, {"error": str(error)}
         except (TimeoutError, asyncio.IncompleteReadError, OSError):
@@ -163,7 +215,7 @@ class ControlServer:
             await writer.drain()
         writer.close()
 
-    def _route(
+    async def _route(
         self, method: str, path: str, headers: dict[str, str], body: bytes
     ) -> tuple[HTTPStatus, dict, list[tuple[str, str]]]:
         if (method, path) == ("GET", "/api/health"):
@@ -183,7 +235,7 @@ class ControlServer:
                 raise HTTPError(HTTPStatus.BAD_REQUEST, "Send a JSON object.")
 
         if (method, path) == ("POST", "/api/login"):
-            session, known = self._log_in(data, headers)
+            session, known = await self._log_in(data, headers)
             cookies = [
                 _cookie(COOKIE, session, SESSION_SECONDS, headers),
                 _cookie(KNOWN_COOKIE, known, KNOWN_SECONDS, headers),
@@ -197,8 +249,15 @@ class ControlServer:
         match method, path:
             case "GET", "/api/state":
                 return HTTPStatus.OK, self._state(), []
+            case "GET", "/api/settings":
+                return HTTPStatus.OK, self._settings(), []
+            case "POST", "/api/settings/save":
+                self._save_settings(data)
+                return HTTPStatus.OK, self._settings(), []
+            case "POST", "/api/password":
+                await self._change_password(data, headers, token)
             case "POST", "/api/logout":
-                del self._sessions[token]
+                self._sessions.pop(token, None)
                 return HTTPStatus.OK, {}, [("Set-Cookie", _cookie(COOKIE, "", 0, headers))]
             case "POST", "/api/users/save":
                 self._save_user(data)
@@ -213,8 +272,20 @@ class ControlServer:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
         return HTTPStatus.OK, {}, []
 
-    def _log_in(self, data: dict, headers: dict[str, str]) -> tuple[str, str]:
-        """Check the password; return tokens for the session and for the browser.
+    async def _log_in(self, data: dict, headers: dict[str, str]) -> tuple[str, str]:
+        """Check the password; return tokens for the session and for the browser."""
+        known = await self._check_password(_text(data, "password"), headers)
+        now = time.time()
+        self._sessions = {t: end for t, end in self._sessions.items() if end > now}
+        token = secrets.token_urlsafe(32)
+        self._sessions[token] = now + SESSION_SECONDS
+        if not known:
+            known = secrets.token_urlsafe(32)
+            self._known.append(known)
+        return token, known
+
+    async def _check_password(self, password: str, headers: dict[str, str]) -> str:
+        """Raise HTTPError unless it is right; return the browser's token, if any.
 
         Wrong passwords are counted by visitor, but Docker can make all visitors
         look like one. So a browser that has logged in before is counted by
@@ -228,29 +299,83 @@ class ControlServer:
         if known not in self._known:
             known = ""
         visitor = known or headers.get("x-real-ip", "")
-        given = _text(data, "password").encode(errors="replace")
+        given = password.encode(errors="replace")
         kind = allowance(given)
-        if self._wrong_logins.refuses(visitor, None, given) or (
-            not known and self._wrong_in_total.blocked(kind, times=kind)
-        ):
+        # One at a time, so that guesses sent all at once are all counted.
+        async with self._checking:
+            if self._wrong_logins.refuses(visitor, None, given) or (
+                not known and self._wrong_in_total.blocked(kind, times=kind)
+            ):
+                raise HTTPError(
+                    HTTPStatus.TOO_MANY_REQUESTS,
+                    "Too many attempts. Wait a minute, then try again.",
+                )
+            right = self._password.matches_known(given)
+            if not right and not self._password.known:
+                # Only until the first login after a start.
+                right = await asyncio.to_thread(self._password.matches, given)
+            if not right:
+                log.warning("web UI: wrong password")
+                self._wrong_logins.failed(visitor, None, given)
+                if not known:
+                    self._wrong_in_total.failed(kind)
+                raise HTTPError(HTTPStatus.FORBIDDEN, "That password is not right.")
+        return known
+
+    async def _change_password(
+        self, data: dict, headers: dict[str, str], token: str
+    ) -> None:
+        """Needs the current one, so that an unattended browser is not enough."""
+        new = _text(data, "new")
+        if len(new) < SHORTEST_PASSWORD:
             raise HTTPError(
-                HTTPStatus.TOO_MANY_REQUESTS,
-                "Too many attempts. Wait a minute, then try again.",
+                HTTPStatus.BAD_REQUEST,
+                f"The new password needs at least {SHORTEST_PASSWORD} characters.",
             )
-        if not hmac.compare_digest(given, self._password):
-            log.warning("web UI: wrong password")
-            self._wrong_logins.failed(visitor, None, given)
-            if not known:
-                self._wrong_in_total.failed(kind)
-            raise HTTPError(HTTPStatus.FORBIDDEN, "That password is not right.")
-        now = time.time()
-        self._sessions = {t: end for t, end in self._sessions.items() if end > now}
-        token = secrets.token_urlsafe(32)
-        self._sessions[token] = now + SESSION_SECONDS
-        if not known:
-            known = secrets.token_urlsafe(32)
-            self._known.append(known)
-        return token, known
+        if len(new) > LONGEST_PASSWORD or not new.isprintable():
+            raise HTTPError(
+                HTTPStatus.BAD_REQUEST,
+                f"A password can have at most {LONGEST_PASSWORD} characters, "
+                "and no control characters.",
+            )
+        await self._check_password(_text(data, "current"), headers)
+        hashed = await asyncio.to_thread(hash_password, new)
+        instead_of = await asyncio.to_thread(hash_password, self._default_password)
+        self._store(self._database.save_settings, {PASSWORD_SETTING: (hashed, instead_of)})
+        self._password = Secret(password=new)
+        self._sessions = {t: end for t, end in self._sessions.items() if t == token}
+        log.info("web UI: password changed")
+
+    def _settings(self) -> dict:
+        settings = self._proxy.settings
+        return {
+            "settings": settings.to_json(),
+            "defaults": self._defaults.to_json(),
+            "most_connections": MOST_CONNECTIONS,
+            "docker": dict(self._docker),
+        }
+
+    def _save_settings(self, data: dict) -> None:
+        """Change the settings in ``data`` and leave the others."""
+        if data.get("udp_address") == "":
+            # In Docker, the proxy's own guess would be wrong.
+            data = {**data, "udp_address": self._defaults.udp_address or ""}
+        try:
+            settings = self._proxy.settings.changed(data)
+        except ValueError as error:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
+        defaults = self._defaults.to_json()
+        self._store(
+            self._database.save_settings,
+            {
+                name: None
+                if value == defaults[name]
+                else (json.dumps(value), json.dumps(defaults[name]))
+                for name, value in settings.to_json().items()
+            },
+        )
+        self._proxy.configure(settings)
+        log.info("web UI: settings are now %s", settings.to_json())
 
     def _state(self) -> dict:
         proxy = self._proxy
@@ -298,12 +423,12 @@ class ControlServer:
         self._users.remove(name)
         self._proxy.remove_user(name)
 
-    def _store(self, change: Callable[..., None], *values: str) -> None:
+    def _store(self, change: Callable[..., None], *values: object) -> None:
         """Save first, so that a full disk leaves everything as it was."""
         try:
             change(*values)
         except sqlite3.Error as error:
-            log.error("cannot save users: %s", error)
+            log.error("cannot save to the database: %s", error)
             raise HTTPError(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 f"Nothing changed: the database could not be written ({error}).",
