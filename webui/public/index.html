@@ -109,21 +109,53 @@
                                 Programs that use the proxy show up here while
                                 they are connected.
                             </p>
+                            <div class="sorter">
+                                <label for="sort-by">Sort by</label>
+                                <select id="sort-by"></select>
+                                <button
+                                    id="sort-other-way"
+                                    class="small quiet"
+                                    type="button"
+                                    aria-label="Sort the other way round"
+                                >
+                                    Reverse
+                                </button>
+                            </div>
                             <table role="table">
                                 <thead role="rowgroup">
                                     <tr role="row">
-                                        <th role="columnheader">From</th>
-                                        <th role="columnheader">To</th>
-                                        <th role="columnheader" class="number">
+                                        <th role="columnheader" data-sort="from">
+                                            From
+                                        </th>
+                                        <th role="columnheader" data-sort="to">
+                                            To
+                                        </th>
+                                        <th
+                                            role="columnheader"
+                                            class="number"
+                                            data-sort="time"
+                                        >
                                             Connection time
                                         </th>
-                                        <th role="columnheader" class="number">
+                                        <th
+                                            role="columnheader"
+                                            class="number"
+                                            data-sort="down"
+                                        >
                                             Down
                                         </th>
-                                        <th role="columnheader" class="number">
+                                        <th
+                                            role="columnheader"
+                                            class="number"
+                                            data-sort="up"
+                                        >
                                             Up
                                         </th>
-                                        <th role="columnheader" class="number">
+                                        <th
+                                            role="columnheader"
+                                            class="number"
+                                            data-sort="speed"
+                                        >
                                             Avg. speed
                                         </th>
                                         <td role="cell"></td>
