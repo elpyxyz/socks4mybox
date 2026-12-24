@@ -69,16 +69,23 @@
                         title="Where the internet sees this machine"
                     ></p>
                 </div>
-                <button id="switch" class="quiet">
-                    <svg class="icon" aria-hidden="true">
-                        <use href="icons.svg#settings" /></svg
-                    ><span>Settings</span>
-                </button>
-                <button id="logout" class="logout-button">
-                    <svg class="icon" aria-hidden="true">
-                        <use href="icons.svg#leave" /></svg
-                    ><span>Log out</span>
-                </button>
+                <div class="header-buttons">
+                    <a class="button quiet" href="sitemap.html">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="icons.svg#dashboard" /></svg
+                        ><span>Site map</span>
+                    </a>
+                    <button id="switch" class="quiet">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="icons.svg#settings" /></svg
+                        ><span>Settings</span>
+                    </button>
+                    <button id="logout" class="quiet">
+                        <svg class="icon" aria-hidden="true">
+                            <use href="icons.svg#leave" /></svg
+                        ><span>Log out</span>
+                    </button>
+                </div>
             </header>
             <p id="offline" role="alert" hidden>
                 The proxy is not answering. These are the last known numbers;
@@ -831,20 +838,6 @@
                                 <button data-submit>Change password</button>
                             </form>
                         </section>
-                        <section>
-                            <h2>
-                                <svg class="icon" aria-hidden="true">
-                                    <use href="icons.svg#now" /></svg
-                                ><span>Site map</span>
-                            </h2>
-                            <p class="muted">
-                                Every page of this web UI, what is on it, and
-                                what it asks the proxy for.
-                            </p>
-                            <button class="quiet" id="show-sitemap">
-                                Show the site map
-                            </button>
-                        </section>
                     </div>
                 </div>
             </main>
@@ -879,99 +872,6 @@
         </div>
 
         <p id="toast" role="status"></p>
-
-        <dialog id="sitemap-dialog" aria-labelledby="sitemap-title">
-            <form>
-                <h2 id="sitemap-title">Site map</h2>
-                <p class="muted">
-                    On a phone the four tabs at the foot of the page are Now,
-                    Activity, Users and Connect; Settings is the fifth. On a
-                    wider screen they are all on one page, side by side.
-                </p>
-                <div id="sitemap">
-                    <article>
-                        <h3>Log in</h3>
-                        <p class="muted">The first page, until the browser has logged in.</p>
-                        <ul>
-                            <li>The web UI password</li>
-                        </ul>
-                        <ul class="calls">
-                            <li><code>POST /api/login</code></li>
-                        </ul>
-                    </article>
-                    <article>
-                        <h3>Now</h3>
-                        <p class="muted">What the proxy is doing this moment.</p>
-                        <ul>
-                            <li>The traffic cloth, with received and sent</li>
-                            <li>Open connections, grouped by user and sortable</li>
-                            <li>A details row for each connection, with Disconnect</li>
-                        </ul>
-                        <ul class="calls">
-                            <li><code>GET /api/state</code></li>
-                            <li><code>POST /api/connections/close</code></li>
-                        </ul>
-                    </article>
-                    <article>
-                        <h3>Activity</h3>
-                        <p class="muted">What it has been doing.</p>
-                        <ul>
-                            <li>The last 30 days</li>
-                            <li>Recent activity, grouped by user</li>
-                        </ul>
-                        <ul class="calls">
-                            <li><code>GET /api/state</code></li>
-                        </ul>
-                    </article>
-                    <article>
-                        <h3>Users</h3>
-                        <p class="muted">Who may use the proxy.</p>
-                        <ul>
-                            <li>Each user, their open connections and their traffic</li>
-                            <li>Add a user, change a password, remove a user</li>
-                        </ul>
-                        <ul class="calls">
-                            <li><code>POST /api/users/save</code></li>
-                            <li><code>POST /api/users/remove</code></li>
-                            <li><code>POST /api/users/days</code></li>
-                        </ul>
-                    </article>
-                    <article>
-                        <h3>Connect a program</h3>
-                        <p class="muted">What to type into a program.</p>
-                        <ul>
-                            <li>Type, server and port</li>
-                            <li>The public IP address</li>
-                            <li>A curl command to try</li>
-                        </ul>
-                        <ul class="calls">
-                            <li><code>POST /api/public-address</code></li>
-                        </ul>
-                    </article>
-                    <article>
-                        <h3>Settings</h3>
-                        <p class="muted">What the proxy and the web UI do.</p>
-                        <ul>
-                            <li>The proxy's own network, limits and domain</li>
-                            <li>Export the database, the activity or the traffic</li>
-                            <li>The web UI password, and this site map</li>
-                        </ul>
-                        <ul class="calls">
-                            <li><code>GET /api/settings</code></li>
-                            <li><code>POST /api/settings/save</code></li>
-                            <li><code>POST /api/restart</code></li>
-                            <li><code>GET /api/export/…</code></li>
-                            <li><code>POST /api/password</code></li>
-                        </ul>
-                    </article>
-                </div>
-                <div class="actions end">
-                    <button type="button" class="quiet" data-cancel>
-                        Close
-                    </button>
-                </div>
-            </form>
-        </dialog>
 
         <dialog id="user-dialog" aria-labelledby="user-title">
             <form>
