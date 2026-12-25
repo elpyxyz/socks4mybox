@@ -68,6 +68,9 @@ export interface LiveSettings {
   connections_per_user: number;
   connections_in_total: number;
   wrong_passwords: number;
+  /** An IP address or a domain, or "" for none. */
+  control_center_host: string;
+  control_center_port: number;
 }
 
 /** Settings only a restart can change, by their name in .env. */

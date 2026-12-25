@@ -71,6 +71,7 @@
         <holds>
             <item>Who needs a login, what programs can reach, and limits</item>
             <item>Addresses, ports, domain and memory, with a restart</item>
+            <item>The address of the control center, not used yet</item>
             <item>Export the database, the activity or the traffic</item>
             <item>The web UI password, and this site map</item>
         </holds>

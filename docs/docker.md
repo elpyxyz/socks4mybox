@@ -41,6 +41,7 @@ Change them on the web UI's settings page, or in `.env`, then run `./deploy/run.
 | `ANONYMOUS` * | `local` | who needs no login: `local` is programs on this machine while `SOCKS_BIND` is `127.0.0.1`, `anyone` is every machine, `never` is nobody |
 | `PRIVATE_NETWORK` * | `block` | `allow` lets programs reach this machine and its network too |
 | `BLOCK_NETWORKS` * | none | more addresses programs cannot reach, separated by commas |
+| `CONTROL_CENTER_HOST`, `CONTROL_CENTER_PORT` * | none, `443` | the IP address or domain, and the port, of the control center that will manage many proxies; **no effect yet**, as the proxy does not connect to one |
 | `PROXY_MEMORY` ** | `512` | how many MB of memory the proxy may use, 256 to 4096 |
 | `RESTART_HELPER` | `1` | `0` does without the helper container described below |
 

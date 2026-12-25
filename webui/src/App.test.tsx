@@ -41,6 +41,8 @@ const settings = {
   connections_in_total: 750,
   wrong_passwords: 10,
   anonymous: "local",
+  control_center_host: "",
+  control_center_port: 443,
 };
 
 const docker = {
@@ -239,6 +241,26 @@ test("letting anyone in without a login is saved only after asking", async () =>
   fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
   await screen.findByText("Saved the settings");
   expect(posted[0]).toMatchObject({ path: "settings/save", body: { anonymous: "anyone" } });
+});
+
+test("the control center's address is saved, with the port as a number", async () => {
+  await open("#settings");
+  await waitFor(() =>
+    expect(
+      screen.getByLabelText<HTMLInputElement>("Port", { selector: "#control-center-port" })
+        .value,
+    ).toBe("443"),
+  );
+  const host = screen.getByLabelText("IP address or domain");
+  type(host, " control.example.com ");
+  fireEvent.submit(host.closest("form")!);
+  await screen.findByText("Saved the settings");
+  expect(posted).toMatchObject([
+    {
+      path: "settings/save",
+      body: { control_center_host: "control.example.com", control_center_port: 443 },
+    },
+  ]);
 });
 
 test("the site map needs no login", async () => {

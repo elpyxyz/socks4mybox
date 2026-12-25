@@ -66,6 +66,20 @@ class ArgumentTests(unittest.TestCase):
             self.assertEqual(parse_args(["--udp-address", text]).settings.udp_address, address)
         self.assert_rejected("--udp-address", "example.com")
 
+    def test_control_center(self):
+        settings = parse_args([]).settings
+        self.assertEqual(settings.control_center_host, "")
+        self.assertEqual(settings.control_center_port, 443)
+        self.assertEqual(parse_args(["--control-center-host="]).settings, settings)
+        settings = parse_args(
+            ["--control-center-host", "Control.example.com", "--control-center-port", "8443"]
+        ).settings
+        self.assertEqual(settings.control_center_host, "control.example.com")
+        self.assertEqual(settings.control_center_port, 8443)
+        self.assert_rejected("--control-center-host", "https://control.example.com")
+        for text in ("", "0", "65536", "x"):
+            self.assert_rejected("--control-center-port", text)
+
     def test_web_ui_needs_database_and_password(self):
         web_ui = ["--control-socket", "x.sock", "--database", "x.db", "--host", "0.0.0.0"]
         with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: ""}):
