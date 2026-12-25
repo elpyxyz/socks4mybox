@@ -1,24 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { post } from "../api";
 import { Button } from "../components/Button";
+import { FIGURES, Figures, openCount } from "../components/connections";
 import { DaysChart } from "../components/DaysChart";
 import { Disconnect } from "../components/Disconnect";
-import { FigureCells, FROM, RECEIVED, SENT, TIME, WHAT, WhatCell } from "../components/events";
+import { EVENTS, FigureCells, WhatCell } from "../components/events";
 import { LOGO } from "../components/Header";
 import { Card, Columns, FACT, SIDE, Tray } from "../components/layout";
 import { Cell, Row, Table } from "../components/Table";
 import { Monogram, Note } from "../components/text";
 import { inUse, usageOf } from "../dashboard/Users";
-import {
-  bytes,
-  clock,
-  counted,
-  dayName,
-  duration,
-  monogram,
-  target,
-  withoutPort,
-} from "../format";
+import { bytes, clock, counted, dayName, target, withoutPort } from "../format";
 import { comparing, type Columns as TableColumns } from "../sorting";
 import type { Connection, Day, ProxyEvent, Traffic, Usage } from "../types";
 import { useProxyStateNow } from "../useProxy";
@@ -39,7 +31,10 @@ export function UserPage({ name, followed, dialogs }: Props) {
   // Someone who was removed, or logs in with Kerberos, is not in the list.
   const usage = usageOf(state, name);
   const connections = state.connections.filter(({ user }) => user === name);
-  const events = state.events.filter(({ user }) => user === name);
+  const events = useMemo(
+    () => state.events.filter(({ user }) => user === name),
+    [state.events, name],
+  );
   const known = listed || !!usage || connections.length > 0;
   const days = useDays(name, usage);
 
@@ -53,7 +48,7 @@ export function UserPage({ name, followed, dialogs }: Props) {
     <>
       <div className="flex flex-wrap items-center gap-x-[clamp(0.75rem,2vw,1.25rem)] gap-y-4 px-(--edge) pb-[clamp(1.25rem,2.5vw,1.75rem)] max-sm:pt-2">
         <Monogram
-          letters={monogram(name)}
+          name={name}
           className={`${LOGO} rounded-[clamp(1rem,4vw,1.5rem)] text-[clamp(1.125rem,5vw,1.5rem)]`}
         />
         <div className="min-w-0 flex-[1_1_12rem]">
@@ -86,7 +81,7 @@ export function UserPage({ name, followed, dialogs }: Props) {
           <Tray>
             <Connections connections={connections} now={now} />
             <DaysChart days={days} now={now} />
-            <Activity events={events} now={now} />
+            <Activity events={events} today={Math.floor(now / 60) * 60} />
           </Tray>
           <Tray className={SIDE}>
             <Totals usage={usage} all={state.usage} days={days} />
@@ -130,21 +125,14 @@ function useDays(name: string, usage: Usage | undefined): Day[] {
 const CONNECTIONS: TableColumns<Connection> = {
   to: { name: "To", kind: "main", order: { text: (c) => c.host || c.ip } },
   from: { name: "From", kind: "text", order: { text: (c) => c.client } },
-  time: { name: "Connection time", kind: "number", order: { number: (c) => -c.started } },
-  down: { name: "Down", kind: "number", order: { number: (c) => c.received } },
-  up: { name: "Up", kind: "number", order: { number: (c) => c.sent } },
+  ...FIGURES,
 };
 
 function Connections({ connections, now }: { connections: Connection[]; now: number }) {
   const [sorting, setSorting] = useState({ by: "time", up: true }); // the newest first
-  const { length } = connections;
   return (
-    <Card
-      icon="now"
-      title={`${length ? counted(length, "connection") : "No connections"} open`}
-      measured
-    >
-      {length === 0 ? (
+    <Card icon="now" title={openCount(connections.length)} measured>
+      {connections.length === 0 ? (
         <Note>Programs that use this login show up here while they are connected.</Note>
       ) : (
         <Table columns={CONNECTIONS} sorting={sorting} onSort={setSorting} tools>
@@ -157,15 +145,7 @@ function Connections({ connections, now }: { connections: Connection[]; now: num
               <Cell kind="text" label="From">
                 {withoutPort(connection.client)}
               </Cell>
-              <Cell kind="number" label="Connection time">
-                {duration(now - connection.started)}
-              </Cell>
-              <Cell kind="number" label="Down">
-                {bytes(connection.received)}
-              </Cell>
-              <Cell kind="number" label="Up">
-                {bytes(connection.sent)}
-              </Cell>
+              <Figures {...connection} time={now - connection.started} />
               <Cell kind="tools">
                 <Disconnect connection={connection} />
               </Cell>
@@ -177,15 +157,13 @@ function Connections({ connections, now }: { connections: Connection[]; now: num
   );
 }
 
-const EVENTS: TableColumns<ProxyEvent> = {
-  what: WHAT,
-  from: FROM,
-  received: RECEIVED,
-  sent: SENT,
-  time: TIME,
-};
-
-function Activity({ events, now }: { events: ProxyEvent[]; now: number }) {
+const Activity = memo(function Activity({
+  events,
+  today,
+}: {
+  events: ProxyEvent[];
+  today: number;
+}) {
   const [sorting, setSorting] = useState({ by: "time", up: false });
   return (
     <Card icon="activity" title="Recent activity" measured>
@@ -199,14 +177,14 @@ function Activity({ events, now }: { events: ProxyEvent[]; now: number }) {
               <Cell kind="text" label="From">
                 {event.client}
               </Cell>
-              <FigureCells events={[event]} now={now} />
+              <FigureCells events={[event]} now={today} />
             </Row>
           ))}
         </Table>
       )}
     </Card>
   );
-}
+});
 
 interface TotalsProps {
   usage?: Usage;

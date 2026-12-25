@@ -275,3 +275,14 @@ test("the site map needs no login", async () => {
   render(<App />);
   await screen.findByText("Who may use the proxy.");
 });
+
+test("the dashboard is up to date again after another page was open", async () => {
+  connections = [connection(1, "alice", 100)];
+  await open();
+  screen.getByText("1 connection open");
+  press("Settings");
+  connections = [];
+  await waitFor(() => expect(location.hash).toBe("#settings"));
+  history.back();
+  await screen.findByText("No connections open");
+});

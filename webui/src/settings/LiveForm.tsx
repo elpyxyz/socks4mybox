@@ -5,7 +5,7 @@ import type { LiveSettings, SettingsAnswer } from "../types";
 import { useProxy } from "../useProxy";
 import { SettingsForm } from "./parts";
 import { isChanged, useDraft, type Fields } from "./useDraft";
-import { useConfirm } from "./useConfirm";
+import { useConfirm, type Question } from "./useConfirm";
 import type { SettingsNow } from "./useSettings";
 
 type Name = keyof LiveSettings;
@@ -34,16 +34,19 @@ function fromFields<N extends Name>(fields: Fields<N>, settings: LiveSettings) {
 interface Props<N extends Name> {
   names: readonly N[];
   settings: SettingsNow;
-  /** What to know before saving these fields, if anything. */
-  warning?: (fields: Fields<N>, answer: SettingsAnswer) => string;
+  /** What to ask before saving these fields, if anything. */
+  confirm?: (
+    fields: Fields<N>,
+    answer: SettingsAnswer,
+  ) => Omit<Question, "action"> | undefined;
   /** The settings in it. `change` changes what is in some fields. */
   children: (fields: Fields<N>, change: (some: Partial<Fields<N>>) => void) => ReactNode;
 }
 
 /** A form for settings that apply at once. */
-export function LiveForm<N extends Name>({ names, settings, warning, children }: Props<N>) {
+export function LiveForm<N extends Name>({ names, settings, confirm, children }: Props<N>) {
   const { answer, problem, load } = settings;
-  const { act, latest } = useProxy();
+  const { act } = useProxy();
   const toast = useToast();
   const [error, setError] = useState("");
   const [ask, dialog] = useConfirm();
@@ -52,22 +55,16 @@ export function LiveForm<N extends Name>({ names, settings, warning, children }:
 
   async function save() {
     if (!answer) return;
-    const before = warning?.(fields, answer);
-    setError(
-      await ask({
-        title: "Let anyone in without a login?",
-        button: "Let anyone in",
-        consequences: before ? [before] : [],
-        action: async () => {
-          const error = await act("settings/save", fromFields(fields, answer.settings));
-          if (error) return error;
-          if (latest()) await load();
-          forget(fields);
-          toast("Saved the settings");
-          return "";
-        },
-      }),
-    );
+    const action = async () => {
+      const error = await act("settings/save", fromFields(fields, answer.settings));
+      if (error) return error;
+      await load();
+      forget(fields);
+      toast("Saved the settings");
+      return "";
+    };
+    const question = confirm?.(fields, answer);
+    setError(await (question ? ask({ ...question, action }) : action()));
   }
 
   function fillInDefaults() {

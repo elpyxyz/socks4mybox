@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { buttonClasses } from "../components/Button";
 import { HEADER, LOGO } from "../components/Header";
+import { CARD } from "../components/layout";
 import { ErrorText, Note } from "../components/text";
 
 interface MappedPage {
@@ -69,7 +70,7 @@ export function SiteMapPage() {
         <ErrorText>{error}</ErrorText>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-4">
           {map?.pages.map(({ name, about, holds, calls }) => (
-            <article key={name} className="rounded-new-panel bg-surface-1 p-6">
+            <article key={name} className={CARD}>
               <h2 className="mb-1 font-semibold">{name}</h2>
               <Note className="mb-2">{about}</Note>
               <ul>

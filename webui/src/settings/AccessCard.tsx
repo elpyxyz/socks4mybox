@@ -1,7 +1,7 @@
-import { Input, LITERAL, TextArea } from "../components/fields";
+import { LITERAL, TextArea } from "../components/fields";
 import { Card } from "../components/layout";
 import { LiveForm } from "./LiveForm";
-import { Choice, Setting } from "./parts";
+import { Choice, InputSetting, Setting } from "./parts";
 import type { SettingsNow } from "./useSettings";
 
 const NAMES = ["anonymous", "private_network", "block_networks", "udp_address"] as const;
@@ -19,11 +19,16 @@ export function AccessCard({ settings }: { settings: SettingsNow }) {
       <LiveForm
         names={NAMES}
         settings={settings}
-        warning={({ anonymous }, { settings, local }) => {
-          if (anonymous !== "anyone" || settings.anonymous === "anyone") return "";
-          return local
+        confirm={({ anonymous }, { settings, local }) => {
+          if (anonymous !== "anyone" || settings.anonymous === "anyone") return undefined;
+          const warning = local
             ? "Only this machine can reach the proxy now. If you open it to others later, they need no login either."
             : "Other machines can reach the proxy, so anyone who finds it can use your internet connection. What they do looks like it comes from you.";
+          return {
+            title: "Let anyone in without a login?",
+            button: "Let anyone in",
+            consequences: [warning],
+          };
         }}
       >
         {(fields, change) => (
@@ -70,19 +75,14 @@ export function AccessCard({ settings }: { settings: SettingsNow }) {
                 {...LITERAL}
               />
             </Setting>
-            <Setting
+            <InputSetting
               id="udp-address"
               title="Address for UDP"
               note="The IP address programs reach this machine at. Change it only if TCP works from another machine but UDP does not."
-            >
-              <Input
-                id="udp-address"
-                aria-describedby="udp-address-note"
-                value={fields.udp_address}
-                onChange={(event) => change({ udp_address: event.currentTarget.value })}
-                {...LITERAL}
-              />
-            </Setting>
+              value={fields.udp_address}
+              onChange={(event) => change({ udp_address: event.currentTarget.value })}
+              {...LITERAL}
+            />
           </>
         )}
       </LiveForm>

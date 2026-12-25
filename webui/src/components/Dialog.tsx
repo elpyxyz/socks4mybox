@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { useBusy } from "../useBusy";
 import { useProxy } from "../useProxy";
 import { Button } from "./Button";
-import { DIALOG_CARD } from "./layout";
+import { CARD } from "./layout";
 import { ErrorText } from "./text";
 import { useToast } from "./Toast";
 
@@ -91,7 +91,7 @@ export function Dialog({
       aria-labelledby={titleId}
       onClose={whenClosed}
       // Near the top on a phone, where the keyboard does not cover it.
-      className={`m-auto max-h-[calc(100dvh-2rem)] w-[min(27rem,100%-2rem)] overflow-auto text-text max-sm:mt-4 ${DIALOG_CARD}`}
+      className={`m-auto max-h-[calc(100dvh-2rem)] w-[min(27rem,100%-2rem)] overflow-auto text-text max-sm:mt-4 ${CARD}`}
     >
       <form className="grid gap-4" onSubmit={submit}>
         <h2 id={titleId} className="text-new-heading wrap-anywhere">

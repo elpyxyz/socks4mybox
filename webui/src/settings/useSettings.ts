@@ -15,13 +15,14 @@ export interface SettingsNow {
 /** The proxy's settings. Asks for them when their page is `shown` and when the proxy is
     back, and goes on asking while it waits for a restart. */
 export function useSettings(shown: boolean): SettingsNow {
-  const { offline } = useProxy();
+  const { offline, latest } = useProxy();
   const [answer, setAnswer] = useState<SettingsAnswer>();
   const [problem, setProblem] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const requests = useRef(0);
 
   const load = useCallback(async () => {
+    if (!latest()) return; // the login has ended
     clearTimeout(timer.current);
     const mine = ++requests.current;
     try {
@@ -36,7 +37,7 @@ export function useSettings(shown: boolean): SettingsNow {
       setProblem("Could not load the settings. Trying again.");
       timer.current = setTimeout(load, 3000);
     }
-  }, []);
+  }, [latest]);
 
   useEffect(() => {
     if (shown && !offline) void load();

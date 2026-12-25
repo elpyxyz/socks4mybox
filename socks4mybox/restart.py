@@ -14,6 +14,8 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
+from .settings import LABEL, parse_port
+
 DEFAULT_MEMORY = 512
 LEAST_MEMORY, MOST_MEMORY = 256, 4096
 # Docker opens each one by itself, so many of them can bring the machine to a halt.
@@ -26,8 +28,7 @@ WATCHED_SECONDS = 10
 # Longer than the script tries to apply a request and then to undo it.
 APPLYING_SECONDS = 8 * 60
 
-_LABEL = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
-_DOMAIN = re.compile(rf"({_LABEL}\.)+[a-z]([a-z0-9-]{{0,61}}[a-z0-9])")
+_DOMAIN = re.compile(rf"({LABEL}\.)+[a-z]([a-z0-9-]{{0,61}}[a-z0-9])")
 
 
 def check_domain(text: str) -> str:
@@ -65,10 +66,7 @@ def check_host(text: str) -> str:
 
 
 def check_port(text: str) -> str:
-    port = _number(text.strip())
-    if not 1 <= port <= 65535:
-        raise ValueError(f"“{text}” is not a port. It must be between 1 and 65535.")
-    return str(port)
+    return str(parse_port(text.strip()))
 
 
 def check_ports(text: str) -> str:

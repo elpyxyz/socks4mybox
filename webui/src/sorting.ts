@@ -23,10 +23,12 @@ export interface Sorting {
 
 type Compare<T> = (a: T, b: T) => number;
 
+const words = new Intl.Collator(undefined, { numeric: true });
+
 export function comparing<T>(columns: Columns<T>, { by, up }: Sorting): Compare<T> {
   const order = columns[by]!.order;
   const compare: Compare<T> = order.text
-    ? (a, b) => order.text(a).localeCompare(order.text(b), undefined, { numeric: true })
+    ? (a, b) => words.compare(order.text(a), order.text(b))
     : (a, b) => order.number(a) - order.number(b);
   return (a, b) => (up ? 1 : -1) * compare(a, b);
 }

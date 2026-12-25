@@ -20,7 +20,7 @@ from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 
 from . import export, restart
-from .database import Database
+from .database import Database, day_of
 from .limits import LoginThrottle
 from .passwords import Secret, check_new_password, hash_password
 from .public_address import PublicAddress
@@ -95,7 +95,6 @@ class ControlServer:
         self._restore_settings()
         self._sessions: dict[str, float] = {}
         self._known: deque[str] = deque(maxlen=KNOWN_KEPT)
-        self._started = time.time()
         self._public_address = public_address or PublicAddress()
         # Bytes [sent, received] in each of the last seconds, oldest first.
         self._history = deque([[0, 0]] * HISTORY_SECONDS, maxlen=HISTORY_SECONDS)
@@ -196,7 +195,7 @@ class ControlServer:
                 return
             events = None  # they are in the database already
         proxy.usage.clear()
-        day = time.strftime("%Y-%m-%d", time.gmtime())
+        day = day_of(time.time())
         try:
             # In a thread, so that a slow disk does not hold up the traffic.
             await asyncio.to_thread(self._database.record, day, usage, events)
@@ -500,7 +499,7 @@ class ControlServer:
             "now": time.time(),
             "public_address": self._public_address.known,
             "public_address_failed": self._public_address.failed,
-            "started": self._started,
+            "started": proxy.started,
             "port": proxy.addresses[0][1],
             "opened": proxy.opened,
             "sent": proxy.sent,

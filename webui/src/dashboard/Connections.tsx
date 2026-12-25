@@ -1,25 +1,21 @@
 import { Fragment, useState } from "react";
 import { Button } from "../components/Button";
+import { FIGURES, Figures, openCount } from "../components/connections";
 import { Disconnect } from "../components/Disconnect";
 import { Card } from "../components/layout";
 import { Anonymous, ANONYMOUS, NO_LOGIN, ownerOf, OwnerRow } from "../components/people";
 import { Cell, Row, Table } from "../components/Table";
 import { Note } from "../components/text";
-import { bytes, clock, counted, duration, rate, target, withoutPort } from "../format";
+import { clock, counted, rate, target, withoutPort } from "../format";
 import { comparing, grouped, useSwitched, type Columns } from "../sorting";
-import type { Connection } from "../types";
+import type { Connection, Traffic } from "../types";
 import { useProxyStateNow } from "../useProxy";
-
-const openCount = (count: number) =>
-  `${count ? counted(count, "connection") : "No connections"} open`;
 
 /** The columns; how long a connection has been open depends on the time. */
 const columnsAt = (now: number): Columns<Connection> => ({
   from: { name: "From", kind: "main", order: { text: (c) => c.client } },
   to: { name: "To", kind: "text", order: { text: (c) => c.host || c.ip } },
-  time: { name: "Connection time", kind: "number", order: { number: (c) => now - c.started } },
-  down: { name: "Down", kind: "number", order: { number: (c) => c.received } },
-  up: { name: "Up", kind: "number", order: { number: (c) => c.sent } },
+  ...FIGURES,
   speed: {
     name: "Avg. speed",
     kind: "number",
@@ -93,23 +89,15 @@ function Owner({ items, now, folded, onFold }: OwnerProps) {
       onFold={onFold}
     >
       <Cell kind="text" />
-      <Figures time={oldest} received={total("received")} sent={total("sent")} />
+      <AllFigures time={oldest} received={total("received")} sent={total("sent")} />
     </OwnerRow>
   );
 }
 
-function Figures({ time, received, sent }: { time: number; received: number; sent: number }) {
+function AllFigures({ time, received, sent }: Traffic & { time: number }) {
   return (
     <>
-      <Cell kind="number" label="Connection time">
-        {duration(time)}
-      </Cell>
-      <Cell kind="number" label="Down">
-        {bytes(received)}
-      </Cell>
-      <Cell kind="number" label="Up">
-        {bytes(sent)}
-      </Cell>
+      <Figures time={time} received={received} sent={sent} />
       <Cell kind="number" label="Avg. speed">
         {rate((received + sent) / Math.max(1, time))}
       </Cell>
@@ -138,7 +126,7 @@ function ConnectionRows({ connection, now, detailed, onDetail }: ConnectionProps
           <span>{host || "Nothing yet"}</span>
           <small>{ip === host ? "" : ip}</small>
         </Cell>
-        <Figures time={now - started} received={received} sent={sent} />
+        <AllFigures time={now - started} received={received} sent={sent} />
         <Cell kind="tools">
           <Button
             size="small"

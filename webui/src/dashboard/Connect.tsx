@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import { explain, isLoggedOut, post } from "../api";
 import { Button } from "../components/Button";
 import { Command } from "../components/Command";
 import { CopyButton } from "../components/CopyButton";
@@ -70,7 +69,7 @@ function Fact({ name, value, children }: FactProps) {
 /** The address others reach this machine at. The proxy looks it up now and then, and at
     once when asked. */
 function PublicAddress() {
-  const { refresh, leave } = useProxy();
+  const { act } = useProxy();
   const { public_address: found, public_address_failed: failed } = useProxyStateNow();
   const [error, setError] = useState("");
   const [busy, run] = useBusy();
@@ -78,14 +77,7 @@ function PublicAddress() {
 
   const lookUp = () =>
     run(async () => {
-      try {
-        await post("public-address", { again: true });
-        setError("");
-        await refresh();
-      } catch (error) {
-        if (isLoggedOut(error)) leave();
-        setError(explain(error));
-      }
+      setError(await act("public-address", { again: true }));
     });
 
   return (

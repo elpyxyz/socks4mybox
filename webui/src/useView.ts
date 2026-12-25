@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 
 const PAGES = ["now", "activity", "users", "connect", "settings", "sitemap"] as const;
 
@@ -33,12 +33,12 @@ function read(hash: string): { page: Page; user: string | null } {
 export function useView(): View {
   const [view, setView] = useState(() => ({ ...read(location.hash), followed: false }));
 
-  const open = useCallback((page: Page, { replace = false } = {}) => {
+  const open = (page: Page, { replace = false } = {}) => {
     // Not by following a link, which would scroll to the section.
     if (replace) history.replaceState(null, "", `#${page}`);
     else history.pushState(null, "", `#${page}`);
     setView({ page, user: null, followed: false });
-  }, []);
+  };
 
   useEffect(() => {
     const follow = () => setView({ ...read(location.hash), followed: true });
@@ -50,5 +50,5 @@ export function useView(): View {
     scrollTo(0, 0); // in braces, as newer browsers return a promise, which is no clean-up
   }, [view]);
 
-  return useMemo(() => ({ ...view, open }), [view, open]);
+  return { ...view, open };
 }

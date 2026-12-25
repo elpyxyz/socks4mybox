@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import dataclasses
 import errno
 import ipaddress
 import itertools
@@ -84,15 +83,11 @@ class Connection:
 
     @property
     def target(self) -> str:
-        address = _format_address((self.host, self.port)) if self.host else ""
+        address = format_address((self.host, self.port)) if self.host else ""
         return f"UDP {address}".rstrip() if self.udp else address
 
     def to_json(self) -> dict:
-        return {
-            item.name: getattr(self, item.name)
-            for item in dataclasses.fields(self)
-            if item.name != "task"
-        }
+        return {name: value for name, value in vars(self).items() if name != "task"}
 
 
 @dataclass
@@ -190,6 +185,7 @@ class Socks5Server:
         self.events: deque[Event] = deque(maxlen=EVENTS_KEPT)
         # Also gets every event, for who needs more than the latest ones.
         self.on_event: Callable[[Event], None] = lambda event: None
+        self.started = time.time()
         self.opened = 0
         self.sent = 0
         self.received = 0
@@ -275,7 +271,7 @@ class Socks5Server:
         task = asyncio.current_task()
         self._clients.add(task)
         _limit_buffers(writer)
-        peer = _format_address(writer.get_extra_info("peername"))
+        peer = format_address(writer.get_extra_info("peername"))
         try:
             await self._run_session(reader, writer, peer)
         except asyncio.CancelledError:
@@ -326,7 +322,7 @@ class Socks5Server:
                             username = login[0].decode()
                     command, host, port = await protocol.read_request(reader)
             if command == Command.CONNECT:
-                target = _format_address((host, port))
+                target = format_address((host, port))
             elif command == Command.UDP_ASSOCIATE:
                 target = "UDP"
                 if isinstance(writer, ProtectedWriter):
@@ -768,7 +764,7 @@ def _enable_keepalive(writer: Writer, idle: int | None = None) -> None:
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 4)
 
 
-def _format_address(address: tuple | None) -> str:
+def format_address(address: tuple | None) -> str:
     if not address:
         return "unknown client"
     host, port = address[:2]

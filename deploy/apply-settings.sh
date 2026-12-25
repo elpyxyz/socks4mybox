@@ -37,11 +37,6 @@ need_env
 
 ask() { docker compose exec -T proxy python -m socks4mybox.restart /data "$@" </dev/null; }
 
-# Whether $1 as a whole matches the pattern $2.
-matches() {
-    [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] && printf '%s\n' "$1" | LC_ALL=C grep -Eqx "$2"
-}
-
 # The old .env is in .env.before until the new one has proved to work, so that it is
 # not lost if this script or the machine stops in between.
 keep_old() {

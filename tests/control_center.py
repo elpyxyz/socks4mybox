@@ -22,9 +22,9 @@ from pathlib import Path
 DAY = 24 * 60 * 60
 
 
-def openssl(*arguments, text=None):
+def openssl(*arguments):
     done = subprocess.run(
-        ["openssl", *map(str, arguments)], input=text, capture_output=True, text=True
+        ["openssl", *map(str, arguments)], capture_output=True, text=True
     )
     if done.returncode:
         raise ValueError(done.stderr)

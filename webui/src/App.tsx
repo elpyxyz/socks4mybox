@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import type { ReactNode } from "react";
 import { Button, buttonClasses } from "./components/Button";
 import { Header } from "./components/Header";
 import { Icon, type IconName } from "./components/Icon";
@@ -11,7 +11,13 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { SiteMapPage } from "./pages/SiteMapPage";
 import { UserPage } from "./pages/UserPage";
 import { useBusy } from "./useBusy";
-import { ProxyContext, useProxy, useProxyState, useProxyStateNow } from "./useProxy";
+import {
+  ProxyContext,
+  useProxy,
+  useProxyState,
+  useProxyStateNow,
+  useProxyWhile,
+} from "./useProxy";
 import { useUserDialogs } from "./useUserDialogs";
 import { useView, type View } from "./useView";
 
@@ -40,13 +46,9 @@ function Pages({ view }: { view: View }) {
   const { offline } = useProxy();
   const { now, started, public_address } = useProxyStateNow();
   const { page, user, open } = view;
-  const whenRemoved = useCallback(
-    (name: string) => {
-      if (name === user) open("users", { replace: true });
-    },
-    [user, open],
-  );
-  const [dialogs, dialog] = useUserDialogs(whenRemoved);
+  const [dialogs, dialog] = useUserDialogs((name) => {
+    if (name === user) open("users", { replace: true });
+  });
   const away = page === "settings" || user !== null;
 
   return (
@@ -82,12 +84,12 @@ function Pages({ view }: { view: View }) {
         </p>
       )}
       {/* These two stay, so that what was typed, sorted or folded in them does too. */}
-      <main hidden={away} className="flex grow flex-col">
+      <Kept shown={!away}>
         <DashboardPage page={page} dialogs={dialogs} />
-      </main>
-      <main hidden={page !== "settings"} className="flex grow flex-col">
+      </Kept>
+      <Kept shown={page === "settings"}>
         <SettingsPage shown={page === "settings"} />
-      </main>
+      </Kept>
       {user !== null && (
         <main className="flex grow flex-col">
           <UserPage key={user} name={user} followed={view.followed} dialogs={dialogs} />
@@ -96,6 +98,14 @@ function Pages({ view }: { view: View }) {
       <Tabs view={view} />
       {dialog}
     </div>
+  );
+}
+
+function Kept({ shown, children }: { shown: boolean; children: ReactNode }) {
+  return (
+    <main hidden={!shown} className="flex grow flex-col">
+      <ProxyContext value={useProxyWhile(shown)}>{children}</ProxyContext>
+    </main>
   );
 }
 

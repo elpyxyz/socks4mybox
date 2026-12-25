@@ -1,7 +1,7 @@
-import { Input, LITERAL } from "../components/fields";
+import { LITERAL } from "../components/fields";
 import { Card } from "../components/layout";
 import { LiveForm } from "./LiveForm";
-import { Choice, Setting } from "./parts";
+import { Choice, InputSetting } from "./parts";
 import type { SettingsNow } from "./useSettings";
 
 const NAMES = ["control_center_host", "control_center_port", "control_center_report"] as const;
@@ -18,42 +18,28 @@ export function ControlCenterCard({ settings }: { settings: SettingsNow }) {
       <LiveForm names={NAMES} settings={settings}>
         {(fields, change) => (
           <>
-            <Setting
+            <InputSetting
               id="control-center-host"
               title="IP address or domain"
               note="Without https:// and the port. Leave it empty for none."
-            >
-              <Input
-                id="control-center-host"
-                aria-describedby="control-center-host-note"
-                placeholder="none"
-                maxLength={254}
-                inputMode="url"
-                value={fields.control_center_host}
-                onChange={(event) =>
-                  change({ control_center_host: event.currentTarget.value })
-                }
-                {...LITERAL}
-              />
-            </Setting>
-            <Setting
+              placeholder="none"
+              maxLength={254}
+              inputMode="url"
+              value={fields.control_center_host}
+              onChange={(event) => change({ control_center_host: event.currentTarget.value })}
+              {...LITERAL}
+            />
+            <InputSetting
               id="control-center-port"
               title="Port"
               note="443 is the usual one for HTTPS."
-            >
-              <Input
-                id="control-center-port"
-                type="number"
-                min={1}
-                max={65535}
-                required
-                aria-describedby="control-center-port-note"
-                value={fields.control_center_port}
-                onChange={(event) =>
-                  change({ control_center_port: event.currentTarget.value })
-                }
-              />
-            </Setting>
+              type="number"
+              min={1}
+              max={65535}
+              required
+              value={fields.control_center_port}
+              onChange={(event) => change({ control_center_port: event.currentTarget.value })}
+            />
             <Choice
               id="control-center-report"
               name="control_center_report"

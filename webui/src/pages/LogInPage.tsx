@@ -6,13 +6,13 @@ import { Header } from "../components/Header";
 import { PAGE_CARD } from "../components/layout";
 import { ErrorText } from "../components/text";
 import { useBusy } from "../useBusy";
-import { loginProblem, useProxy } from "../useProxy";
+import { useProxy } from "../useProxy";
 
 export function LogInPage() {
   const proxy = useProxy();
   const [error, setError] = useState("");
   const [busy, run] = useBusy();
-  const problem = loginProblem(proxy);
+  const { offline } = proxy;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -31,7 +31,7 @@ export function LogInPage() {
 
   return (
     <>
-      <Header offline={!!problem} status={problem ? "Not answering" : "Running"} />
+      <Header offline={offline} status={offline ? "Not answering" : "Running"} />
       <main
         className={`mx-auto mt-[clamp(1.5rem,9vh,5rem)] mb-8 w-[min(26rem,100%-2*var(--edge))] [--control:3rem] ${PAGE_CARD}`}
       >
@@ -45,7 +45,7 @@ export function LogInPage() {
             required
             autoFocus
           />
-          <ErrorText>{problem || error}</ErrorText>
+          <ErrorText>{offline ? NOT_ANSWERING : error}</ErrorText>
           <Button type="submit" busy={busy}>
             Log in
           </Button>

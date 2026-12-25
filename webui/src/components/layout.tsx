@@ -2,11 +2,10 @@ import type { ReactNode } from "react";
 import { Icon, type IconName } from "./Icon";
 import { Note } from "./text";
 
-const CARD = "rounded-new-panel bg-surface-1 p-6";
+export const CARD = "rounded-new-panel bg-surface-1 p-6";
 
 /** Everything but dialogs loses its card on a phone, which has no room for the padding. */
 export const PAGE_CARD = `${CARD} max-sm:rounded-none max-sm:bg-transparent max-sm:p-0 motion-safe:animate-appear`;
-export const DIALOG_CARD = CARD;
 
 export function Heading({ icon, children }: { icon: IconName; children: ReactNode }) {
   return (

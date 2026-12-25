@@ -124,12 +124,7 @@ line=$(grep -E '^[[:space:]]*(export[[:space:]]+)?UI_PASSWORD[[:space:]]*=' .env
 case $(printf %s "$line" | tr -d '[:space:]') in
 '' | UI_PASSWORD= | exportUI_PASSWORD=)
     new_password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-    if [ -n "$line" ]; then
-        text=$(sed -E "s/^([[:space:]]*(export[[:space:]]+)?UI_PASSWORD)[[:space:]]*=[[:space:]]*$/\1=$new_password/" .env)
-        printf '%s\n' "$text" >.env
-    else
-        printf '\nUI_PASSWORD=%s\n' "$new_password" >>.env
-    fi
+    set_value UI_PASSWORD "$new_password" || fail "could not write .env"
     echo "Put a random UI_PASSWORD in .env."
     ;;
 esac

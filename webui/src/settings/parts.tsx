@@ -1,7 +1,8 @@
 // What the forms on the settings page are made of.
 
-import type { FormEvent, ReactNode } from "react";
+import type { ComponentProps, FormEvent, ReactNode } from "react";
 import { Button } from "../components/Button";
+import { Input } from "../components/fields";
 import { ErrorText, Note } from "../components/text";
 import { useBusy } from "../useBusy";
 
@@ -31,6 +32,16 @@ export function Setting({ id, title, note, children }: SettingProps) {
     </div>
   );
 }
+
+type InputSettingProps = Omit<SettingProps, "children"> &
+  Omit<ComponentProps<"input">, keyof SettingProps>;
+
+/** A setting with a field of one line. */
+export const InputSetting = ({ id, title, note, ...rest }: InputSettingProps) => (
+  <Setting id={id} title={title} note={note}>
+    <Input id={id} aria-describedby={`${id}-note`} {...rest} />
+  </Setting>
+);
 
 interface ChoiceProps<Value extends string> extends Omit<SettingProps, "children"> {
   name: string;

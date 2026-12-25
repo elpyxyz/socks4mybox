@@ -1,6 +1,6 @@
 import type { ComponentProps } from "react";
 
-export const FIELD =
+const FIELD =
   "w-full rounded-new-control border border-border bg-surface-2 px-3 py-1 text-new-body text-text read-only:bg-transparent";
 
 /** For what is not a word: names, passwords, addresses. */
@@ -10,12 +10,12 @@ export const LITERAL = {
   spellCheck: false,
 } as const;
 
-export function Input({ className = "", ...rest }: ComponentProps<"input">) {
-  return <input className={`min-h-(--control) ${FIELD} ${className}`} {...rest} />;
+export function Input(props: ComponentProps<"input">) {
+  return <input className={`min-h-(--control) ${FIELD}`} {...props} />;
 }
 
-export function TextArea({ className = "", ...rest }: ComponentProps<"textarea">) {
-  return <textarea className={`block min-h-24 ${FIELD} py-2 ${className}`} {...rest} />;
+export function TextArea(props: ComponentProps<"textarea">) {
+  return <textarea className={`block min-h-24 ${FIELD} py-2`} {...props} />;
 }
 
 /** A field with its label above it. */

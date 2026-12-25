@@ -3,7 +3,7 @@ import { Icon } from "../components/Icon";
 import { Card } from "../components/layout";
 import { UserLink } from "../components/people";
 import { Monogram, Note } from "../components/text";
-import { bytes, counted, monogram } from "../format";
+import { bytes, counted } from "../format";
 import type { ProxyState } from "../types";
 import { useProxyStateNow } from "../useProxy";
 import type { UserDialogs } from "../useUserDialogs";
@@ -47,7 +47,7 @@ export function Users({ dialogs, onPhone }: { dialogs: UserDialogs; onPhone: boo
               className="flex flex-wrap items-center gap-x-4 gap-y-[0.6rem] border-t border-border py-[0.9rem] last:pb-0"
             >
               <div className="relative flex min-w-0 flex-[1_1_12rem] items-center gap-3 leading-[1.35]">
-                <Monogram letters={monogram(name)} />
+                <Monogram name={name} />
                 <div className="min-w-0">
                   <div className="text-[1.125rem] font-semibold wrap-anywhere whitespace-pre-wrap">
                     {/* All of the user is the link. */}
