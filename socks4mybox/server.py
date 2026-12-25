@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import dataclasses
 import errno
 import ipaddress
 import itertools
@@ -85,6 +86,13 @@ class Connection:
     def target(self) -> str:
         address = _format_address((self.host, self.port)) if self.host else ""
         return f"UDP {address}".rstrip() if self.udp else address
+
+    def to_json(self) -> dict:
+        return {
+            item.name: getattr(self, item.name)
+            for item in dataclasses.fields(self)
+            if item.name != "task"
+        }
 
 
 @dataclass
@@ -180,6 +188,8 @@ class Socks5Server:
         self._clients: set[asyncio.Task] = set()
         self._ids = itertools.count(1)
         self.events: deque[Event] = deque(maxlen=EVENTS_KEPT)
+        # Also gets every event, for who needs more than the latest ones.
+        self.on_event: Callable[[Event], None] = lambda event: None
         self.opened = 0
         self.sent = 0
         self.received = 0
@@ -364,7 +374,7 @@ class Socks5Server:
         except RequestError as error:
             log.info("%s: request failed: %s", peer, error)
             reason = error.reason.name.replace("_", " ").lower()
-            self.events.append(Event("failed", peer, username, target, reason))
+            self._add(Event("failed", peer, username, target, reason))
             writer.write(protocol.encode_reply(error.reply))
             await writer.drain()
 
@@ -450,7 +460,7 @@ class Socks5Server:
 
         def end_disputed() -> None:
             log.warning("%s: UDP port %d used by someone else", peer, relay.port)
-            self.events.append(
+            self._add(
                 Event("failed", peer, username, "UDP", "UDP port used by someone else")
             )
             writer.close()
@@ -492,7 +502,7 @@ class Socks5Server:
             yield
         finally:
             del self.connections[connection.id]
-            self.events.append(
+            self._add(
                 Event(
                     "closed",
                     connection.client,
@@ -503,6 +513,10 @@ class Socks5Server:
                     seconds=time.time() - connection.started,
                 )
             )
+
+    def _add(self, event: Event) -> None:
+        self.events.append(event)
+        self.on_event(event)
 
     def _count(self, connection: Connection, sent: int = 0, received: int = 0) -> None:
         connection.sent += sent
@@ -533,7 +547,7 @@ class Socks5Server:
                 await writer.drain()
                 return method
         log.info("%s: offered no acceptable authentication method", peer)
-        self.events.append(Event("login", peer, detail="did not offer a login"))
+        self._add(Event("login", peer, detail="did not offer a login"))
         writer.write(bytes([protocol.VERSION, Method.NONE_ACCEPTABLE]))
         await writer.drain()
         return None
@@ -546,7 +560,7 @@ class Socks5Server:
             return await self._gssapi.accept(reader, writer)
         except LoginRefused as error:
             log.warning("%s: GSSAPI login failed for %r: %s", peer, error.principal, error)
-            self.events.append(
+            self._add(
                 Event("login", peer, error.principal, detail="GSSAPI login refused")
             )
             return None
@@ -580,7 +594,7 @@ class Socks5Server:
             detail = "too many wrong logins" if blocked else "wrong login"
             log.warning("%s: login failed for %r: %s", peer, username, detail)
             name = username.decode(errors="replace")
-            self.events.append(Event("login", peer, name, detail=detail))
+            self._add(Event("login", peer, name, detail=detail))
         return (username, secret) if accepted else None
 
     async def _matches(self, secret: Secret, password: bytes) -> bool:

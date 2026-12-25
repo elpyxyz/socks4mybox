@@ -7,16 +7,19 @@ import shutil
 import ssl
 import stat
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from socks4mybox import agent, identity
 from socks4mybox.agent import Agent
+from socks4mybox.database import Database
 from socks4mybox.identity import IdentityError, JoinCode, KeyFolder, NewKey
+from socks4mybox.server import Event, Usage
 from socks4mybox.settings import Settings
 from tests.control_center import DAY, Authority, ControlCenter
-from tests.test_server import ServerTestCase
+from tests.test_server import ServerTestCase, ipv4_request
 
 
 @unittest.skipUnless(shutil.which("openssl"), "needs the openssl command")
@@ -38,39 +41,146 @@ class AgentTests(ServerTestCase):
         self.addCleanup(center.stop)
         return center
 
-    def agent(self, code=""):
-        return Agent(self.proxy, str(self.keys), code)
+    def agent(self, code="", database=None):
+        self.proxy.configure(Settings(control_center_host="127.0.0.1"))
+        return Agent(self.proxy, str(self.keys), code, database)
 
     async def join(self):
         """Return an agent that has joined and reported once."""
         joined = self.agent(self.center.add_box("home"))
+        self.codes = [joined._join_code]
         await joined._report(self.address)
         return joined
 
     def files(self):
         return sorted(path.name for path in self.keys.glob("*/*"))
 
-    async def test_a_box_joins_and_reports_totals_only(self):
+    async def test_a_box_joins_and_reports(self):
         self.proxy.opened, self.proxy.sent, self.proxy.received = 3, 100, 2000
         await self.join()
         self.assertEqual(self.center.asked, ["/v1/ca", "/v1/join", "/v1/report"])
         ((box, report),) = self.center.reports
         self.assertEqual(box, "home")
         self.assertGreater(report.pop("started"), 0)
-        # Anything new here is something more that leaves the box: see docs/control-center.md.
+        # Anything new, also in the settings, is something more that leaves the box. It
+        # must be no secret, and be in docs/control-center.md.
+        self.assertEqual(
+            sorted(report.pop("settings")),
+            [
+                "anonymous", "block_networks", "connections_in_total",
+                "connections_per_user", "control_center_host", "control_center_port",
+                "private_network", "udp_address", "wrong_passwords",
+            ],
+        )  # fmt: skip
         self.assertEqual(
             report,
             {
                 "version": "0.1.0",
-                "open": 0,
                 "opened": 3,
                 "sent": 100,
                 "received": 2000,
-                "users": 1,
+                "users": ["alice"],
                 "needs_login": True,
                 "local": False,
+                "connections": [],
+                "events": [],
+                "dropped": 0,
+                "traffic": [],
             },
         )
+
+    async def test_connections_and_events_but_no_passwords(self):
+        self.proxy = await self.start_proxy(users={"alice": "s3cret-pw"})
+        joined = await self.join()
+        self.proxy.configure(Settings(allow_private=True, control_center_host="127.0.0.1"))
+        await self.socks_login(self.proxy, "mallory", "wr0ng-pw")
+        (reader, writer), _ = await self.socks_login(self.proxy, "alice", "s3cret-pw")
+        port = await self.start_echo()
+        await self.exchange((reader, writer), ipv4_request(port), 10)
+        await self.exchange((reader, writer), b"hello", 5)
+        await joined._report(self.address)
+        writer.close()
+        await self.until(lambda: not self.proxy.connections)
+        await joined._report(self.address)
+        first, second = (report for _, report in self.center.reports[-2:])
+        connection, login = first["connections"][0], first["events"][0]
+        self.assertEqual(
+            (connection["user"], connection["host"], connection["port"], connection["sent"]),
+            ("alice", "127.0.0.1", port, 5),
+        )
+        self.assertEqual((login["kind"], login["user"]), ("login", "mallory"))
+        (closed,) = second["events"]
+        self.assertEqual((closed["kind"], closed["target"]), ("closed", f"127.0.0.1:{port}"))
+        self.assertEqual((login["id"], closed["id"]), (1, 2))
+        code = JoinCode.parse(self.codes[0])
+        for secret in ("s3cret-pw", "wr0ng-pw", "scrypt", "PRIVATE KEY", code.secret):
+            self.assertNotIn(secret, json.dumps(self.center.reports))
+
+    async def test_events_of_a_failed_report_come_again(self):
+        joined = await self.join()
+        self.proxy._add(Event("failed", "192.0.2.1", target="a"))
+        self.center.removed.add("home")
+        with self.assertRaises(agent.Refused):
+            await joined._report(self.address)
+        self.center.removed.clear()
+        self.proxy._add(Event("failed", "192.0.2.1", target="b"))
+        await joined._report(self.address)
+        await joined._report(self.address)
+        self.assertEqual(self.targets(-2), [(1, "a"), (2, "b")])
+        self.assertEqual(self.targets(-1), [])
+
+    def targets(self, report):
+        events = self.center.reports[report][1]["events"]
+        return [(event["id"], event["target"]) for event in events]
+
+    async def test_many_events_take_several_reports_and_have_a_limit(self):
+        with (
+            mock.patch.object(agent, "EVENTS_PER_REPORT", 2),
+            mock.patch.object(agent, "EVENTS_WAITING", 5),
+        ):
+            joined = await self.join()
+            for number in range(1, 8):
+                self.proxy._add(Event("failed", "192.0.2.1", target=str(number)))
+            await joined._report(self.address)
+        got = [self.targets(report) for report in range(1, len(self.center.reports))]
+        self.assertEqual(got, [[(3, "3"), (4, "4")], [(5, "5"), (6, "6")], [(7, "7")]])
+        self.assertEqual(self.center.reports[-1][1]["dropped"], 2)
+
+    async def test_nothing_is_kept_without_a_control_center(self):
+        idle = self.agent()
+        self.proxy.configure(Settings())
+        self.proxy._add(Event("failed", "192.0.2.1"))
+        self.assertFalse(idle._waiting)
+
+    async def test_traffic_by_day_and_user(self):
+        database = Database(str(self.folder / "proxy.db"))
+        self.addCleanup(database.close)
+        now = time.time()
+        old, yesterday, today = (agent._day(now - days * DAY) for days in (40, 1, 0))
+        for day in (old, yesterday, today):
+            database.record(day, {"alice": Usage(1, 2, 3), None: Usage(4, 5, 6)}, None)
+        joined = self.agent(self.center.add_box("home"), database)
+        await joined._report(self.address)
+        await joined._report(self.address)
+        first, second = (report["traffic"] for _, report in self.center.reports)
+        self.assertEqual([row["day"] for row in first], [today] * 2 + [yesterday] * 2)
+        self.assertEqual([row["user"] for row in second], [None, "alice"])
+        self.assertEqual(
+            second[1],
+            {"day": today, "user": "alice", "opened": 1, "sent": 2, "received": 3},
+        )
+
+    async def test_a_last_report_when_the_proxy_stops(self):
+        joined = await self.join()
+        self.proxy.configure(
+            Settings(control_center_host=self.address[0], control_center_port=self.address[1])
+        )
+        self.proxy._add(Event("closed", "192.0.2.1", target="last"))
+        await joined.finish()
+        self.assertEqual(self.targets(-1), [(1, "last")])
+        self.center.stop()
+        with self.assertLogs(agent.log, "WARNING"):
+            await joined.finish()  # does not raise
 
     async def test_only_the_owner_can_read_the_key(self):
         await self.join()
@@ -240,7 +350,9 @@ class AgentTests(ServerTestCase):
 
     async def test_it_follows_the_address_in_the_settings(self):
         with mock.patch.object(agent, "NOTICE_SECONDS", 0.02):
-            task = await self.run_agent(self.agent(self.center.add_box("home")))
+            following = self.agent(self.center.add_box("home"))
+            self.proxy.configure(Settings())
+            task = await self.run_agent(following)
             await asyncio.sleep(0.1)
             self.assertEqual(self.center.asked, [])
             self.proxy.configure(
@@ -253,10 +365,10 @@ class AgentTests(ServerTestCase):
 
     async def test_no_failure_ends_it_or_shows_the_secret(self):
         code = self.center.add_box("home")
+        running = self.agent(code)
         self.proxy.configure(
             Settings(control_center_host=self.address[0], control_center_port=self.address[1])
         )
-        running = self.agent(code)
         errors = [
             OSError("no route"), TimeoutError(), IdentityError("bad"), RuntimeError("bug"),
         ]  # fmt: skip

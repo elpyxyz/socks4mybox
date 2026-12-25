@@ -12,7 +12,7 @@ export function ControlCenterCard({ settings }: { settings: SettingsNow }) {
     <Card
       icon="connect"
       title="Control center"
-      note="The separate website that watches all your proxies. This one sends it totals once a minute, never who connects to what. The first time it needs a join code in .env."
+      note="The separate website that watches all your proxies. Once a minute, this one sends it what you see here: users, who connects to what, traffic and settings, but no passwords. The first time it needs a join code in .env."
       measured
     >
       <LiveForm names={NAMES} settings={settings}>
