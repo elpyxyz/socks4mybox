@@ -1,8 +1,13 @@
 #!/bin/sh
 # Installs the proxy and its web UI with Docker Compose, from this checkout. Run it
-# again after an update or after changing .env:
+# again to update, or after changing .env:
 #
 #   ./deploy/install.sh
+#
+# It first gets the newest version with git pull. If that fails, it stops and leaves
+# everything as it was. To install the version that is already here instead:
+#
+#   ./deploy/install.sh --without-pull
 #
 # The first run creates .env with a random UI_PASSWORD. Later runs keep .env, the
 # users and the rest of the data, and rebuild and restart what has changed.
@@ -20,11 +25,14 @@ root=$PWD
 . ./deploy/common.sh
 
 helper=yes
-case ${1:-} in
-'') ;;
---without-helper) helper=no ;;
-*) fail "the only option is --without-helper" ;;
-esac
+pull=yes
+for option in "$@"; do
+    case $option in
+    --without-helper) helper=no ;;
+    --without-pull) pull=no ;;
+    *) fail "the only options are --without-helper and --without-pull" ;;
+    esac
+done
 
 unit=socks4mybox-helper.service
 cron_mark="# socks4mybox helper"
@@ -38,6 +46,33 @@ else
     unit_target=default.target
     systemd() { systemctl --user "$@"; }
 fi
+
+# With sudo, run git as the folder's owner. Otherwise root would own the new files, and
+# git refuses to work in someone else's folder.
+as_owner() {
+    owner=$(ls -ld . | awk '{ print $3 }')
+    if [ "$(id -u)" = 0 ] && [ "$owner" != root ] && command -v sudo >/dev/null; then
+        sudo -H -u "$owner" "$@"
+    else
+        "$@"
+    fi
+}
+
+# Get the newest version. Fails if there may be one that we could not get.
+update() {
+    if [ ! -e .git ]; then
+        echo "Not looking for a newer version, because this folder is not a git checkout."
+        return 0
+    fi
+    command -v git >/dev/null || fail "git is not installed. Install it, or use --without-pull."
+    as_owner git rev-parse --git-dir >/dev/null || return 1
+    if ! as_owner git rev-parse '@{upstream}' >/dev/null 2>&1; then
+        echo "Not looking for a newer version, because this checkout follows no branch."
+        return 0
+    fi
+    echo "Getting the newest version with git pull."
+    as_owner git pull --ff-only
+}
 
 # The helper writes .helper when it starts, and ends when that file is gone.
 helper_runs() {
@@ -126,6 +161,13 @@ install_helper() {
 }
 
 need_docker
+
+if [ "$pull" = yes ]; then
+    update || fail "could not update, so nothing has changed. Solve what git says above, or
+install the version that is already here: ./deploy/install.sh --without-pull"
+    # Go on with the new version of this script.
+    exec ./deploy/install.sh --without-pull "$@"
+fi
 
 if [ ! -e .env ]; then
     # Only the owner may read it, because of the password.

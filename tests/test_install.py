@@ -1,0 +1,130 @@
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+DEPLOY = Path(__file__).parent.parent / "deploy"
+
+
+@unittest.skipUnless(shutil.which("git"), "needs git")
+class UpdateTests(unittest.TestCase):
+    """install.sh up to the build, which is a stand-in here that stops it."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        programs = self.folder / "bin"
+        programs.mkdir()
+        docker = programs / "docker"
+        docker.write_text("#!/bin/sh\n")
+        docker.chmod(0o755)
+        self.environment = os.environ | {
+            "PATH": f"{programs}:{os.environ['PATH']}",
+            "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_CONFIG_SYSTEM": os.devnull,
+            **{
+                f"GIT_{role}_{key}": value
+                for role in ("AUTHOR", "COMMITTER")
+                for key, value in (("NAME", "Test"), ("EMAIL", "test@example.com"))
+            },
+        }
+
+        self.origin = self.folder / "origin"
+        (self.origin / "deploy").mkdir(parents=True)
+        for name in ("install.sh", "common.sh"):
+            shutil.copy(DEPLOY / name, self.origin / "deploy")
+        (self.origin / ".env.example").write_text("UI_PASSWORD=\n")
+        (self.origin / ".gitignore").write_text(".env\n")
+        self.git("init", "-q", "-b", "main")
+        self.release("old")
+        self.checkout = self.folder / "checkout"
+        self.git("clone", "-q", str(self.origin), str(self.checkout))
+
+    def git(self, *arguments, folder=None):
+        subprocess.run(
+            ("git", *arguments),
+            cwd=folder or self.origin,
+            env=self.environment,
+            check=True,
+            capture_output=True,
+        )
+
+    def release(self, version):
+        build = self.origin / "deploy" / "build.sh"
+        build.write_text(f"#!/bin/sh\necho building {version}\nexit 3\n")
+        build.chmod(0o755)
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", version)
+
+    def install(self, *options):
+        result = subprocess.run(
+            ("./deploy/install.sh", *options),
+            cwd=self.checkout,
+            env=self.environment,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=30,
+        )
+        return result.returncode, result.stdout
+
+    def test_goes_on_with_the_new_version_of_itself(self):
+        script = self.origin / "deploy" / "install.sh"
+        script.write_text(
+            script.read_text().replace("need_docker\n", 'echo "new script: $*"\nneed_docker\n', 1)
+        )
+        self.release("new")
+        status, output = self.install("--without-helper")
+        self.assertEqual(status, 3, output)
+        self.assertIn("building new", output)
+        self.assertIn("new script: --without-pull --without-helper", output)
+
+    def test_keeps_changes_that_are_not_in_the_way(self):
+        (self.checkout / ".env.example").write_text("UI_PASSWORD=mine\n")
+        self.release("new")
+        self.assertIn("building new", self.install()[1])
+        self.assertEqual((self.checkout / ".env.example").read_text(), "UI_PASSWORD=mine\n")
+
+    def test_stops_when_it_cannot_update(self):
+        build = self.checkout / "deploy" / "build.sh"
+        mine = build.read_text().replace("old", "mine")
+        self.release("new")
+
+        def change_the_same_file():
+            build.write_text(mine)
+
+        def lose_the_connection():
+            self.git("checkout", "-q", "--", ".", folder=self.checkout)
+            self.origin.rename(self.folder / "gone")
+
+        for problem in (change_the_same_file, lose_the_connection):
+            with self.subTest(problem.__name__):
+                problem()
+                before = build.read_text()
+                status, output = self.install()
+                self.assertEqual(status, 1, output)
+                self.assertIn("could not update", output)
+                self.assertNotIn("building", output)
+                self.assertEqual(build.read_text(), before)
+                self.assertFalse((self.checkout / ".env").exists())
+        self.assertIn("building old", self.install("--without-pull")[1])
+
+    def test_without_a_branch_or_git_it_installs_what_is_there(self):
+        self.release("new")
+        self.git("checkout", "-q", "--detach", folder=self.checkout)
+        self.assertIn("building old", self.install()[1])
+        shutil.rmtree(self.checkout / ".git")
+        self.assertIn("building old", self.install()[1])
+
+    def test_unknown_option(self):
+        status, output = self.install("--without-help")
+        self.assertEqual(status, 1)
+        self.assertIn("--without-pull", output)
+
+
+if __name__ == "__main__":
+    unittest.main()

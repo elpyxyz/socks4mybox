@@ -6,8 +6,8 @@
 
 This one script does everything. The first run creates `.env` with a random password for
 the web UI, and shows it. Open <http://localhost:8088> and log in with it. The proxy
-starts again by itself after a reboot. Run the script again to update or after changing
-`.env`: it keeps your settings, users and data.
+starts again by itself after a reboot. Run the script again to [update](#update) or after
+changing `.env`: it keeps your settings, users and data.
 
 It also sets up a small helper on the machine, so that the web UI can
 [change its domain and memory limit](#change-the-domain-and-memory-from-the-web-ui).
@@ -19,7 +19,7 @@ user, programs on this machine need no login again.
 
 | Script in `deploy/` | What it does |
 | --- | --- |
-| `install.sh` | sets everything up, or updates it: builds, starts, and installs the helper |
+| `install.sh` | sets everything up, or updates it: runs `git pull`, builds, starts, and installs the helper |
 | `build.sh` | builds the images, without touching what is running |
 | `run.sh` | starts everything, or restarts what a new build or `.env` changed |
 | `restart.sh` | restarts everything, which ends all open connections |
@@ -65,8 +65,8 @@ is called `socks4mybox-helper`; see what it does with
 
 With `sudo`, root runs the scripts and containers from this folder, so whoever can change
 its files can become root. `install.sh` warns you if the folder does not belong to root.
-To prevent it, run `sudo chown -R root: .` in the folder, and use `sudo` for `git pull`
-too.
+To prevent it, run `sudo chown -R root: .` in the folder. `install.sh` runs `git pull` as
+the folder's owner.
 
 To do without the helper, or to remove it, run `./deploy/install.sh --without-helper`,
 each time you update too. The settings page then shows a command that applies each
@@ -105,11 +105,16 @@ web UI only, not for the proxy.
 ## Update
 
 ```sh
-git pull
 ./deploy/install.sh
 ```
 
-This keeps `.env` and all data.
+This gets the newest version with `git pull`, then builds and starts it. It keeps `.env`
+and all data.
+
+If `git pull` fails, the script stops, and the proxy keeps running as it was. This happens
+without internet, or when you changed a file that the update changes too. Commit or undo
+your change and run the script again. To install the files as they are now, without
+updating, run `./deploy/install.sh --without-pull`.
 
 ## Back up
 
