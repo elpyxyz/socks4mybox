@@ -23,18 +23,18 @@ class ApiError extends Error {
 const NOT_ANSWERING =
   "The proxy is not answering. Check that its container is running.";
 
-async function api(path, data) {
+async function api(path, data, signal) {
   const options = data && {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   };
-  const response = await fetch(`/api/${path}`, options);
+  const response = await fetch(`/api/${path}`, { ...options, signal });
+  // This fails if the network breaks in the middle of the answer.
+  if (response.ok) return response.json();
   // Caddy answers without JSON when the proxy is down.
   const answer = await response.json().catch(() => ({}));
-  if (!response.ok)
-    throw new ApiError(response.status, answer.error ?? NOT_ANSWERING);
-  return answer;
+  throw new ApiError(response.status, answer.error ?? NOT_ANSWERING);
 }
 
 // Formatting
@@ -919,32 +919,38 @@ function showOffline(offline) {
   $("#app").classList.toggle("offline", offline);
 }
 
+const STATE_TIMEOUT = 10_000; // a lost connection can otherwise take minutes to fail
+
 let timer;
 let latest = 0;
 async function refresh() {
   clearTimeout(timer);
   const mine = ++latest;
+  let answer;
+  let problem;
   try {
-    const answer = await api("state");
-    if (mine !== latest) return;
+    answer = await api("state", undefined, AbortSignal.timeout(STATE_TIMEOUT));
+  } catch (error) {
+    problem = error;
+  }
+  if (mine !== latest) return;
+  if (problem?.status === 401) return showLogin();
+  const first = problem && !state; // nothing to show yet but the login page
+  if (first) showLogin(NOT_ANSWERING);
+  // Before drawing anything, so that an error there does not end the updates.
+  timer = setTimeout(refresh, document.hidden ? 10_000 : 1000);
+  if (first) return;
+  if (problem) {
+    showOffline(true);
+  } else {
     state = answer;
     const returned =
       $("#app").hidden || $("#app").classList.contains("offline");
     showScreen("app");
     showOffline(false);
     if (returned && inSettings()) settings.load();
-    show();
-  } catch (error) {
-    if (mine !== latest) return;
-    if (error.status === 401) return showLogin();
-    if (state) {
-      showOffline(true);
-      show();
-    } else {
-      showLogin(NOT_ANSWERING);
-    }
   }
-  timer = setTimeout(refresh, document.hidden ? 10_000 : 1000);
+  show();
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("#app").hidden) refresh();
