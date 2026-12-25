@@ -15,6 +15,7 @@ from .control import ControlServer
 from .database import Database, DatabaseError
 from .gssapi_login import GssapiLogin
 from .local import Network
+from .orders import Orders
 from .restart import RestartRequests
 from .server import Socks5Server
 from .settings import (
@@ -196,6 +197,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "only totals without any of these (default: %(default)s)",
     )
     parser.add_argument(
+        "--control-center-orders",
+        choices=("refuse", "allow"),
+        default="refuse",
+        help="whether it may add and remove users, change their passwords and end "
+        "connections; it can never do more than that (default: %(default)s)",
+    )
+    parser.add_argument(
         "--control-center-keys",
         metavar="PATH",
         help="folder for this machine's key and certificate for the control center, "
@@ -213,6 +221,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         control_center_host=args.control_center_host,
         control_center_port=args.control_center_port,
         control_center_report=args.control_center_report,
+        control_center_orders=args.control_center_orders,
     )
 
     if bool(args.control_socket) != bool(args.database):
@@ -324,7 +333,8 @@ async def _run(args: argparse.Namespace, database: Database | None) -> None:
     agent = None
     if args.control_center_keys:
         code = os.environ.get(JOIN_CODE_VARIABLE, "")
-        agent = Agent(server, args.control_center_keys, code, database)
+        orders = Orders(server, control)
+        agent = Agent(server, args.control_center_keys, code, database, orders)
         reporting = asyncio.create_task(agent.run())
 
     stop = asyncio.Event()

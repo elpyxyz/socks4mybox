@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import re
 import secrets
 
 # About 50 ms and 16 MB per password, so that whoever gets hold of the hashes
@@ -20,6 +21,13 @@ def hash_password(password: str) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.scrypt(password.encode(), salt=salt, **_COST)
     return "$".join(["scrypt", *map(str, _COST.values()), salt.hex(), digest.hex()])
+
+
+def check_hash(hashed: str) -> None:
+    """Raise ValueError unless it is like one from ``hash_password``, as slow to check too."""
+    start = re.escape("$".join(["scrypt", *map(str, _COST.values())]))
+    if not re.fullmatch(rf"{start}\$[0-9a-f]{{32}}\$[0-9a-f]{{128}}", hashed):
+        raise ValueError("That is not the hash of a password.")
 
 
 def check_new_password(password: str) -> None:

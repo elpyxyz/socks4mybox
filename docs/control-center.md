@@ -1,8 +1,9 @@
 # Report to a control center
 
 A **box** is a machine that runs this proxy. The **control center** is a separate website
-that watches many boxes. A box reports to it once a minute. The control center cannot
-change anything on a box, and never connects to one, so a box needs no open port.
+that watches many boxes. A box reports to it once a minute. The control center never
+connects to a box, so a box needs no open port. It cannot change anything on a box either,
+unless you [allow that on the box](#let-the-control-center-change-things).
 
 Nothing is sent until you do the steps below.
 
@@ -21,6 +22,11 @@ sequenceDiagram
     C-->>B: Certificate for this box only
     loop Every minute, over mutual TLS
         B->>C: Users, connections, activity, traffic
+    end
+    opt If you allow orders on the box
+        B->>C: Any orders?
+        C-->>B: Such as: remove user bob
+        B->>C: Report, and what came of the order
     end
     B->>C: Renew, in good time and with a new key
 ```
@@ -81,6 +87,37 @@ With `PRIVATE_NETWORK=allow`, programs that use the proxy can reach the tunnel's
 too. They get no further than its login or certificate check, but `block`, the default, is
 better.
 
+## Let the control center change things
+
+Off unless you allow it, and only the box itself can allow it. In its `.env`:
+
+```sh
+CONTROL_CENTER_ORDERS=allow
+```
+
+Then run `./deploy/run.sh`. With plain Python it is `--control-center-orders allow`. To take it
+back, set `refuse` and run it again.
+
+The control center can then do these four things, and nothing else:
+
+| Order | What the box does |
+| --- | --- |
+| `disconnect` | ends one open connection |
+| `add_user` | adds a user |
+| `change_password` | changes the password of a user, and ends their connections |
+| `remove_user` | removes a user, and ends their connections |
+
+- **It cannot change settings**, so it cannot open the proxy to more machines, let programs into
+  your network, or allow itself more.
+- **The box checks every order again**, and writes each one to its log:
+  `docker compose logs proxy | grep "control center"`.
+- **Passwords arrive as a hash**, the same as the box stores. The box never learns the password
+  until that user logs in.
+- **Whoever took over the control center could give themselves a login** to the proxy. That is
+  the price of managing users there, so allow it only where you need it.
+
+With plain Python and a users file, only `disconnect` works.
+
 ## What a box sends
 
 What the web UI shows: users, open connections, recent activity, traffic and settings.
@@ -92,7 +129,7 @@ a refused login if the box has no user of that name, as it may be a password typ
 wrong place.
 
 To send **only totals**, choose that on the settings page, or set
-`CONTROL_CENTER_REPORT=totals` in `.env`. The control center then gets only the first two
+`CONTROL_CENTER_REPORT=totals` in `.env`. The control center then gets only the first three
 lines below: nothing about any one user. It keeps what it already has, so delete that there.
 If you choose `all` again, what happened in between is not sent, except the traffic of each
 user by day.
@@ -101,6 +138,7 @@ user by day.
 {
   "report": "all", "version": "0.1.0", "started": 1798223162, "needs_login": true, "local": false,
   "opened": 340, "open": 1, "sent": 1048576, "received": 73400320, "user_count": 2,
+  "orders": "allow", "done": [{"id": 7, "error": ""}],
 
   "users": ["alice", "bob"],
   "settings": {"anonymous": "local", "private_network": "block", "...": "..."},
@@ -128,6 +166,8 @@ user by day.
 | `opened`, `sent`, `received` | connections and bytes since then, as the proxy's users see it |
 | `open`, `user_count` | how many connections are open now, and how many users there are |
 | `local` | whether only the box itself can reach the proxy |
+| `orders` | `allow` if the control center may change things, otherwise `refuse` |
+| `done` | what came of the orders since the last report; `error` is empty if it worked |
 | `settings` | those of the web UI's settings page that need no restart, but not its password |
 | `connections` | the ones open now, all of them |
 | `events` | what ended since the last report, oldest first: `closed` connections, `failed` requests and refused `login`s |
@@ -161,12 +201,34 @@ redirects, and tries again after 2 minutes, then 4, up to 15.
 | `GET /v1/ca` | no | | the CA certificate, as PEM |
 | `POST /v1/join` | no | `{"secret", "request"}` | `{"certificate"}` |
 | `POST /v1/report` | **required** | the report above | anything, ignored |
+| `POST /v1/orders` | **required** | `{}` | `{"orders": [...]}`, see below |
 | `POST /v1/renew` | **required** | `{"request"}` | `{"certificate"}` |
 
 `request` is a certificate request (PKCS #10) and `certificate` the certificate, both PEM.
 
 The **join code** is `s4mb1-<fingerprint>-<secret>`: the SHA-256 of the CA certificate (DER)
 in lowercase hex, and 22 to 128 characters of `A-Za-z0-9_-`.
+
+**Orders.** A box asks for them only while its settings allow them, between two reports. Hold
+back the answer until there is an order, for up to 25 seconds, so that orders arrive at once.
+After orders the box reports at once, with what came of each one in `done`.
+
+```json
+{"orders": [
+  {"id": 7, "action": "disconnect", "connection": 340, "started": 1798223162},
+  {"id": 8, "action": "add_user", "user": "carol", "hash": "scrypt$16384$8$1$<salt>$<hash>"},
+  {"id": 9, "action": "change_password", "user": "bob", "hash": "scrypt$16384$8$1$<salt>$<hash>"},
+  {"id": 10, "action": "remove_user", "user": "bob"}
+]}
+```
+
+- `id` is a number of yours. `connection` and `started` are from the report, as the numbers of
+  connections begin again when the proxy starts.
+- `hash` is scrypt with n 16384, r 8, p 1, a salt of 16 bytes and 64 bytes of output, in
+  lowercase hex. A box takes no others.
+- At most 20 at once. Send each one **only once**, and none that is older than a minute: whoever
+  gave it has given up on it by then.
+- Boxes from before this do not ask, and their reports have no `orders`.
 
 The control center must:
 
@@ -190,6 +252,8 @@ The control center must:
 9. **Guard the reports.** They show who visited what. Ask for a second factor to log in,
    encrypt the database's disk and backups, delete `events` and `connections` after a set
    time, such as 30 days, and write none of it to the website's logs.
+10. **Hash a new password at once**, and never store or log it. Delete the hash once the box
+    has it. Keep a log of who ordered what.
 
 If a reverse proxy ends TLS in front of the control center, it must check the client
 certificate, and remove any header of the same name that a client sends.

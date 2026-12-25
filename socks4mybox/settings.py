@@ -89,6 +89,9 @@ class Settings:
     control_center_port: int = CONTROL_CENTER_PORT
     # "all" is what the web UI shows, "totals" has nothing about any one user.
     control_center_report: str = "all"
+    # Whether it may change users and end connections, which is all it can: "allow" or
+    # "refuse". See orders.py.
+    control_center_orders: str = "refuse"
 
     def to_json(self) -> dict:
         return {
@@ -105,6 +108,7 @@ class Settings:
             "control_center_host": self.control_center_host,
             "control_center_port": self.control_center_port,
             "control_center_report": self.control_center_report,
+            "control_center_orders": self.control_center_orders,
         }
 
     def changed(self, data: Mapping, most: int = MOST_CONNECTIONS) -> "Settings":
@@ -149,7 +153,10 @@ class Settings:
                     new[name] = parse_host(value)
                 case "control_center_port", int() if not isinstance(value, bool):
                     new[name] = parse_port(str(value))
-                case "control_center_report", "all" | "totals":
+                case ("control_center_report", "all" | "totals") | (
+                    "control_center_orders",
+                    "allow" | "refuse",
+                ):
                     new[name] = value
                 case _:
                     raise ValueError(f"“{name}” cannot be set to that.")

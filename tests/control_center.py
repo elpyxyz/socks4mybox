@@ -94,6 +94,7 @@ class ControlCenter:
         self.removed = set()
         self.reports = []  # (box, report)
         self.asked = []  # every path
+        self.orders = []  # for the next box that asks
         self.lifetime = {}  # of new certificates, see Authority.sign
         self.port = 0
 
@@ -148,6 +149,9 @@ class ControlCenter:
         if (method, path) == ("POST", "/v1/report"):
             self.reports.append((box, data))
             return 200, "{}"
+        if (method, path) == ("POST", "/v1/orders"):
+            orders, self.orders = self.orders, []
+            return 200, json.dumps({"orders": orders})
         if (method, path) == ("POST", "/v1/renew"):
             return 200, self._sign(data["request"], box)
         return 404, ""

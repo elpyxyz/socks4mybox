@@ -1,7 +1,7 @@
 """The agent: joins a control center, and reports to it how this proxy is doing.
 
-It only ever connects out, and ignores everything in the answers but certificates, so a
-control center can see a proxy but not change it. It runs if the settings have a control
+It only ever connects out, and ignores everything in the answers but certificates and, if
+the settings allow it, the few orders in orders.py. It runs if the settings have a control
 center's address, and does nothing until there is a join code. What it says, and how, is
 in docs/control-center.md. Who is who is up to identity.py.
 """
@@ -29,6 +29,7 @@ from .identity import (
     trusting,
     trusting_nobody_yet,
 )
+from .orders import Orders
 from .server import Event, Socks5Server, format_address
 
 log = logging.getLogger(__name__)
@@ -46,6 +47,10 @@ LAST_TIMEOUT = 5
 EVENTS_WAITING = 10_000
 EVENTS_PER_REPORT = 2000
 MAX_ANSWER = 64 * 1024
+# The control center holds back its answer until there is an order, for about 25 seconds.
+# This is the least time between two questions, in case it does not.
+ASK_SECONDS = 5
+MOST_ORDERS = 20
 
 
 class Refused(Exception):
@@ -61,15 +66,19 @@ class Agent:
         keys: str,
         join_code: str = "",
         database: Database | None = None,
+        orders: Orders | None = None,
     ) -> None:
         self._proxy = proxy
+        self._orders = orders or Orders(proxy)
+        # What came of the orders since the last report.
+        self._done: list[dict] = []
         proxy.on_event = self._keep
         self._database = database
         self._keys = KeyFolder(keys)
         self._join_code = join_code
         self._new_key: NewKey | None = None
         self._identity: Identity | None = None
-        self._said = ""
+        self._said: dict[str, str] = {}
         self._waiting: deque[tuple[int, Event]] = deque()
         self._event_ids = itertools.count(1)
         self._dropped = 0
@@ -126,17 +135,47 @@ class Agent:
         return self._proxy.settings.control_center_report == "totals"
 
     async def _wait(self, address: tuple[str, int], failures: int) -> None:
-        """Until the next report is due, or the address in the settings changes."""
+        """Until the next report is due, or the address in the settings changes.
+
+        Orders are carried out meanwhile, after which the next report is due at once.
+        """
         seconds = min(REPORT_SECONDS * 2 ** min(failures, 10), MOST_SECONDS)
         # So that many boxes do not all come back at once after an outage.
         until = time.monotonic() + seconds * random.uniform(0.8, 1)
+        asks = failures == 0
         while (left := until - time.monotonic()) > 0 and self._address == address:
-            await asyncio.sleep(min(left, NOTICE_SECONDS))
+            if not (asks and self._identity and self._orders.allowed):
+                await asyncio.sleep(min(left, NOTICE_SECONDS))
+                continue
+            asked = time.monotonic()
+            try:
+                if await self._follow_orders(address):
+                    return
+            except Exception as error:
+                # Such as an older control center, which has no orders. Reports go on.
+                asks = False
+                self._say(logging.WARNING, f"no orders: {_reason(error)}", about="orders")
+            else:
+                await asyncio.sleep(max(0, asked + ASK_SECONDS - time.monotonic()))
 
-    def _say(self, level: int, message: str) -> None:
-        """Log it, unless it is what was said last."""
-        if message != self._said:
-            self._said = message
+    async def _follow_orders(self, address: tuple[str, int]) -> bool:
+        """Ask for orders and carry them out. Return whether there were any."""
+        tls = await asyncio.to_thread(self._identity.tls)
+        answer = json.loads(await _ask(address, tls, "POST", "/v1/orders", {}))
+        orders = answer.get("orders") if isinstance(answer, dict) else None
+        if not isinstance(orders, list):
+            raise Refused("it did not send a list of orders")
+        for order in orders[:MOST_ORDERS]:
+            if not isinstance(order, dict) or not isinstance(order.get("id"), int):
+                raise Refused("it sent an order without a number")
+            error = await self._orders.carry_out(order)
+            self._done.append({"id": order["id"], "error": error})
+        return bool(orders)
+
+    def _say(self, level: int, message: str, about: str = "reports") -> None:
+        """Log it, unless it is what was said last about the same."""
+        if message != self._said.get(about):
+            self._said[about] = message
             log.log(level, "control center: %s", message)
 
     async def _report(self, address: tuple[str, int]) -> None:
@@ -157,6 +196,7 @@ class Agent:
             report = await self.report()
             await _ask(address, tls, "POST", "/v1/report", report)
             # Only now, so that what a failed report had is in the next one too.
+            del self._done[: len(report["done"])]
             if "traffic" in report:
                 self._reported_day = today
             sent = report.get("events", [])
@@ -216,6 +256,8 @@ class Agent:
             "user_count": len(proxy.user_names),
             "needs_login": proxy.needs_login,
             "local": proxy.local,
+            "orders": proxy.settings.control_center_orders,
+            "done": self._done[:MOST_ORDERS],
         }
         if self._totals_only:
             self._waiting.clear()

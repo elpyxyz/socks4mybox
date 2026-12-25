@@ -242,9 +242,9 @@ class Socks5Server:
         anonymous = self.settings.anonymous
         return not (anonymous == "anyone" or (anonymous == "local" and self.local))
 
-    def set_user(self, name: str, password: str) -> None:
+    def set_user(self, name: str, secret: Secret) -> None:
         """Add a user or change their password, ending what the old one opened."""
-        self._users[name.encode()] = Secret(password=password)
+        self._users[name.encode()] = secret
         self._wrong_logins = LoginThrottle(self.settings.wrong_passwords)
         self._disconnect_user(name)
 

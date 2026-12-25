@@ -35,6 +35,7 @@ services:
       - --control-center-host=${CONTROL_CENTER_HOST:-}
       - --control-center-port=${CONTROL_CENTER_PORT:-443}
       - --control-center-report=${CONTROL_CENTER_REPORT:-all}
+      - --control-center-orders=${CONTROL_CENTER_ORDERS:-refuse}
       - --control-center-keys=/data/control-center
       - --database=/data/socks4mybox.db
       # From before there was a database. Its users are moved over once.

@@ -43,6 +43,7 @@ Change them on the web UI's settings page, or in `.env`, then run `./deploy/run.
 | `BLOCK_NETWORKS` * | none | more addresses programs cannot reach, separated by commas |
 | `CONTROL_CENTER_HOST`, `CONTROL_CENTER_PORT` * | none, `443` | the IP address or domain, and the port, of the [control center](control-center.md) this proxy reports to |
 | `CONTROL_CENTER_REPORT` * | `all` | what it is sent: `all`, or `totals` without names, addresses and sites |
+| `CONTROL_CENTER_ORDERS` | `refuse` | `allow` lets the control center [change users and end connections](control-center.md#let-the-control-center-change-things) here |
 | `CONTROL_CENTER_JOIN_CODE` | none | the code from the control center that lets this proxy join, once |
 | `PROXY_MEMORY` ** | `512` | how many MB of memory the proxy may use, 256 to 4096 |
 | `RESTART_HELPER` | `1` | `0` does without the helper container described below |
@@ -52,7 +53,7 @@ Change them on the web UI's settings page, or in `.env`, then run `./deploy/run.
 \*\* The web UI changes these with the restart below, which writes them to `.env`.
 
 The web UI cannot change `RESTART_HELPER`, as switching it off there could not be undone
-there, or `CONTROL_CENTER_JOIN_CODE`.
+there, `CONTROL_CENTER_ORDERS` or `CONTROL_CENTER_JOIN_CODE`.
 
 If you forget a password you set in the web UI, put a different `UI_PASSWORD` in `.env`
 and run `./deploy/run.sh`.
