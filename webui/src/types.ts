@@ -73,6 +73,8 @@ export interface LiveSettings {
   control_center_port: number;
   /** "all" or "totals". */
   control_center_report: string;
+  /** "allow" or "refuse". */
+  control_center_orders: string;
 }
 
 /** Settings only a restart can change, by their name in .env. */

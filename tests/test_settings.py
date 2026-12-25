@@ -142,6 +142,23 @@ class SettingsApiTests(ControlTestCase):
             proxy.settings, Settings(allow_private=False, connections_per_user=7)
         )
 
+    async def test_orders_allowed_in_the_web_ui_are_taken_back_there(self):
+        await self.log_in()
+        await self.save(control_center_orders="allow")
+        # As .env says "refuse" all along, that is no change.
+        proxy, _ = await self.restart(control_center_orders="refuse")
+        self.assertEqual(proxy.settings.control_center_orders, "allow")
+        await self.save(control_center_orders="refuse")
+        proxy, _ = await self.restart(control_center_orders="refuse")
+        self.assertEqual(proxy.settings.control_center_orders, "refuse")
+
+    async def test_orders_refused_in_the_web_ui_stay_so(self):
+        proxy, control = await self.restart(control_center_orders="allow")
+        changes = {"control_center_orders": "refuse"}
+        await control._save_settings(changes)
+        proxy, _ = await self.restart(control_center_orders="allow")
+        self.assertEqual(proxy.settings.control_center_orders, "refuse")
+
     async def test_a_later_change_outside_the_web_ui_counts(self):
         await self.log_in()
         await self.save(private_network="block", udp_address="192.0.2.1")

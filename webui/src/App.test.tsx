@@ -44,6 +44,7 @@ const settings = {
   control_center_host: "",
   control_center_port: 443,
   control_center_report: "all",
+  control_center_orders: "refuse",
 };
 
 const docker = {
@@ -264,9 +265,28 @@ test("the control center's address is saved, with the port as a number", async (
         control_center_host: "control.example.com",
         control_center_port: 443,
         control_center_report: "totals",
+        control_center_orders: "refuse",
       },
     },
   ]);
+});
+
+test("letting the control center make changes is saved only after asking", async () => {
+  await open("#settings");
+  const allow = await screen.findByLabelText("Make changes");
+  await waitFor(() =>
+    expect(screen.getByLabelText<HTMLInputElement>("Only watch").checked).toBe(true),
+  );
+  fireEvent.click(allow);
+  fireEvent.submit(allow.closest("form")!);
+  await screen.findByText("Let the control center make changes?");
+  expect(posted).toEqual([]);
+  press("Allow changes");
+  await screen.findByText("Saved the settings");
+  expect(posted[0]).toMatchObject({
+    path: "settings/save",
+    body: { control_center_orders: "allow" },
+  });
 });
 
 test("the site map needs no login", async () => {
