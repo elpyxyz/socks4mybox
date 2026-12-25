@@ -2,8 +2,8 @@
 
 Only Docker can change those, and whoever controls Docker controls the machine, so
 the proxy cannot do it. It leaves a request in the folder of its database instead.
-deploy/apply-settings.sh, which runs on the machine, picks that up through this
-module's command line, checks it again and has Docker apply it.
+deploy/apply-settings.sh, which runs in the helper container or on the machine, picks
+that up through this module's command line, checks it again and has Docker apply it.
 """
 
 import argparse

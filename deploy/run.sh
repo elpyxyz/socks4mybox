@@ -8,4 +8,4 @@ cd "$(dirname "$0")/.."
 need_docker
 need_env
 docker compose build
-start || fail "the start failed. The reason is above, or in: docker compose logs"
+start_all || fail "the start failed. The reason is above, or in: docker compose logs"

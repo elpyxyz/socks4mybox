@@ -12,16 +12,16 @@
 # The first run creates .env with a random UI_PASSWORD. Later runs keep .env, the
 # users and the rest of the data, and rebuild and restart what has changed.
 #
-# It also sets up a helper on this machine, deploy/apply-settings.sh, which lets the
-# web UI change its domain and the memory limit. The helper starts with the machine:
-# as a systemd service, or else from your crontab. This needs no sudo. To do without
-# the helper, or to remove it again:
+# It also starts a helper container, which lets the web UI change its domain and the
+# memory limit. That container controls Docker, and so the whole machine; the web UI's
+# does not. To do without the helper, now and later:
 #
 #   ./deploy/install.sh --without-helper
+#
+# To have it back, set RESTART_HELPER=1 in .env and run this again.
 set -eu
 
 cd "$(dirname "$0")/.."
-root=$PWD
 . ./deploy/common.sh
 
 helper=yes
@@ -33,19 +33,6 @@ for option in "$@"; do
     *) fail "the only options are --without-helper and --without-pull" ;;
     esac
 done
-
-unit=socks4mybox-helper.service
-cron_mark="# socks4mybox helper"
-
-if [ "$(id -u)" = 0 ]; then
-    unit_folder=/etc/systemd/system
-    unit_target=multi-user.target
-    systemd() { systemctl "$@"; }
-else
-    unit_folder=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
-    unit_target=default.target
-    systemd() { systemctl --user "$@"; }
-fi
 
 # With sudo, run git as the folder's owner. Otherwise root would own the new files, and
 # git refuses to work in someone else's folder.
@@ -74,90 +61,34 @@ update() {
     as_owner git pull --ff-only
 }
 
-# The helper writes .helper when it starts, and ends when that file is gone.
-helper_runs() {
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        [ ! -e .helper ] || return 0
-        sleep 1
-    done
-    return 1
-}
-
-# Print the crontab without the helper. Fails if there may be one we cannot read.
-other_cron_jobs() {
-    if all=$(crontab -l 2>&1); then
-        printf '%s\n' "$all" | grep -vF "$cron_mark" || true
+# Older versions ran the helper on the machine, as a systemd service or from the crontab.
+remove_old_helper() {
+    rm -f .helper # which ends it
+    unit=socks4mybox-helper.service
+    if [ "$(id -u)" = 0 ]; then
+        folder=/etc/systemd/system
+        systemd() { systemctl "$@"; }
     else
-        case $all in *"no crontab"*) ;; *) return 1 ;; esac
+        folder=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
+        systemd() { systemctl --user "$@"; }
     fi
-}
-
-remove_helper() {
-    rm -f .helper
-    if [ -e "$unit_folder/$unit" ]; then
+    if [ -e "$folder/$unit" ]; then
         systemd disable --now "$unit" >/dev/null 2>&1 || true
-        rm -f "${unit_folder:?}/${unit:?}"
+        rm -f "${folder:?}/${unit:?}"
         systemd daemon-reload >/dev/null 2>&1 || true
+        echo "Removed the systemd service of the old helper: $folder/$unit"
+        [ "$(id -u)" = 0 ] ||
+            echo "If nothing else of yours needs to run while you are logged out: loginctl disable-linger"
     fi
-    if command -v crontab >/dev/null && crontab -l 2>/dev/null | grep -qF "$cron_mark"; then
-        if jobs=$(other_cron_jobs); then
-            printf '%s\n' "$jobs" | crontab -
-        fi
+    mark="# socks4mybox helper"
+    if command -v crontab >/dev/null && jobs=$(crontab -l 2>/dev/null); then
+        case $jobs in
+        *"$mark"*)
+            { printf '%s\n' "$jobs" | grep -vF "$mark" || true; } | crontab - &&
+                echo "Removed the old helper from your crontab."
+            ;;
+        esac
     fi
-}
-
-install_service() {
-    command -v systemctl >/dev/null && systemd show-environment >/dev/null 2>&1 || return 1
-    echo "Installing the helper as a systemd service: $unit_folder/$unit"
-    mkdir -p "$unit_folder" || return 1
-    cat >"$unit_folder/$unit" <<END || return 1
-[Unit]
-Description=Applies the domain and memory limit chosen in the SOCKS4MyBOX web UI
-
-[Service]
-${DOCKER_HOST:+Environment="DOCKER_HOST=$DOCKER_HOST"}
-ExecStart="$root/deploy/apply-settings.sh" --watch
-Restart=on-failure
-RestartSec=10
-
-[Install]
-WantedBy=$unit_target
-END
-    if systemd daemon-reload && systemd enable --quiet "$unit" &&
-        systemd restart "$unit" && helper_runs; then
-        # Without this, a user's services only run while that user is logged in.
-        [ "$(id -u)" = 0 ] || loginctl enable-linger >/dev/null 2>&1 ||
-            echo "It only runs while you are logged in. To change that: sudo loginctl enable-linger $(id -un)"
-        return 0
-    fi
-    echo "That did not work, so it is removed again."
-    remove_helper
-    return 1
-}
-
-install_cron_job() {
-    if command -v crontab >/dev/null && jobs=$(other_cron_jobs); then
-        echo "Starting the helper, now and with the machine, from your crontab."
-        {
-            [ -z "$jobs" ] || printf '%s\n' "$jobs"
-            echo "@reboot ${DOCKER_HOST:+DOCKER_HOST='$DOCKER_HOST' }'$root/deploy/apply-settings.sh' --watch >/dev/null 2>&1 $cron_mark"
-        } | crontab - || echo "The crontab could not be changed. After a reboot, run this script again."
-    else
-        echo "Starting the helper. After a reboot, run this script again to start it."
-    fi
-    nohup ./deploy/apply-settings.sh --watch >/dev/null 2>&1 </dev/null &
-    helper_runs
-}
-
-install_helper() {
-    remove_helper
-    case $root${DOCKER_HOST:-} in
-    *[!A-Za-z0-9\ /._:@+-]*)
-        echo "The helper cannot be set up in a folder with special characters in its name." >&2
-        return 1
-        ;;
-    esac
-    install_service || install_cron_job
 }
 
 need_docker
@@ -193,7 +124,9 @@ case $(printf %s "$line" | tr -d '[:space:]') in
     ;;
 esac
 
-./deploy/build.sh
+[ "$helper" = yes ] || set_value RESTART_HELPER 0 || fail "could not write .env"
+
+remove_old_helper
 ./deploy/run.sh
 
 proxy=$(docker compose exec -T proxy sh -c \
@@ -201,14 +134,12 @@ proxy=$(docker compose exec -T proxy sh -c \
 address=$(docker compose port caddy 8088 | head -n 1)
 domain=$(docker compose exec -T caddy printenv UI_DOMAIN || true)
 
-echo
-if [ "$helper" = no ]; then
-    remove_helper
-    helper_note="not installed. The web UI shows a command to run instead."
-elif install_helper; then
+if [ -z "$(docker compose ps -q --status running helper)" ]; then
+    helper_note="none. The web UI shows a command to run instead."
+elif docker compose exec -T helper docker info >/dev/null 2>&1; then
     helper_note="running. It lets the web UI change its domain and memory limit."
 else
-    helper_note="not running. The web UI shows a command to run instead."
+    helper_note="cannot reach Docker. The web UI shows a command to run instead."
 fi
 
 echo
@@ -221,7 +152,7 @@ if [ "$(id -u)" = 0 ] &&
     [ -n "$(find . ! -user root ! -name .env ! -path './.git*' 2>/dev/null | head -n 1)" ]; then
     echo "Warning:  this folder does not belong to root, but root runs its scripts and"
     echo "          containers. Whoever can change its files can become root. To prevent"
-    echo "          that: sudo chown -R root: '$root'"
+    echo "          that: sudo chown -R root: '$PWD'"
 fi
 if [ -n "$new_password" ]; then
     echo "Password: $new_password (also in .env)"

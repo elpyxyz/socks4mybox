@@ -9,7 +9,7 @@ the web UI, and shows it. Open <http://localhost:8088> and log in with it. The p
 starts again by itself after a reboot. Run the script again to [update](#update) or after
 changing `.env`: it keeps your settings, users and data.
 
-It also sets up a small helper on the machine, so that the web UI can
+It also starts a small helper container, so that the web UI can
 [change its domain and memory limit](#change-the-domain-and-memory-from-the-web-ui).
 
 Once you add a user in the web UI, every program has to log in. If you remove the last
@@ -19,7 +19,7 @@ user, programs on this machine need no login again.
 
 | Script in `deploy/` | What it does |
 | --- | --- |
-| `install.sh` | sets everything up, or updates it: runs `git pull`, builds, starts, and installs the helper |
+| `install.sh` | sets everything up, or updates it: runs `git pull`, builds and starts |
 | `build.sh` | builds the images, without touching what is running |
 | `run.sh` | starts everything, or restarts what a new build or `.env` changed |
 | `restart.sh` | restarts everything, which ends all open connections |
@@ -40,6 +40,7 @@ Change them in `.env`, then run `./deploy/run.sh`.
 | `PRIVATE_NETWORK` * | `block` | `allow` lets programs reach this machine and its network too |
 | `BLOCK_NETWORKS` * | none | more addresses programs cannot reach, separated by commas |
 | `PROXY_MEMORY` ** | `512` | how many MB of memory the proxy may use, 256 to 4096 |
+| `RESTART_HELPER` | `1` | `0` does without the helper container described below |
 
 \* You can also change these on the web UI's settings page, without a restart. The later
 change counts.
@@ -52,25 +53,27 @@ and run `./deploy/run.sh`.
 ## Change the domain and memory from the web UI
 
 These need new containers, which only Docker can make. The web UI has no access to
-Docker, because that would give it control of the whole machine. It asks a helper on the
-machine instead, which writes `.env`, accepts only a valid domain and memory limit, and
-brings the old ones back if the containers do not start. A restart ends all open
-connections.
+Docker, because that would give it control of the whole machine. A separate container,
+the helper, does this instead. It writes `.env`, accepts only a valid domain and memory
+limit, and brings the old ones back if the containers do not start. A restart ends all
+open connections.
 
-`install.sh` starts the helper in the background and with the machine: as a systemd
-service, or from your crontab where there is no systemd. It needs no `sudo`. The service
-is called `socks4mybox-helper`; see what it does with
-`journalctl --user -u socks4mybox-helper`, or without `--user` if you installed with
-`sudo`.
+The helper has Docker's socket, so **whoever took over the helper would control the
+machine**. That is why it has no network and no open port, and why nothing can send it
+commands: it asks the proxy whether there is a change, and checks the answer. It starts
+and stops with the other containers. See what it does with `docker compose logs helper`.
+
+To do without the helper, run `./deploy/install.sh --without-helper` once. The settings
+page then shows a command that applies each change. To have it back, set
+`RESTART_HELPER=1` in `.env` and run `./deploy/run.sh`.
+
+In older versions the helper was a systemd service or a line in your crontab.
+`install.sh` removes that. If you installed with `sudo` then, do so once more.
 
 With `sudo`, root runs the scripts and containers from this folder, so whoever can change
 its files can become root. `install.sh` warns you if the folder does not belong to root.
 To prevent it, run `sudo chown -R root: .` in the folder. `install.sh` runs `git pull` as
 the folder's owner.
-
-To do without the helper, or to remove it, run `./deploy/install.sh --without-helper`,
-each time you update too. The settings page then shows a command that applies each
-change.
 
 If the web UI no longer opens at its domain, use <http://localhost:8088> on the machine,
 or from elsewhere run `ssh -L 8088:localhost:8088 you@your-machine` first. You can also
@@ -143,8 +146,6 @@ docker compose run --rm -T --no-deps --entrypoint sh proxy \
 The web UI's password is then `UI_PASSWORD` in `.env`.
 
 ## Remove
-
-First remove the helper with `./deploy/install.sh --without-helper`. Then:
 
 - `./deploy/stop.sh` stops everything and keeps the data.
 - `docker compose down -v` deletes the data too.
