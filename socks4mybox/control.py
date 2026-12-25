@@ -509,14 +509,7 @@ class ControlServer:
             "needs_login": proxy.needs_login,
             "local": proxy.local,
             "users": sorted(self._proxy.user_names, key=str.casefold),
-            "connections": [
-                {
-                    field.name: getattr(connection, field.name)
-                    for field in dataclasses.fields(connection)
-                    if field.name != "task"
-                }
-                for connection in proxy.connections.values()
-            ],
+            "connections": [c.to_json() for c in proxy.connections.values()],
             "events": [dataclasses.asdict(event) for event in reversed(proxy.events)],
             "days": self._days,
             "usage": self._usage,

@@ -20,7 +20,7 @@ sequenceDiagram
     B->>C: Join: the code's secret and a certificate request
     C-->>B: Certificate for this box only
     loop Every minute, over mutual TLS
-        B->>C: Totals
+        B->>C: Users, connections, activity, traffic
     end
     B->>C: Renew, in good time and with a new key
 ```
@@ -83,25 +83,65 @@ better.
 
 ## What a box sends
 
+What the web UI shows: users, open connections, recent activity, traffic and settings.
+**So the control center knows who connected to what, on every box.** Tell the people who
+use the proxy, and protect the control center accordingly.
+
+Passwords, their hashes, keys and join codes never leave the box. Somebody who types a
+password in place of their name does send it, though, as the name of a failed login.
+
 ```json
 {
   "version": "0.1.0", "started": 1798223162,
-  "open": 12, "opened": 340, "sent": 1048576, "received": 73400320,
-  "users": 3, "needs_login": true, "local": false
+  "opened": 340, "sent": 1048576, "received": 73400320,
+  "users": ["alice", "bob"], "needs_login": true, "local": false,
+  "settings": {"anonymous": "local", "private_network": "block", "...": "..."},
+  "connections": [
+    {"id": 340, "client": "192.0.2.7:50312", "user": "alice", "host": "example.com",
+     "port": 443, "ip": "203.0.113.9", "udp": false, "started": 1798223500.1,
+     "sent": 1200, "received": 56000}
+  ],
+  "events": [
+    {"id": 412, "kind": "closed", "client": "192.0.2.7:50311", "user": "alice",
+     "target": "example.org:443", "detail": "", "sent": 900, "received": 4100,
+     "seconds": 2.5, "time": 1798223498.7}
+  ],
+  "dropped": 0,
+  "traffic": [
+    {"day": "2026-12-25", "user": "alice", "opened": 300, "sent": 900000, "received": 70000000}
+  ]
 }
 ```
 
-- `started` is when the proxy started, in seconds since 1970. `opened`, `sent` and
-  `received` (connections and bytes) count from then on; `open` is how many there are now.
-- `local` is whether only the box itself can reach the proxy.
+| Field | What it is |
+| --- | --- |
+| `started` | when the proxy started; all times are in seconds since 1970 |
+| `opened`, `sent`, `received` | connections and bytes since then, as the proxy's users see it |
+| `local` | whether only the box itself can reach the proxy |
+| `settings` | those of the web UI's settings page that need no restart, but not its password |
+| `connections` | the ones open now, all of them |
+| `events` | what ended since the last report, oldest first: `closed` connections, `failed` requests and refused `login`s |
+| `dropped` | how many events were lost since `started`, see below |
+| `traffic` | totals by day (UTC) and user |
 
-It never sends what anyone connects to, the users' names, or their addresses. The control
-center does see the box's own IP address, as any website does.
+`user` is `null` for programs that did not log in.
+
+**How to store it**
+
+- An event is known by `started` and `id` together. The same one can come twice, if an
+  answer got lost: keep it once.
+- A row in `traffic` replaces an earlier one for the same day and user. The first report
+  after a start has the last 30 days, later ones the days that may have changed. Plain
+  Python has no database, so there it is empty.
+- A report has at most 2000 events. If more wait, the next report follows at once.
+- While it cannot reach the control center, a box keeps the latest 10,000 events, and counts
+  the others in `dropped`. When the proxy stops, it tries once to send the rest. What cannot
+  be sent then is lost, except the traffic by day.
 
 ## For the control center: the protocol
 
 HTTP over TLS 1.3 on one port, in which the client certificate is **optional**, because a
-box that joins has none yet. Answers have status 200 and at most 64 KB; the box takes any
+box that joins has none yet. A report can take several MB: accept 16. Answers have status 200 and at most 64 KB; the box takes any
 other status as a refusal, does not follow redirects, and tries again after 2 minutes, then
 4, up to 15.
 
@@ -134,7 +174,12 @@ The control center must:
    A removed box stays out that way, with no revocation list.
 7. **Keep certificates short**, such as 30 days. A box renews after two thirds of the time.
    One that was off for longer needs a new join code.
-8. **Treat reports as claims.** A box that was taken over can send anything.
+8. **Treat reports as claims.** A box that was taken over can send anything. Even an honest
+   one passes on names that strangers chose, such as `host`, `target` and the `user` of a
+   failed login. Show them as text, never as HTML.
+9. **Guard the reports.** They show who visited what. Ask for a second factor to log in,
+   encrypt the database's disk and backups, delete `events` and `connections` after a set
+   time, such as 30 days, and write none of it to the website's logs.
 
 If a reverse proxy ends TLS in front of the control center, it must check the client
 certificate, and remove any header of the same name that a client sends.

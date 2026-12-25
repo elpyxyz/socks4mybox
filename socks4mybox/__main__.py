@@ -316,7 +316,8 @@ async def _run(args: argparse.Namespace, database: Database | None) -> None:
     agent = None
     if args.control_center_keys:
         code = os.environ.get(JOIN_CODE_VARIABLE, "")
-        agent = asyncio.create_task(Agent(server, args.control_center_keys, code).run())
+        agent = Agent(server, args.control_center_keys, code, database)
+        reporting = asyncio.create_task(agent.run())
 
     stop = asyncio.Event()
     # Windows event loops have no signal handlers; Ctrl+C still works there.
@@ -326,14 +327,16 @@ async def _run(args: argparse.Namespace, database: Database | None) -> None:
         await stop.wait()
     finally:
         if agent:
-            agent.cancel()
+            reporting.cancel()
             with contextlib.suppress(asyncio.CancelledError):
-                await agent
+                await reporting
         if control:
             await control.close()
         await server.close()
         if control:
             await control.save()
+        if agent:
+            await agent.finish()
 
 
 def _allow_many_files() -> None:

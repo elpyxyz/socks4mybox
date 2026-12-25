@@ -8,13 +8,18 @@ in docs/control-center.md. Who is who is up to identity.py.
 
 import asyncio
 import contextlib
+import dataclasses
+import itertools
 import json
 import logging
 import random
+import sqlite3
 import ssl
 import time
+from collections import deque
 
 from . import __version__
+from .database import DAYS_SHOWN, Database
 from .identity import (
     Identity,
     IdentityError,
@@ -24,7 +29,7 @@ from .identity import (
     trusting,
     trusting_nobody_yet,
 )
-from .server import Socks5Server
+from .server import Event, Socks5Server
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +38,13 @@ REPORT_SECONDS = 60
 MOST_SECONDS = 15 * 60
 # How soon it notices another address in the settings.
 NOTICE_SECONDS = 2
-REQUEST_TIMEOUT = 20
+# Long enough for a big report over a slow line.
+REQUEST_TIMEOUT = 60
+# For what happened since the last report, while the proxy stops.
+LAST_TIMEOUT = 5
+# Events wait here until the control center has them. At most about 10 MB.
+EVENTS_WAITING = 10_000
+EVENTS_PER_REPORT = 2000
 MAX_ANSWER = 64 * 1024
 
 
@@ -44,14 +55,37 @@ class Refused(Exception):
 class Agent:
     """Call ``run`` to start it. ``join_code`` is the text from the control center, or ""."""
 
-    def __init__(self, proxy: Socks5Server, keys: str, join_code: str = "") -> None:
+    def __init__(
+        self,
+        proxy: Socks5Server,
+        keys: str,
+        join_code: str = "",
+        database: Database | None = None,
+    ) -> None:
         self._proxy = proxy
+        proxy.on_event = self._keep
+        self._database = database
         self._keys = KeyFolder(keys)
         self._join_code = join_code
         self._new_key: NewKey | None = None
         self._identity: Identity | None = None
         self._started = time.time()
         self._said = ""
+        self._waiting: deque[tuple[int, Event]] = deque()
+        self._event_ids = itertools.count(1)
+        self._dropped = 0
+        # The day of the last report, from which on traffic may have changed since.
+        self._reported_day = ""
+
+    def _keep(self, event: Event) -> None:
+        number = next(self._event_ids)
+        if not self._address[0]:
+            self._waiting.clear()
+            return
+        if len(self._waiting) >= EVENTS_WAITING:
+            self._waiting.popleft()
+            self._dropped += 1
+        self._waiting.append((number, event))
 
     async def run(self) -> None:
         """Report until cancelled. No failure here ever stops the proxy."""
@@ -62,13 +96,23 @@ class Agent:
                 if address[0]:
                     await self._report(address)
                 failures = 0
-            except (IdentityError, Refused, OSError, TimeoutError, ValueError) as error:
+            except (IdentityError, Refused, OSError, ValueError, sqlite3.Error) as error:
                 failures += 1
                 self._say(logging.WARNING, _reason(error))
             except Exception:
                 failures += 1
                 log.exception("control center: unexpected error")
             await self._wait(address, failures)
+
+    async def finish(self) -> None:
+        """Send the rest once the proxy has ended its connections, if that is quick."""
+        if not self._identity or not self._address[0]:
+            return
+        try:
+            async with asyncio.timeout(LAST_TIMEOUT):
+                await self._report(self._address)
+        except Exception as error:
+            log.warning("control center: no last report: %s", _reason(error))
 
     @property
     def _address(self) -> tuple[str, int]:
@@ -102,7 +146,17 @@ class Agent:
         if self._identity.ends < time.time():
             raise IdentityError("this box's certificate has expired; it needs a new join code")
         tls = await asyncio.to_thread(self._identity.tls)
-        await _ask(address, tls, "POST", "/v1/report", self.status())
+        while True:
+            today = _day(time.time())
+            report = await self.report()
+            await _ask(address, tls, "POST", "/v1/report", report)
+            # Only now, so that what a failed report had is in the next one too.
+            self._reported_day = today
+            sent = report["events"]
+            while sent and self._waiting and self._waiting[0][0] <= sent[-1]["id"]:
+                self._waiting.popleft()
+            if len(sent) < EVENTS_PER_REPORT:
+                break
         self._say(logging.INFO, f"reporting to {address[0]} port {address[1]}")
         if time.time() >= self._identity.renew_from:
             # With a new key, so that a stolen one stops working too.
@@ -133,23 +187,47 @@ class Agent:
         self._new_key = None
         return identity
 
-    def status(self) -> dict:
-        """Everything the control center learns.
+    async def report(self) -> dict:
+        """Everything the control center learns: what the web UI shows, but no secrets.
 
-        Only totals: neither whom the proxy's users connect to nor who they are.
+        Passwords, their hashes, keys and codes must never be in here.
         """
         proxy = self._proxy
+        traffic = []
+        if self._database:
+            since = self._reported_day or _day(time.time() - DAYS_SHOWN * 24 * 60 * 60)
+            traffic = await asyncio.to_thread(self._database.traffic, since)
         return {
             "version": __version__,
             "started": int(self._started),
-            "open": len(proxy.connections),
             "opened": proxy.opened,
             "sent": proxy.sent,
             "received": proxy.received,
-            "users": len(proxy.user_names),
+            "users": sorted(proxy.user_names, key=str.casefold),
             "needs_login": proxy.needs_login,
             "local": proxy.local,
+            "settings": proxy.settings.to_json(),
+            "connections": [c.to_json() for c in proxy.connections.values()],
+            "events": [
+                {"id": number, **dataclasses.asdict(event)}
+                for number, event in itertools.islice(self._waiting, EVENTS_PER_REPORT)
+            ],
+            "dropped": self._dropped,
+            "traffic": [
+                {
+                    "day": day,
+                    "user": user or None,
+                    "opened": opened,
+                    "sent": sent,
+                    "received": received,
+                }
+                for day, user, opened, sent, received in traffic
+            ],
         }
+
+
+def _day(when: float) -> str:
+    return time.strftime("%Y-%m-%d", time.gmtime(when))
 
 
 async def _ask(

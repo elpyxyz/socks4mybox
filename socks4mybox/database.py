@@ -179,12 +179,16 @@ class Database:
             copy.execute("VACUUM")
             return copy.serialize()
 
-    def traffic(self) -> list[tuple[str, str, int, int, int]]:
-        """Day, user, and connections opened, bytes sent and received; latest first."""
+    def traffic(self, since: str = "") -> list[tuple[str, str, int, int, int]]:
+        """Day, user, and connections opened, bytes sent and received; latest first.
+
+        ``since`` is the first day, as in 2026-12-24.
+        """
         with self._lock:
             return self._db.execute(
                 "SELECT day, user, opened, sent, received FROM traffic "
-                "ORDER BY day DESC, user"
+                "WHERE day >= ? ORDER BY day DESC, user",
+                (since,),
             ).fetchall()
 
     def days(self) -> list[dict]:
