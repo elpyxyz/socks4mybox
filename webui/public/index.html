@@ -426,14 +426,55 @@
                             <h2>
                                 <svg class="icon" aria-hidden="true">
                                     <use href="icons.svg#shield" /></svg
-                                ><span>Proxy</span>
+                                ><span>Access</span>
                             </h2>
                             <p class="muted">
-                                Changes apply as soon as you save, to
-                                connections opened from then on. If you later
-                                change one in the .env file, that replaces it.
+                                Applies as soon as you save, to connections
+                                opened from then on.
                             </p>
-                            <form id="proxy-settings" inert>
+                            <form id="access-form" class="live" inert>
+                                <div
+                                    class="setting"
+                                    role="radiogroup"
+                                    aria-labelledby="anonymous-label"
+                                    aria-describedby="anonymous-note"
+                                >
+                                    <div>
+                                        <h3 id="anonymous-label">
+                                            Use without a login
+                                        </h3>
+                                        <p class="muted" id="anonymous-note">
+                                            Users can always log in as well.
+                                            <span id="anonymous-now"></span>
+                                        </p>
+                                    </div>
+                                    <div class="choices">
+                                        <label
+                                            ><input
+                                                type="radio"
+                                                name="anonymous"
+                                                value="local"
+                                            />
+                                            On this machine only</label
+                                        >
+                                        <label
+                                            ><input
+                                                type="radio"
+                                                name="anonymous"
+                                                value="anyone"
+                                            />
+                                            From any machine</label
+                                        >
+                                        <label
+                                            ><input
+                                                type="radio"
+                                                name="anonymous"
+                                                value="never"
+                                            />
+                                            Never, always log in</label
+                                        >
+                                    </div>
+                                </div>
                                 <div
                                     class="setting"
                                     role="radiogroup"
@@ -515,206 +556,14 @@
                                         aria-describedby="udp-note"
                                     />
                                 </div>
-                                <div class="setting">
-                                    <div>
-                                        <h3>
-                                            <label for="per-user"
-                                                >Connections per user</label
-                                            >
-                                        </h3>
-                                        <p class="muted" id="per-user-note">
-                                            How many one user can have open at
-                                            once.
-                                        </p>
-                                    </div>
-                                    <input
-                                        id="per-user"
-                                        name="connections_per_user"
-                                        type="number"
-                                        min="1"
-                                        required
-                                        aria-describedby="per-user-note"
-                                    />
-                                </div>
-                                <div class="setting">
-                                    <div>
-                                        <h3>
-                                            <label for="in-total"
-                                                >Connections in total</label
-                                            >
-                                        </h3>
-                                        <p class="muted" id="in-total-note">
-                                            For all users together.
-                                            <span id="most"></span>
-                                        </p>
-                                    </div>
-                                    <input
-                                        id="in-total"
-                                        name="connections_in_total"
-                                        type="number"
-                                        min="1"
-                                        required
-                                        aria-describedby="in-total-note"
-                                    />
-                                </div>
-                                <div class="setting">
-                                    <div>
-                                        <h3>
-                                            <label for="wrong-passwords"
-                                                >Wrong passwords a minute</label
-                                            >
-                                        </h3>
-                                        <p class="muted" id="wrong-note">
-                                            After this many from one address,
-                                            it has to wait, in the proxy and in
-                                            this web UI. Long passwords may be
-                                            tried ten times as often.
-                                        </p>
-                                    </div>
-                                    <input
-                                        id="wrong-passwords"
-                                        name="wrong_passwords"
-                                        type="number"
-                                        min="3"
-                                        max="100"
-                                        required
-                                        aria-describedby="wrong-note"
-                                    />
-                                </div>
                                 <p class="error" role="alert"></p>
                                 <div class="actions end">
-                                    <button type="button" id="defaults">
-                                        Back to defaults</button
-                                    ><button data-submit>Save changes</button>
+                                    <button type="button" class="quiet" data-defaults>
+                                        Defaults</button
+                                    ><button data-submit>Save</button>
                                 </div>
                             </form>
                         </section>
-                        <section id="restart" hidden>
-                            <h2>
-                                <svg class="icon" aria-hidden="true">
-                                    <use href="icons.svg#connect" /></svg
-                                ><span>Domain and memory</span>
-                            </h2>
-                            <p class="muted">
-                                These need a restart, which ends all
-                                connections and logs you out. It takes a few
-                                seconds.
-                            </p>
-                            <form id="restart-form">
-                                <div class="setting">
-                                    <div>
-                                        <h3>
-                                            <label for="domain"
-                                                >Web UI domain</label
-                                            >
-                                        </h3>
-                                        <p class="muted" id="domain-note">
-                                            Opens this web UI to everyone at
-                                            https:// and the domain, so use a
-                                            long password. Its DNS must point
-                                            to this machine, and ports 80 and
-                                            443 must be open. Empty means no
-                                            domain.
-                                        </p>
-                                    </div>
-                                    <input
-                                        id="domain"
-                                        name="domain"
-                                        placeholder="none"
-                                        maxlength="254"
-                                        autocomplete="off"
-                                        spellcheck="false"
-                                        autocapitalize="none"
-                                        inputmode="url"
-                                        aria-describedby="domain-note"
-                                    />
-                                </div>
-                                <div class="setting">
-                                    <div>
-                                        <h3>
-                                            <label for="memory"
-                                                >Memory limit in MB</label
-                                            >
-                                        </h3>
-                                        <p class="muted" id="memory-note">
-                                            How much the proxy may use. More
-                                            memory allows more connections in
-                                            total: 512 is enough for 750, and
-                                            1024 for 1710.
-                                        </p>
-                                    </div>
-                                    <input
-                                        id="memory"
-                                        name="memory"
-                                        type="number"
-                                        min="256"
-                                        max="4096"
-                                        required
-                                        aria-describedby="memory-note"
-                                    />
-                                </div>
-                                <p class="error" role="alert"></p>
-                                <div class="actions end">
-                                    <button data-submit>
-                                        Save and restart
-                                    </button>
-                                </div>
-                            </form>
-                            <div id="waiting" hidden>
-                                <p id="waiting-text" role="status"></p>
-                                <div class="command">
-                                    <code id="apply"
-                                        >./deploy/apply-settings.sh</code
-                                    ><button
-                                        class="quiet small"
-                                        data-copy="apply"
-                                        aria-label="Copy the command"
-                                    >
-                                        <svg class="icon" aria-hidden="true">
-                                            <use href="icons.svg#copy" /></svg
-                                        ><span>Copy</span>
-                                    </button>
-                                </div>
-                                <button
-                                    type="button"
-                                    class="quiet"
-                                    id="cancel-restart"
-                                >
-                                    Cancel the restart
-                                </button>
-                            </div>
-                        </section>
-                        <section id="docker" hidden>
-                            <h2>
-                                <svg class="icon" aria-hidden="true">
-                                    <use href="icons.svg#ports" /></svg
-                                ><span>Addresses and ports</span>
-                            </h2>
-                            <p class="muted">
-                                Docker opens these when it starts the
-                                containers, so they can only be changed in the
-                                .env file next to compose.yaml.
-                            </p>
-                            <dl></dl>
-                            <p class="muted">
-                                After editing the file, run this in the same
-                                folder:
-                            </p>
-                            <div class="command">
-                                <code id="up">./deploy/run.sh</code
-                                ><button
-                                    class="quiet small"
-                                    data-copy="up"
-                                    aria-label="Copy the command"
-                                >
-                                    <svg class="icon" aria-hidden="true">
-                                        <use href="icons.svg#copy" /></svg
-                                    ><span>Copy</span>
-                                </button>
-                            </div>
-                        </section>
-                    </div>
-                    <div class="panel">
                         <section id="export">
                             <h2>
                                 <svg class="icon" aria-hidden="true">
@@ -816,6 +665,173 @@
                             </form>
                         </section>
                     </div>
+                    <div class="panel">
+                        <section id="restart" hidden>
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#ports" /></svg
+                                ><span>Addresses and memory</span>
+                            </h2>
+                            <p class="muted">
+                                These need a restart, which ends all
+                                connections and logs you out. It takes a few
+                                seconds. If the proxy does not start with them,
+                                the old ones come back.
+                            </p>
+                            <form id="restart-form">
+                                <datalist id="hosts">
+                                    <option value="127.0.0.1">This machine only</option>
+                                    <option value="0.0.0.0">All machines that can reach it</option>
+                                </datalist>
+                                <fieldset>
+                                    <legend>Proxy</legend>
+                                    <div>
+                                        <label for="socks-bind">Address</label>
+                                        <input id="socks-bind" name="SOCKS_BIND" list="hosts" required autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="socks-bind-note" />
+                                        <span class="muted" id="socks-bind-note">127.0.0.1 is this machine only, 0.0.0.0 lets others in.</span>
+                                    </div>
+                                    <div>
+                                        <label for="socks-port">Port</label>
+                                        <input id="socks-port" name="SOCKS_PORT" inputmode="numeric" required autocomplete="off" spellcheck="false" autocapitalize="none" />
+                                    </div>
+                                    <div>
+                                        <label for="udp-ports">UDP ports</label>
+                                        <input id="udp-ports" name="UDP_PORTS" required autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="udp-ports-note" />
+                                        <span class="muted" id="udp-ports-note">One for each program using UDP.</span>
+                                    </div>
+                                    <div>
+                                        <label for="memory">Memory in MB</label>
+                                        <input id="memory" name="PROXY_MEMORY" type="number" min="256" max="4096" required aria-describedby="memory-note" />
+                                        <span class="muted" id="memory-note">512 is enough for 750 connections, 1024 for 1710.</span>
+                                    </div>
+                                </fieldset>
+                                <fieldset>
+                                    <legend>Web UI</legend>
+                                    <div>
+                                        <label for="ui-bind">Address</label>
+                                        <input id="ui-bind" name="UI_BIND" list="hosts" required autocomplete="off" spellcheck="false" autocapitalize="none" />
+                                    </div>
+                                    <div>
+                                        <label for="ui-port">Port</label>
+                                        <input id="ui-port" name="UI_PORT" inputmode="numeric" required autocomplete="off" spellcheck="false" autocapitalize="none" />
+                                    </div>
+                                    <div class="wide">
+                                        <label for="domain">Domain</label>
+                                        <input id="domain" name="UI_DOMAIN" placeholder="none" maxlength="254" inputmode="url" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="domain-note" />
+                                        <span class="muted" id="domain-note">Opens the web UI to everyone at https:// and this domain. Its DNS must point to this machine, and ports 80 and 443 must be open.</span>
+                                    </div>
+                                </fieldset>
+                                <p class="error" role="alert"></p>
+                                <div class="actions end">
+                                    <button data-submit>Restart</button>
+                                </div>
+                            </form>
+                            <div id="waiting" hidden>
+                                <p id="waiting-text" role="status"></p>
+                                <div class="command">
+                                    <code id="apply"
+                                        >./deploy/apply-settings.sh</code
+                                    ><button
+                                        class="quiet small"
+                                        data-copy="apply"
+                                        aria-label="Copy the command"
+                                    >
+                                        <svg class="icon" aria-hidden="true">
+                                            <use href="icons.svg#copy" /></svg
+                                        ><span>Copy</span>
+                                    </button>
+                                </div>
+                                <button
+                                    type="button"
+                                    class="quiet"
+                                    id="cancel-restart"
+                                >
+                                    Cancel the restart
+                                </button>
+                            </div>
+                        </section>
+                        <section>
+                            <h2>
+                                <svg class="icon" aria-hidden="true">
+                                    <use href="icons.svg#total" /></svg
+                                ><span>Limits</span>
+                            </h2>
+                            <form id="limits-form" class="live" inert>
+                                <div class="setting">
+                                    <div>
+                                        <h3>
+                                            <label for="per-user"
+                                                >Connections per user</label
+                                            >
+                                        </h3>
+                                        <p class="muted" id="per-user-note">
+                                            How many one user can have open at
+                                            once.
+                                        </p>
+                                    </div>
+                                    <input
+                                        id="per-user"
+                                        name="connections_per_user"
+                                        type="number"
+                                        min="1"
+                                        required
+                                        aria-describedby="per-user-note"
+                                    />
+                                </div>
+                                <div class="setting">
+                                    <div>
+                                        <h3>
+                                            <label for="in-total"
+                                                >Connections in total</label
+                                            >
+                                        </h3>
+                                        <p class="muted" id="in-total-note">
+                                            For all users together.
+                                            <span id="most"></span>
+                                        </p>
+                                    </div>
+                                    <input
+                                        id="in-total"
+                                        name="connections_in_total"
+                                        type="number"
+                                        min="1"
+                                        required
+                                        aria-describedby="in-total-note"
+                                    />
+                                </div>
+                                <div class="setting">
+                                    <div>
+                                        <h3>
+                                            <label for="wrong-passwords"
+                                                >Wrong passwords a minute</label
+                                            >
+                                        </h3>
+                                        <p class="muted" id="wrong-note">
+                                            After this many from one address,
+                                            it has to wait, in the proxy and in
+                                            this web UI. Long passwords may be
+                                            tried ten times as often.
+                                        </p>
+                                    </div>
+                                    <input
+                                        id="wrong-passwords"
+                                        name="wrong_passwords"
+                                        type="number"
+                                        min="3"
+                                        max="100"
+                                        required
+                                        aria-describedby="wrong-note"
+                                    />
+                                </div>
+                                <p class="error" role="alert"></p>
+                                <div class="actions end">
+                                    <button type="button" class="quiet" data-defaults>
+                                        Defaults</button
+                                    ><button data-submit>Save</button>
+                                </div>
+                            </form>
+                        </section>
+                    </div>
                 </div>
             </main>
 
@@ -906,14 +922,27 @@
                     now.
                 </p>
                 <p id="last-user">
-                    This is the last user. Without one, programs on the
-                    proxy’s machine can use it without a login.
+                    This is the last user. Without one, nobody can use the
+                    proxy.
                 </p>
                 <p class="error" role="alert"></p>
                 <div class="actions end">
                     <button type="button" class="quiet" data-cancel>
                         Cancel</button
                     ><button data-submit>Remove user</button>
+                </div>
+            </form>
+        </dialog>
+
+        <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+            <form>
+                <h2 id="confirm-title"></h2>
+                <ul></ul>
+                <p class="error" role="alert"></p>
+                <div class="actions end">
+                    <button type="button" class="quiet" data-cancel>
+                        Cancel</button
+                    ><button data-submit></button>
                 </div>
             </form>
         </dialog>

@@ -639,11 +639,11 @@ function showUsers() {
   showSection(section, state.users.length > 0);
   setText(
     $(".empty", section),
-    state.open_without_users
-      ? "Programs on the proxy’s machine can use it without a login. Once you add a user, every program has to log in."
+    !state.needs_login
+      ? `${state.local ? "Programs on the proxy’s machine" : "All programs that can reach the proxy"} can use it without a login. Add a user to give a program one of its own.`
       : "Nobody can use the proxy yet. Add a user to let the first program in.",
   );
-  const open = state.open_without_users && !state.users.length;
+  const open = !state.needs_login;
   $("#asks").hidden = open;
   $("ul", section).replaceChildren(
     ...state.users.map((name) => {
@@ -692,7 +692,7 @@ function showUsers() {
     "curl",
     "--proxy",
     `socks5h://${host}:${state.port}`,
-    ...(open ? [] : ["--proxy-user", user]),
+    ...(open && !state.users.length ? [] : ["--proxy-user", user]),
     "https://example.com",
   ];
   $("#command").replaceChildren(
@@ -787,7 +787,7 @@ function show() {
   showTraffic();
   showConnections();
   ifChanged("events", [state.events, state.users], showEvents);
-  ifChanged("users", [state.users, state.open_without_users], showUsers);
+  ifChanged("users", [state.users, state.needs_login, state.local], showUsers);
   showUse();
   showPublicAddress();
   showDays();
@@ -1053,7 +1053,7 @@ function openUserDialog(name = null) {
 function openRemoveDialog(name) {
   removing = name;
   $("h2", removeDialog).textContent = `Remove ${name}?`;
-  $("#last-user").hidden = !state.open_without_users || state.users.length > 1;
+  $("#last-user").hidden = !state.needs_login || state.users.length > 1;
   $(".error", removeDialog).textContent = "";
   removeDialog.showModal();
 }
@@ -1149,6 +1149,8 @@ const settings = setUpSettings({
   element,
   onSubmit,
   whileBusy,
+  setUpDialog,
+  users: () => state?.users.length ?? 0,
 });
 showView();
 refresh();

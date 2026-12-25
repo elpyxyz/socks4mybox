@@ -27,6 +27,7 @@ class SettingsTests(unittest.TestCase):
 
     def test_what_they_cannot_be(self):
         for name, value in (
+            ("anonymous", "yes"),
             ("private_network", "yes"),
             ("private_network", True),
             ("block_networks", "9.9.9.9"),

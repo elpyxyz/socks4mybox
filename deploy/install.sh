@@ -12,8 +12,8 @@
 # The first run creates .env with a random UI_PASSWORD. Later runs keep .env, the
 # users and the rest of the data, and rebuild and restart what has changed.
 #
-# It also starts a helper container, which lets the web UI change its domain and the
-# memory limit. That container controls Docker, and so the whole machine; the web UI's
+# It also starts a helper container, which lets the web UI change its domain, the
+# addresses, the ports and the memory limit. That container controls Docker, and so the whole machine; the web UI's
 # does not. To do without the helper, now and later:
 #
 #   ./deploy/install.sh --without-helper
@@ -137,7 +137,7 @@ domain=$(docker compose exec -T caddy printenv UI_DOMAIN || true)
 if [ -z "$(docker compose ps -q --status running helper)" ]; then
     helper_note="none. The web UI shows a command to run instead."
 elif docker compose exec -T helper docker info >/dev/null 2>&1; then
-    helper_note="running. It lets the web UI change its domain and memory limit."
+    helper_note="running. It lets the web UI change what needs a restart."
 else
     helper_note="cannot reach Docker. The web UI shows a command to run instead."
 fi
@@ -160,6 +160,6 @@ else
     echo "Password: unchanged. It is UI_PASSWORD in .env, or the one you last set in the web UI."
 fi
 case $proxy in
-127.*) echo "Until there is a user in the web UI, programs on this machine need no login." ;;
-*) echo "Programs need a login. Add users in the web UI." ;;
+127.*) echo "Programs on this machine need no login, unless you chose otherwise in the web UI." ;;
+*) echo "Programs need a login, unless you chose otherwise in the web UI. Add users there." ;;
 esac

@@ -1,4 +1,4 @@
-"""Asking the machine to start the containers again with another domain or memory.
+"""Asking the machine to start the containers again with other settings in .env.
 
 Only Docker can change those, and whoever controls Docker controls the machine, so
 the proxy cannot do it. It leaves a request in the folder of its database instead.
@@ -7,13 +7,17 @@ that up through this module's command line, checks it again and has Docker apply
 """
 
 import argparse
+import ipaddress
 import os
 import re
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 DEFAULT_MEMORY = 512
 LEAST_MEMORY, MOST_MEMORY = 256, 4096
+# Docker opens each one by itself, so many of them can bring the machine to a halt.
+MOST_UDP_PORTS = 1000
 # How long the script waits for a request before it asks anew. If somebody stops the
 # script, its command in the container goes on for as long as this.
 WAIT_SECONDS = 50
@@ -34,10 +38,95 @@ def check_domain(text: str) -> str:
     return domain
 
 
-def check_memory(megabytes: object) -> int:
-    if type(megabytes) is not int or not LEAST_MEMORY <= megabytes <= MOST_MEMORY:
+def _number(text: str) -> int:
+    """Only plain digits, unlike int(); anything else is -1."""
+    return int(text) if re.fullmatch("[0-9]{1,5}", text) else -1
+
+
+def check_memory(text: str) -> str:
+    megabytes = _number(text.strip())
+    if not LEAST_MEMORY <= megabytes <= MOST_MEMORY:
         raise ValueError(f"Memory must be between {LEAST_MEMORY} and {MOST_MEMORY} MB.")
-    return megabytes
+    return str(megabytes)
+
+
+def check_host(text: str) -> str:
+    """Return the address as Docker wants it, with IPv6 in brackets."""
+    try:
+        address = ipaddress.ip_address(text.strip().removeprefix("[").removesuffix("]"))
+        if getattr(address, "scope_id", None):
+            raise ValueError
+    except ValueError:
+        raise ValueError(
+            f"“{text}” is not an IP address. Use 127.0.0.1 for this machine only, or "
+            "0.0.0.0 to let other machines in."
+        ) from None
+    return f"[{address}]" if address.version == 6 else str(address)
+
+
+def check_port(text: str) -> str:
+    port = _number(text.strip())
+    if not 1 <= port <= 65535:
+        raise ValueError(f"“{text}” is not a port. It must be between 1 and 65535.")
+    return str(port)
+
+
+def check_ports(text: str) -> str:
+    first, dash, last = text.partition("-")
+    try:
+        first = check_port(first)
+        last = check_port(last) if dash else first
+    except ValueError:
+        raise ValueError(f"“{text}” is not a range of ports, such as 20000-20099.") from None
+    if not 0 <= int(last) - int(first) < MOST_UDP_PORTS:
+        raise ValueError(
+            f"UDP ports must go from low to high, with at most {MOST_UDP_PORTS} of them."
+        )
+    return f"{first}-{last}" if dash else first
+
+
+# What can be asked for, by its name in .env. apply-settings.sh has the same list.
+CHECKS = {
+    "SOCKS_BIND": check_host,
+    "SOCKS_PORT": check_port,
+    "UDP_PORTS": check_ports,
+    "UI_DOMAIN": check_domain,
+    "UI_BIND": check_host,
+    "UI_PORT": check_port,
+    "PROXY_MEMORY": check_memory,
+}
+
+
+def check(asked: Mapping[str, object], now: Mapping[str, str]) -> dict[str, str]:
+    """Return all settings, with those in ``asked`` instead of the ones ``now``.
+
+    Raises ValueError, worded for the web UI.
+    """
+    values = {name: now[name] for name in CHECKS if name in now}
+    for name, value in asked.items():
+        if name not in CHECKS or not isinstance(value, str):
+            raise ValueError(f"“{name}” cannot be set to that.")
+        # What is in .env can be more than one domain, or localhost. It may stay.
+        if value.strip() != values.get(name):
+            values[name] = CHECKS[name](value)
+    for name, value in values.items():
+        if not value.isprintable():
+            raise ValueError(f"{name} in .env has characters that cannot be shown.")
+
+    def taken(port: str, *others: str) -> bool:
+        return values != dict(now) and values.get(port) in others
+
+    # Docker would refuse the same port twice, but only after stopping everything.
+    hosts = {values.get("SOCKS_BIND"), values.get("UI_BIND")}
+    if (len(hosts) == 1 or hosts & {"0.0.0.0", "[::]"}) and taken(
+        "SOCKS_PORT", values.get("UI_PORT", "")
+    ):
+        raise ValueError("The proxy and the web UI need different ports.")
+    if values.get("UI_DOMAIN") and (
+        taken("SOCKS_PORT", "80", "443") or taken("UI_PORT", "80", "443")
+    ):
+        raise ValueError("Ports 80 and 443 are for the web UI’s domain.")
+    return values
 
 
 class RestartRequests:
@@ -51,10 +140,10 @@ class RestartRequests:
 
     # For the web UI
 
-    def ask(self, domain: str, memory: int) -> None:
+    def ask(self, values: Mapping[str, str]) -> None:
         self.cancel()
         new = self._request.with_suffix(".new")
-        new.write_text(f"UI_DOMAIN={domain}\nPROXY_MEMORY={memory}\n")
+        new.write_text("".join(f"{name}={value}\n" for name, value in values.items()))
         new.replace(self._request)
 
     def cancel(self) -> None:
@@ -64,10 +153,8 @@ class RestartRequests:
     def state(self) -> dict:
         request = None
         if text := _read(self._request):
-            values = dict(line.split("=", 1) for line in text.splitlines())
             request = {
-                "domain": values["UI_DOMAIN"],
-                "memory": int(values["PROXY_MEMORY"]),
+                "values": dict(line.split("=", 1) for line in text.splitlines()),
                 "applying": _age(self._taken) < APPLYING_SECONDS,
             }
         return {

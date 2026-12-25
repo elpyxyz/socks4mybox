@@ -23,7 +23,8 @@ services:
     build: .
     command:
       - --host=0.0.0.0
-      # On 127.0.0.1, programs need no login until there is a user.
+      # On 127.0.0.1, programs need no login, unless ANONYMOUS says otherwise.
+      - --anonymous=${ANONYMOUS:-local}
       - --published-host=${SOCKS_BIND:-127.0.0.1}
       - --port=${SOCKS_PORT:-1080}
       - --udp-ports=${UDP_PORTS:-20000-20099}
@@ -40,7 +41,7 @@ services:
     environment:
       SOCKS4MYBOX_UI_PASSWORD: ${UI_PASSWORD:?set UI_PASSWORD in .env}
       # For the web UI to show. Docker uses these, so the proxy cannot change them. It
-      # can ask the helper for another UI_DOMAIN and PROXY_MEMORY.
+      # can ask the helper for others.
       SOCKS4MYBOX_SHOW_SOCKS_BIND: ${SOCKS_BIND:-127.0.0.1}
       SOCKS4MYBOX_SHOW_SOCKS_PORT: ${SOCKS_PORT:-1080}
       SOCKS4MYBOX_SHOW_UDP_PORTS: ${UDP_PORTS:-20000-20099}
@@ -98,8 +99,8 @@ services:
       start_interval: 1s
     cap_add: [NET_BIND_SERVICE]
 
-  # Writes the domain and memory limit chosen in the web UI to .env, and has Docker
-  # start the other two again. Docker's socket gives control of the whole machine, so
+  # Writes the domain, addresses, ports and memory limit chosen in the web UI to .env,
+  # and has Docker start the other two again. Docker's socket gives control of the whole machine, so
   # only this container gets it. Nothing can connect to this container: it asks the
   # proxy for changes itself, and checks them.
   helper:

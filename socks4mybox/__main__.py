@@ -27,6 +27,8 @@ def _is_loopback(host: str) -> bool:
     if host == "localhost":
         return True
     try:
+        # In .env, IPv6 addresses are in brackets.
+        host = host.removeprefix("[").removesuffix("]")
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
@@ -129,6 +131,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="allow listening beyond this machine without logins",
     )
     parser.add_argument(
+        "--anonymous",
+        choices=("local", "anyone", "never"),
+        help="who can connect without a login although there are logins: anyone if "
+        "only this machine can reach the proxy (local), anyone, or nobody (default: "
+        "local with --database, otherwise never)",
+    )
+    parser.add_argument(
         "--control-socket",
         metavar="PATH",
         help="serve the web UI's API on this Unix socket; needs --database, and "
@@ -143,9 +152,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--published-host",
         metavar="HOST",
-        help="address Docker makes the proxy reachable at, if that is not --host; with "
-        "--database, if only this machine can reach it, clients need no login until "
-        "there is a user",
+        help="address Docker makes the proxy reachable at, if that is not --host; "
+        "decides what --anonymous=local means",
     )
     parser.add_argument(
         "--control-socket-mode",
@@ -160,6 +168,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     args = parser.parse_args(argv)
     args.settings = Settings(
+        anonymous=args.anonymous or ("local" if args.database else "never"),
         allow_private=args.private_network == "allow",
         block_networks=args.block_networks,
         udp_address=args.udp_address,
@@ -193,6 +202,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "it use this proxy; add --users-file or --gssapi-keytab, or "
             "--allow-anonymous if you mean it"
         )
+    if args.anonymous and not (args.database or args.users or args.gssapi_keytab):
+        parser.error("--anonymous needs --users-file, --gssapi-keytab or --database")
     args.gssapi = None
     if args.gssapi_keytab is not None:
         try:
@@ -242,7 +253,7 @@ async def _run(args: argparse.Namespace, database: Database | None) -> None:
         args.port,
         users=database.users() if database else args.users,
         gssapi=args.gssapi,
-        open_without_users=args.local,
+        local=args.local,
         udp_ports=args.udp_ports,
         settings=args.settings,
     )
