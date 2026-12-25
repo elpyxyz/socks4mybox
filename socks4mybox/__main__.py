@@ -16,7 +16,14 @@ from .gssapi_login import GssapiLogin
 from .local import Network
 from .restart import RestartRequests
 from .server import Socks5Server
-from .settings import Settings, parse_address, parse_networks
+from .settings import (
+    CONTROL_CENTER_PORT,
+    Settings,
+    parse_address,
+    parse_host,
+    parse_networks,
+    parse_port,
+)
 from .users import load_users, read_users
 
 PASSWORD_VARIABLE = "SOCKS4MYBOX_UI_PASSWORD"
@@ -164,6 +171,21 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "connect (default: 600, only the account the proxy runs as)",
     )
     parser.add_argument(
+        "--control-center-host",
+        type=parse_host,
+        default="",
+        metavar="HOST",
+        help="IP address or domain of the control center that will manage this proxy; "
+        "only kept for now, as nothing connects to it yet",
+    )
+    parser.add_argument(
+        "--control-center-port",
+        type=parse_port,
+        default=CONTROL_CENTER_PORT,
+        metavar="PORT",
+        help="port of the control center (default: %(default)s)",
+    )
+    parser.add_argument(
         "-v", "--verbose", action="store_true", help="also log dropped connections"
     )
     args = parser.parse_args(argv)
@@ -172,6 +194,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         allow_private=args.private_network == "allow",
         block_networks=args.block_networks,
         udp_address=args.udp_address,
+        control_center_host=args.control_center_host,
+        control_center_port=args.control_center_port,
     )
 
     if bool(args.control_socket) != bool(args.database):

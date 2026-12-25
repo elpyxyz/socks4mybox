@@ -1,6 +1,7 @@
 """The settings the web UI can change while the proxy runs."""
 
 import ipaddress
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 
@@ -12,6 +13,13 @@ MOST_CONNECTIONS = 750
 FEWEST_WRONG_PASSWORDS, MOST_WRONG_PASSWORDS = 3, 100
 # Every address a client asks for is compared with each of them.
 MOST_BLOCKED_NETWORKS = 200
+# The one for HTTPS, which is all a control center will be reached by.
+CONTROL_CENTER_PORT = 443
+
+_LABEL = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+# Unlike a domain on the internet it may be one word, such as a machine's name on the
+# local network. The last part starts with a letter, so 192.168.1 is not a name.
+_HOST_NAME = re.compile(rf"({_LABEL}\.)*[a-z]([a-z0-9-]{{0,61}}[a-z0-9])?")
 
 
 def most_connections(megabytes: int) -> int:
@@ -22,6 +30,34 @@ def most_connections(megabytes: int) -> int:
 def parse_address(text: str) -> str:
     """An IP address; Docker's settings write IPv6 ones in brackets."""
     return str(ipaddress.ip_address(text.strip().removeprefix("[").removesuffix("]")))
+
+
+def parse_host(text: str) -> str:
+    """An IP address or a domain name to connect to; "" is none. Raises ValueError."""
+    host = text.strip().lower().removesuffix(".")
+    if not host:
+        return ""
+    try:
+        address = ipaddress.ip_address(host.removeprefix("[").removesuffix("]"))
+    except ValueError:
+        if len(host) <= 253 and _HOST_NAME.fullmatch(host):
+            return host
+    else:
+        # The part after % can be any text, and means something on one machine only.
+        scoped = getattr(address, "scope_id", None)
+        if not (scoped or address.is_unspecified or address.is_multicast):
+            return str(address)
+    raise ValueError(
+        f"“{text}” is not an address to connect to. Use an IP address or a domain, such "
+        "as control.example.com, without https:// and without the port."
+    )
+
+
+def parse_port(text: str) -> int:
+    """A port to connect to. Raises ValueError."""
+    if not re.fullmatch("[0-9]{1,5}", text) or not 1 <= int(text) <= 65535:
+        raise ValueError(f"“{text}” is not a port. It must be between 1 and 65535.")
+    return int(text)
 
 
 def parse_networks(parts: Iterable[str]) -> tuple[Network, ...]:
@@ -37,7 +73,7 @@ def parse_networks(parts: Iterable[str]) -> tuple[Network, ...]:
 
 @dataclass(frozen=True)
 class Settings:
-    """Whom clients can reach, and how much they can do."""
+    """Whom clients can reach, how much they can do, and who manages the proxy."""
 
     # Who can connect without a login: "local" is everyone if only this machine can
     # reach the proxy and nobody otherwise, "anyone" is everyone, "never" is nobody.
@@ -48,6 +84,10 @@ class Settings:
     connections_per_user: int = 500
     connections_in_total: int = MOST_CONNECTIONS
     wrong_passwords: int = 10  # a minute
+    # Where the website that manages many proxies is; "" is nowhere. Nothing connects
+    # to it yet.
+    control_center_host: str = ""
+    control_center_port: int = CONTROL_CENTER_PORT
 
     def to_json(self) -> dict:
         return {
@@ -61,6 +101,8 @@ class Settings:
             "connections_per_user": self.connections_per_user,
             "connections_in_total": self.connections_in_total,
             "wrong_passwords": self.wrong_passwords,
+            "control_center_host": self.control_center_host,
+            "control_center_port": self.control_center_port,
         }
 
     def changed(self, data: Mapping, most: int = MOST_CONNECTIONS) -> "Settings":
@@ -101,6 +143,10 @@ class Settings:
                             f"{FEWEST_WRONG_PASSWORDS} and {MOST_WRONG_PASSWORDS}."
                         )
                     new[name] = value
+                case "control_center_host", str():
+                    new[name] = parse_host(value)
+                case "control_center_port", int() if not isinstance(value, bool):
+                    new[name] = parse_port(str(value))
                 case _:
                     raise ValueError(f"“{name}” cannot be set to that.")
         settings = replace(self, **new)

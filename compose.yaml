@@ -32,6 +32,8 @@ services:
       - --udp-address=${UDP_ADDRESS:-${SOCKS_BIND:-127.0.0.1}}
       - --private-network=${PRIVATE_NETWORK:-block}
       - --block-networks=${BLOCK_NETWORKS:-}
+      - --control-center-host=${CONTROL_CENTER_HOST:-}
+      - --control-center-port=${CONTROL_CENTER_PORT:-443}
       - --database=/data/socks4mybox.db
       # From before there was a database. Its users are moved over once.
       - --users-file=/data/users.txt

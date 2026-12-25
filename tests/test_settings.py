@@ -40,10 +40,49 @@ class SettingsTests(unittest.TestCase):
             ("connections_per_user", "5"),
             ("connections_in_total", 751),
             ("connections_in_total", 499),
+            ("control_center_host", None),
+            ("control_center_port", 0),
+            ("control_center_port", 65536),
+            ("control_center_port", "443"),
+            ("control_center_port", True),
             ("port", 1),
         ):
             with self.subTest(name=name, value=value), self.assertRaises(ValueError):
                 Settings().changed({name: value})
+
+
+    def test_control_center_host(self):
+        for text, host in (
+            ("", ""),
+            (" Control.Example.com. ", "control.example.com"),
+            ("nas", "nas"),
+            ("192.168.1.5", "192.168.1.5"),
+            ("[2001:DB8::1]", "2001:db8::1"),
+        ):
+            with self.subTest(text=text):
+                settings = Settings().changed({"control_center_host": text})
+                self.assertEqual(settings.control_center_host, host)
+                self.assertEqual(Settings().changed(settings.to_json()), settings)
+        for text in (
+            "https://control.example.com",
+            "control.example.com:443",
+            "control.example.com/path",
+            "me@control.example.com",
+            "two words",
+            "a.example\nb",
+            "-a.example",
+            "a..example",
+            "192.168.1",
+            "192.168.1.256",
+            "0.0.0.0",
+            "::",
+            "224.0.0.1",
+            "fe80::1%eth0",
+            "a" * 64,
+            "a." * 127 + "example",
+        ):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                Settings().changed({"control_center_host": text})
 
 
 class SettingsApiTests(ControlTestCase):
@@ -119,6 +158,15 @@ class SettingsApiTests(ControlTestCase):
         self.assertNotEqual(answer["settings"], answer["defaults"])
         self.assertEqual(await self.save(**answer["defaults"]), answer["defaults"])
         self.assertEqual(self.database.settings(), {})
+
+    async def test_the_control_center_can_be_removed_although_env_has_one(self):
+        env = {"control_center_host": "192.0.2.7", "control_center_port": 8443}
+        proxy, control = await self.restart(**env)
+        self.assertEqual(proxy.settings.control_center_host, "192.0.2.7")
+        await control._save_settings({"control_center_host": ""})
+        proxy, _ = await self.restart(**env)
+        self.assertEqual(proxy.settings.control_center_host, "")
+        self.assertEqual(proxy.settings.control_center_port, 8443)
 
     async def test_no_udp_address_means_the_one_it_started_with(self):
         proxy, control = await self.restart(udp_address="192.0.2.7")
