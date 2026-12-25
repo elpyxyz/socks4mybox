@@ -1,7 +1,7 @@
 # SOCKS4MyBOX
 
-A SOCKS5 proxy server with an optional web UI, written in Python with no other packages
-needed.
+A SOCKS5 proxy server with an optional web UI. The proxy is written in Python with no other
+packages needed, the web UI in React.
 
 - TCP and UDP, over IPv4 and IPv6
 - Logins with a username and password, or Kerberos
@@ -59,6 +59,31 @@ Run the tests with `python3 -m unittest`. The Kerberos tests are skipped unless 
 and `krb5-user` on Debian).
 
 The proxy is in `socks4mybox/` and the web UI in `webui/`.
+
+### The web UI
+
+It is written in React and TypeScript, styled with Tailwind, and built with Vite. Docker
+builds it for you. To work on it you need Node 26 and a running proxy with its web UI:
+
+```sh
+cd webui
+npm ci
+npm run dev      # the web UI, updated as you type; it uses the proxy behind localhost:8088
+npm test
+npm run build    # checks the types, then builds into dist/
+```
+
+| In `webui/src/` | |
+| --- | --- |
+| `pages/` | one file for each page |
+| `dashboard/`, `settings/` | the parts of those two pages |
+| `components/` | what several pages use, such as buttons, tables and charts |
+| `useProxy.ts`, `api.ts` | the calls to the proxy, whose side is `socks4mybox/control.py` |
+| `styles/` | the colors and sizes |
+
+Only React itself reaches the browser; the other packages are for building and testing.
+Their versions are exact and checked by hash. No package may run its own code while it is
+installed, and versions younger than a week are left out (see `webui/.npmrc`).
 
 ## License
 
