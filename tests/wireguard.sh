@@ -6,12 +6,14 @@ set -eu
 
 cd "$(dirname "$0")/.."
 output=$(mktemp)
+# AppArmor, as on Ubuntu 26.04, lets wg read keys from this folder only.
+center_key=/etc/wireguard/test-center.key
 inside() { ip netns exec center "$@"; }
 clean_up() {
     ip netns pids center | xargs -r kill
     ./deploy/wireguard.sh --remove
     ip netns delete center
-    rm -f "$output" "$output.key"
+    rm -f "$output" "$center_key"
 }
 
 ip netns add center
@@ -32,15 +34,15 @@ PostUp = touch /tmp/pwned" --center-address 10.77.0.1 --center-endpoint 198.51.1
 fi
 
 box_key=$(./deploy/wireguard.sh | tail -n 1)
-wg genkey >"$output.key"
+(umask 077 && wg genkey >"$center_key")
 inside ip link add wg0 type wireguard 2>/dev/null || inside wireguard-go wg0
-inside wg set wg0 private-key "$output.key" listen-port 51820 \
+inside wg set wg0 private-key "$center_key" listen-port 51820 \
     peer "$box_key" allowed-ips 10.77.0.2
 inside ip address add 10.77.0.1/32 dev wg0
 inside ip link set wg0 up
 inside ip route add 10.77.0.2 dev wg0
 ./deploy/wireguard.sh --address 10.77.0.2 --center-address 10.77.0.1 \
-    --center-key "$(wg pubkey <"$output.key")" --center-endpoint 198.51.100.2:51820
+    --center-key "$(wg pubkey <"$center_key")" --center-endpoint 198.51.100.2:51820
 
 inside python3 -m tests.control_center 10.77.0.1 8443 >"$output" &
 for _ in $(seq 50); do
