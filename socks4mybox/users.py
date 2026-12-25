@@ -40,11 +40,22 @@ def check_user(name: str, password: str) -> None:
     """Raise ValueError, worded for the web UI, for what a login cannot have."""
     if not name or not password:
         raise ValueError("Enter both a username and a password.")
+    check_name(name)
+    if not password.isprintable():
+        raise ValueError("Usernames and passwords cannot contain control characters.")
+    if len(password.encode()) > MAX_CREDENTIAL_BYTES:
+        raise ValueError("Usernames and passwords can be at most 255 bytes long.")
+
+
+def check_name(name: str) -> None:
+    """Like ``check_user``, if only the hash of the password is known."""
+    if not name:
+        raise ValueError("Enter a username.")
     if name != name.strip() or name.startswith("#") or ":" in name:
         raise ValueError(
             "A username cannot contain “:”, start with “#”, or start or end with a space."
         )
-    if not (name.isprintable() and password.isprintable()):
+    if not name.isprintable():
         raise ValueError("Usernames and passwords cannot contain control characters.")
-    if max(len(name.encode()), len(password.encode())) > MAX_CREDENTIAL_BYTES:
+    if len(name.encode()) > MAX_CREDENTIAL_BYTES:
         raise ValueError("Usernames and passwords can be at most 255 bytes long.")

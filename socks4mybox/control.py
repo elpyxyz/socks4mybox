@@ -315,11 +315,9 @@ class ControlServer:
                 self._sessions.pop(token, None)
                 return HTTPStatus.OK, {}, [("Set-Cookie", _cookie(COOKIE, "", 0, headers))]
             case "POST", "/api/users/save":
-                async with self._changing:
-                    await self._save_user(data)
+                await self._save_user(data)
             case "POST", "/api/users/remove":
-                async with self._changing:
-                    await self._remove_user(_text(data, "name"))
+                await self.remove_user(_text(data, "name"))
             case "POST", "/api/users/days":
                 name = _text(data, "name")
                 days = await asyncio.to_thread(self._database.user_days, name)
@@ -533,19 +531,35 @@ class ControlServer:
             check_user(name, password)
         except ValueError as error:
             raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
-        exists = name in self._proxy.user_names
-        if exists and data.get("replace") is not True:
-            raise HTTPError(HTTPStatus.CONFLICT, f"There is already a user “{name}”.")
-        if data.get("replace") is True and not exists:
-            raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
-        await self._store(self._database.save_user, name, password)
-        self._proxy.set_user(name, password)
+        await self.save_user(name, password, replace=data.get("replace") is True)
 
-    async def _remove_user(self, name: str) -> None:
-        if name not in self._proxy.user_names:
-            raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
-        await self._store(self._database.remove_user, name)
-        self._proxy.remove_user(name)
+    async def save_user(
+        self, name: str, password: str = "", *, hashed: str = "", replace: bool
+    ) -> None:
+        """Add a user, or ``replace`` the password of one. Takes checked values only.
+
+        Raises HTTPError if there is one already, or none. The control center sends
+        only the hash; see orders.py.
+        """
+        async with self._changing:
+            exists = name in self._proxy.user_names
+            if exists and not replace:
+                raise HTTPError(HTTPStatus.CONFLICT, f"There is already a user “{name}”.")
+            if replace and not exists:
+                raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
+            if hashed:
+                await self._store(self._database.save_hashed_user, name, hashed)
+                self._proxy.set_user(name, Secret(hashed=hashed))
+            else:
+                await self._store(self._database.save_user, name, password)
+                self._proxy.set_user(name, Secret(password=password))
+
+    async def remove_user(self, name: str) -> None:
+        async with self._changing:
+            if name not in self._proxy.user_names:
+                raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
+            await self._store(self._database.remove_user, name)
+            self._proxy.remove_user(name)
 
     async def _store(self, change: Callable[..., None], *values: object) -> None:
         """Save first, so that a full disk leaves everything as it was.

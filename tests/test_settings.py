@@ -46,6 +46,7 @@ class SettingsTests(unittest.TestCase):
             ("control_center_port", "443"),
             ("control_center_port", True),
             ("control_center_report", "none"),
+            ("control_center_orders", "all"),
             ("port", 1),
         ):
             with self.subTest(name=name, value=value), self.assertRaises(ValueError):

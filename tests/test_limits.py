@@ -11,6 +11,7 @@ from unittest import mock
 
 from socks4mybox.limits import LoginThrottle, Throttle, allowance, network
 from socks4mybox.local import is_own_address, local_networks
+from socks4mybox.passwords import Secret
 from socks4mybox.resolver import is_public
 from socks4mybox.server import _open_first
 from tests.test_server import (
@@ -98,7 +99,7 @@ class LoginLimitTests(ServerTestCase):
         proxy = await self.start_proxy(users=USERS)
         for _ in range(10):
             await self.socks_login(proxy, "alice", "guess")
-        proxy.set_user("alice", "new")
+        proxy.set_user("alice", Secret(password="new"))
         self.assertTrue((await self.socks_login(proxy, "alice", "new"))[1])
 
 

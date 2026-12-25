@@ -23,7 +23,7 @@ from tests.test_server import ServerTestCase, ipv4_request
 
 
 @unittest.skipUnless(shutil.which("openssl"), "needs the openssl command")
-class AgentTests(ServerTestCase):
+class AgentTestCase(ServerTestCase):
     async def asyncSetUp(self):
         # Refused handshakes are what many of these tests are about.
         asyncio.get_running_loop().set_exception_handler(lambda loop, context: None)
@@ -55,6 +55,13 @@ class AgentTests(ServerTestCase):
     def files(self):
         return sorted(path.name for path in self.keys.glob("*/*"))
 
+    async def until(self, condition):
+        async with asyncio.timeout(10):
+            while not condition():
+                await asyncio.sleep(0.02)
+
+
+class AgentTests(AgentTestCase):
     async def test_a_box_joins_and_reports(self):
         self.proxy.opened, self.proxy.sent, self.proxy.received = 3, 100, 2000
         await self.join()
@@ -68,9 +75,9 @@ class AgentTests(ServerTestCase):
             sorted(report.pop("settings")),
             [
                 "anonymous", "block_networks", "connections_in_total",
-                "connections_per_user", "control_center_host", "control_center_port",
-                "control_center_report", "private_network", "udp_address",
-                "wrong_passwords",
+                "connections_per_user", "control_center_host", "control_center_orders",
+                "control_center_port", "control_center_report", "private_network",
+                "udp_address", "wrong_passwords",
             ],
         )  # fmt: skip
         self.assertEqual(
@@ -90,6 +97,8 @@ class AgentTests(ServerTestCase):
                 "events": [],
                 "dropped": 0,
                 "traffic": [],
+                "orders": "refuse",
+                "done": [],
             },
         )
 
@@ -143,8 +152,8 @@ class AgentTests(ServerTestCase):
         self.assertEqual(
             sorted(report),
             [
-                "local", "needs_login", "open", "opened", "received", "report", "sent",
-                "started", "user_count", "version",
+                "done", "local", "needs_login", "open", "opened", "orders", "received",
+                "report", "sent", "started", "user_count", "version",
             ],
         )  # fmt: skip
         self.assertEqual((report["report"], report["user_count"]), ("totals", 1))
@@ -381,11 +390,6 @@ class AgentTests(ServerTestCase):
 
         self.addAsyncCleanup(stop)
         return task
-
-    async def until(self, condition):
-        async with asyncio.timeout(10):
-            while not condition():
-                await asyncio.sleep(0.02)
 
     async def test_it_follows_the_address_in_the_settings(self):
         with mock.patch.object(agent, "NOTICE_SECONDS", 0.02):

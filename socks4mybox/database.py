@@ -109,7 +109,9 @@ class Database:
         return {name: Secret(hashed=hashed) for name, hashed in rows}
 
     def save_user(self, name: str, password: str) -> None:
-        hashed = hash_password(password)
+        self.save_hashed_user(name, hash_password(password))
+
+    def save_hashed_user(self, name: str, hashed: str) -> None:
         with self._transaction() as db:
             db.execute("INSERT OR REPLACE INTO users VALUES (?, ?)", (name, hashed))
 
