@@ -13,7 +13,7 @@ MOST_CONNECTIONS = 750
 FEWEST_WRONG_PASSWORDS, MOST_WRONG_PASSWORDS = 3, 100
 # Every address a client asks for is compared with each of them.
 MOST_BLOCKED_NETWORKS = 200
-# The one for HTTPS, which is all a control center will be reached by.
+# The one for HTTPS, which is how a control center is reached.
 CONTROL_CENTER_PORT = 443
 
 _LABEL = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
@@ -73,7 +73,7 @@ def parse_networks(parts: Iterable[str]) -> tuple[Network, ...]:
 
 @dataclass(frozen=True)
 class Settings:
-    """Whom clients can reach, how much they can do, and who manages the proxy."""
+    """Whom clients can reach, how much they can do, and whom the proxy reports to."""
 
     # Who can connect without a login: "local" is everyone if only this machine can
     # reach the proxy and nobody otherwise, "anyone" is everyone, "never" is nobody.
@@ -84,8 +84,7 @@ class Settings:
     connections_per_user: int = 500
     connections_in_total: int = MOST_CONNECTIONS
     wrong_passwords: int = 10  # a minute
-    # Where the website that manages many proxies is; "" is nowhere. Nothing connects
-    # to it yet.
+    # Where the website that watches many proxies is; "" is nowhere. See agent.py.
     control_center_host: str = ""
     control_center_port: int = CONTROL_CENTER_PORT
 

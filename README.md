@@ -39,6 +39,7 @@ password and saves it in `.env`.
 - [Docker](docs/docker.md): settings, access from other machines, HTTPS, updates and
   backups
 - [Plain Python](docs/python.md): options, users and Kerberos
+- [Control center](docs/control-center.md): have many proxies report to one website
 - [Security](docs/security.md): **read this before you let other machines in.** SOCKS5
   encrypts nothing, not even the login.
 

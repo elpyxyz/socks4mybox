@@ -34,6 +34,7 @@ services:
       - --block-networks=${BLOCK_NETWORKS:-}
       - --control-center-host=${CONTROL_CENTER_HOST:-}
       - --control-center-port=${CONTROL_CENTER_PORT:-443}
+      - --control-center-keys=/data/control-center
       - --database=/data/socks4mybox.db
       # From before there was a database. Its users are moved over once.
       - --users-file=/data/users.txt
@@ -42,6 +43,7 @@ services:
       - --control-socket-mode=666
     environment:
       SOCKS4MYBOX_UI_PASSWORD: ${UI_PASSWORD:?set UI_PASSWORD in .env}
+      SOCKS4MYBOX_JOIN_CODE: ${CONTROL_CENTER_JOIN_CODE:-}
       # For the web UI to show. Docker uses these, so the proxy cannot change them. It
       # can ask the helper for others.
       SOCKS4MYBOX_SHOW_SOCKS_BIND: ${SOCKS_BIND:-127.0.0.1}

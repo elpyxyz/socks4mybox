@@ -72,11 +72,18 @@ class ArgumentTests(unittest.TestCase):
         self.assertEqual(settings.control_center_port, 443)
         self.assertEqual(parse_args(["--control-center-host="]).settings, settings)
         settings = parse_args(
-            ["--control-center-host", "Control.example.com", "--control-center-port", "8443"]
+            [
+                *("--control-center-host", "Control.example.com"),
+                *("--control-center-port", "8443", "--control-center-keys", "keys"),
+            ]
         ).settings
         self.assertEqual(settings.control_center_host, "control.example.com")
         self.assertEqual(settings.control_center_port, 8443)
-        self.assert_rejected("--control-center-host", "https://control.example.com")
+        self.assert_rejected("--control-center-host", "control.example.com")  # no keys
+        self.assert_rejected(
+            *("--control-center-host", "https://control.example.com"),
+            *("--control-center-keys", "keys"),
+        )
         for text in ("", "0", "65536", "x"):
             self.assert_rejected("--control-center-port", text)
 
