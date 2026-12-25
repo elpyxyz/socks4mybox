@@ -5,21 +5,31 @@
 #   ./deploy/apply-settings.sh           applies what is waiting, then ends
 #   ./deploy/apply-settings.sh --watch   keeps running and applies every change
 #
-# deploy/install.sh sets up the second one to run in the background.
+# The helper container runs the second one; see compose.yaml. The first is for doing
+# without that container.
 #
 # Docker gives control of the whole machine, so the web UI has no access to it. It
 # can only ask this script, which takes nothing but a valid domain and memory limit.
 # If the containers do not start with them, the old .env comes back.
 set -eu
 
-cd "$(dirname "$0")/.."
-. ./deploy/common.sh
+# In the helper container the scripts are apart from the project's folder.
+scripts=$(cd "$(dirname "$0")" && pwd)
+cd "${PROJECT_FOLDER:-$scripts/..}"
+. "$scripts/common.sh"
 
 say() { echo "apply-settings.sh: $*"; }
 
 case ${1:-} in
 '') action=take ;;
---watch) action=wait ;;
+--watch)
+    action=wait
+    # Older versions ran this on the machine, from a systemd service or the crontab.
+    if [ -z "${PROJECT_FOLDER:-}" ]; then
+        say "only the helper container does this now. Run ./deploy/install.sh"
+        exit
+    fi
+    ;;
 *) fail "the only option is --watch" ;;
 esac
 
@@ -30,20 +40,6 @@ ask() { docker compose exec -T proxy python -m socks4mybox.restart /data "$@" </
 # Whether $1 as a whole matches the pattern $2.
 matches() {
     [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] && printf '%s\n' "$1" | LC_ALL=C grep -Eqx "$2"
-}
-
-# Write $1 to .env, in place, so that it keeps its owner and permissions.
-write_env() {
-    printf '%s\n' "$1" >.env && [ "$(cat .env)" = "$1" ]
-}
-
-# Set $1 to $2 in .env, on the line where it is or on a new one.
-set_value() {
-    text=$(NAME=$1 VALUE=$2 awk '
-        BEGIN { name = ENVIRON["NAME"]; line = name "=" ENVIRON["VALUE"] }
-        $0 ~ "^[ \t]*(export[ \t]+)?" name "[ \t]*=" { if (!done++) print line; next }
-        { print }
-        END { if (!done) print line }' .env) && [ -n "$text" ] && write_env "$text"
 }
 
 # The old .env is in .env.before until the new one has proved to work, so that it is
@@ -64,26 +60,40 @@ bring_back_old() {
     fi
 }
 
+# A start that was interrupted can leave containers that Compose then trips over.
+clear_containers() {
+    docker compose rm -sf proxy caddy >/dev/null 2>&1 || true
+}
+
 interrupted() {
     trap '' HUP INT TERM
+    if [ "$action" = wait ] && [ ! -e .stopped ]; then
+        # Docker or the machine stops. The helper goes on from here when it is back.
+        say "interrupted"
+        exit 1
+    fi
     say "interrupted, so the old settings come back. Start with them: ./deploy/run.sh" >&2
     bring_back_old || true
     ask finish "$request" "This was interrupted, so the old settings are back in .env." || true
+    clear_containers
     exit 1
 }
 
-# Whether another run of this script is in the middle of a change.
+# Whether another run of this script on the machine is in the middle of a change.
 busy() {
-    [ -e .env.before ] && other=$(cat .applying 2>/dev/null) && [ "$other" != $$ ] &&
+    [ "$action" = take ] && [ -e .env.before ] &&
+        other=$(cat .applying 2>/dev/null) && [ "$other" != $$ ] &&
         ps -p "$other" -o args= 2>/dev/null | grep -q apply-settings
+}
+
+# Start the proxy and Caddy again. Not the helper, which may be running this.
+start_again() {
+    start --no-build --force-recreate proxy caddy
 }
 
 # Undo what an earlier run was trying when the machine or the script was stopped.
 recover() {
-    while busy; do
-        [ "$action" = wait ] || fail "another run is applying a change. Try again when it is done."
-        sleep 2
-    done
+    ! busy || fail "another run is applying a change. Try again when it is done."
     [ -e .env.before ] || return 0
     if [ -n "$(find .env -newer .env.before)" ]; then
         # Somebody has changed it since, which counts.
@@ -92,7 +102,9 @@ recover() {
     fi
     say "the last change was interrupted, so the old settings come back"
     bring_back_old || return
-    [ -e .stopped ] || start >&2 ||
+    [ ! -e .stopped ] || return 0
+    clear_containers
+    start_again >&2 ||
         say "the old settings did not start. See: docker compose logs" >&2
 }
 
@@ -121,15 +133,15 @@ apply() {
         ! matches "$domain" "($label\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])"; } ||
         ! matches "$memory" '[1-9][0-9]{2,3}' || [ "$memory" -lt 256 ] || [ "$memory" -gt 4096 ]; then
         say "refused a request that is not a valid domain and memory limit" >&2
-        ask finish "$request" "The script on the machine refused these values." || true
+        ask finish "$request" "The helper refused these values." || true
         return 1
     fi
 
     ask start "$request" || true
     say "restarting with domain ${domain:-none} and $memory MB of memory"
-    if ! { echo $$ >.applying && keep_old; }; then
+    if ! { { [ "$action" = wait ] || echo $$ >.applying; } && keep_old; }; then
         say "cannot save a copy of .env, so nothing changes" >&2
-        ask finish "$request" "The script on the machine could not save a copy of .env, so nothing changed." || true
+        ask finish "$request" "The helper could not save a copy of .env, so nothing changed." || true
         return 1
     fi
     trap interrupted HUP INT TERM
@@ -137,11 +149,11 @@ apply() {
         say "cannot write .env" >&2
         bring_back_old || true
         trap - HUP INT TERM
-        ask finish "$request" "The script on the machine could not write .env." || true
+        ask finish "$request" "The helper could not write .env." || true
         return 1
     fi
     touch .env.before # see recover
-    if output=$(start --force-recreate 2>&1); then
+    if output=$(start_again 2>&1); then
         rm -f .env.before
         trap - HUP INT TERM
         ask finish "$request" || true
@@ -157,7 +169,7 @@ apply() {
         say "but the proxy stays stopped, as stop.sh was used meanwhile" >&2
         return 1
     fi
-    start --force-recreate >&2 || say "the old settings did not start either. See: docker compose logs" >&2
+    start_again >&2 || say "the old settings did not start either. See: docker compose logs" >&2
     # Without the long ids of containers.
     reason=$(printf '%s\n' "$output" | tail -n 1 | sed 's/ *([0-9a-f]\{12,\})//g')
     ask finish "$request" "The containers did not start with these settings, so the old ones are back. Docker said: $reason" || true
@@ -166,6 +178,8 @@ apply() {
 
 if [ "$action" = take ]; then
     need_docker
+    ! docker compose exec -T helper docker info </dev/null >/dev/null 2>&1 ||
+        fail "the helper container is running, and applies changes by itself. See: docker compose logs helper"
     recover || exit
     request=$(ask take) || fail "the proxy is not running. Start it with ./deploy/run.sh"
     [ -n "$request" ] || fail "nothing is waiting. Choose the settings in the web UI first."
@@ -182,9 +196,6 @@ done
 
 recover || true
 
-# Only one can watch: the last one started. install.sh removes this file to end it.
-echo $$ >.helper
-
 say "waiting for changes from the web UI"
 while :; do
     if request=$(ask wait 2>/dev/null); then
@@ -195,10 +206,5 @@ while :; do
         request=
         sleep 5
     fi
-    if [ "$(cat .helper 2>/dev/null)" != $$ ]; then
-        say "ending, as another one has started or this was removed"
-        exit
-    elif [ -n "$request" ]; then
-        apply "$request" || sleep 1
-    fi
+    [ -z "$request" ] || apply "$request" || sleep 1
 done

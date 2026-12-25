@@ -10,7 +10,7 @@ DEPLOY = Path(__file__).parent.parent / "deploy"
 
 @unittest.skipUnless(shutil.which("git"), "needs git")
 class UpdateTests(unittest.TestCase):
-    """install.sh up to the build, which is a stand-in here that stops it."""
+    """install.sh up to run.sh, which is a stand-in here that stops it."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -53,7 +53,7 @@ class UpdateTests(unittest.TestCase):
         )
 
     def release(self, version):
-        build = self.origin / "deploy" / "build.sh"
+        build = self.origin / "deploy" / "run.sh"
         build.write_text(f"#!/bin/sh\necho building {version}\nexit 3\n")
         build.chmod(0o755)
         self.git("add", ".")
@@ -90,7 +90,7 @@ class UpdateTests(unittest.TestCase):
         self.assertEqual((self.checkout / ".env.example").read_text(), "UI_PASSWORD=mine\n")
 
     def test_stops_when_it_cannot_update(self):
-        build = self.checkout / "deploy" / "build.sh"
+        build = self.checkout / "deploy" / "run.sh"
         mine = build.read_text().replace("old", "mine")
         self.release("new")
 
@@ -119,6 +119,25 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("building old", self.install()[1])
         shutil.rmtree(self.checkout / ".git")
         self.assertIn("building old", self.install()[1])
+
+    def test_does_without_the_helper_until_told_otherwise(self):
+        for options in (("--without-helper",), ()):
+            self.install(*options)
+            self.assertIn("\nRESTART_HELPER=0\n", (self.checkout / ".env").read_text())
+
+    def test_removes_the_old_helper(self):
+        jobs = self.folder / "jobs"
+        jobs.write_text("0 1 * * * mine\n@reboot x --watch # socks4mybox helper\n")
+        crontab = self.folder / "bin" / "crontab"
+        crontab.write_text(
+            f"#!/bin/sh\nif [ \"$1\" = -l ]; then cat '{jobs}'; else cat >'{jobs}.new'"
+            f" && mv '{jobs}.new' '{jobs}'; fi\n"
+        )
+        crontab.chmod(0o755)
+        (self.checkout / ".helper").write_text("1\n")
+        self.assertIn("from your crontab", self.install()[1])
+        self.assertEqual(jobs.read_text(), "0 1 * * * mine\n")
+        self.assertFalse((self.checkout / ".helper").exists())
 
     def test_unknown_option(self):
         status, output = self.install("--without-help")

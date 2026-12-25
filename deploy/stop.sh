@@ -7,6 +7,5 @@ cd "$(dirname "$0")/.."
 
 need_docker
 need_env
-# So that apply-settings.sh does not start them again if it is just restarting them.
-touch .stopped
+stop_helper
 docker compose down --remove-orphans

@@ -1,4 +1,4 @@
-# The proxy, and Caddy, which serves the proxy's web UI. Start them with
+# The proxy, Caddy, which serves the proxy's web UI, and a helper. Start them with
 # deploy/install.sh, or copy .env.example to .env, set UI_PASSWORD, then:
 #
 #   docker compose up -d --build --remove-orphans
@@ -40,7 +40,7 @@ services:
     environment:
       SOCKS4MYBOX_UI_PASSWORD: ${UI_PASSWORD:?set UI_PASSWORD in .env}
       # For the web UI to show. Docker uses these, so the proxy cannot change them. It
-      # can ask deploy/apply-settings.sh for another UI_DOMAIN and PROXY_MEMORY.
+      # can ask the helper for another UI_DOMAIN and PROXY_MEMORY.
       SOCKS4MYBOX_SHOW_SOCKS_BIND: ${SOCKS_BIND:-127.0.0.1}
       SOCKS4MYBOX_SHOW_SOCKS_PORT: ${SOCKS_PORT:-1080}
       SOCKS4MYBOX_SHOW_UDP_PORTS: ${UDP_PORTS:-20000-20099}
@@ -97,6 +97,31 @@ services:
       start_period: 20s
       start_interval: 1s
     cap_add: [NET_BIND_SERVICE]
+
+  # Writes the domain and memory limit chosen in the web UI to .env, and has Docker
+  # start the other two again. Docker's socket gives control of the whole machine, so
+  # only this container gets it. Nothing can connect to this container: it asks the
+  # proxy for changes itself, and checks them.
+  helper:
+    <<: *hardened
+    build: deploy
+    scale: ${RESTART_HELPER:-1}
+    mem_limit: 256m
+    network_mode: none
+    # .env belongs to somebody else than root.
+    cap_add: [DAC_OVERRIDE]
+    # Where SELinux is on, it would not let a container use the socket.
+    security_opt: ["no-new-privileges:true", "label:disable"]
+    volumes:
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - .:/project
+    tmpfs: [/tmp]
+    environment:
+      HOME: /tmp
+      # So that a stop also reaches what the script is running, and it can undo that.
+      TINI_KILL_PROCESS_GROUP: 1
+    init: true
+    stop_grace_period: 30s
 
 networks:
   proxy:

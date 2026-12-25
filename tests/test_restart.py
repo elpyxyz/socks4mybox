@@ -227,6 +227,7 @@ echo "$*" >>calls
 case "$*" in
 *"restart /data take"*) cat request ;;
 *"restart /data finish"*) shift 9; printf '%s|' "$@" >finished ;;
+*"exec -T helper"*) [ -e helper-runs ] ;;
 *" up "*) cp .env "env-$(grep -c ' up ' calls)"
     if [ "$HANG" ]; then rm -f hanging; touch hanging; sleep 5; fi
     if [ "$STOPPED" ]; then touch .stopped; fi
@@ -396,6 +397,35 @@ class ScriptTests(unittest.TestCase):
         self.run_script(REQUEST + "UI_PASSWORD=x\nSOCKS_BIND=0.0.0.0\n")
         self.assertNotIn("SOCKS_BIND", self.env.read_text())
         self.assertIn("UI_PASSWORD=a$b\\c&\n", self.env.read_text())
+
+    def test_leaves_it_to_the_helper_if_that_runs(self):
+        (self.folder / "helper-runs").touch()
+        done = self.run_script(REQUEST)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("the helper container is running", done.stderr)
+        self.assertEqual(self.env.read_text(), self.ENV)
+
+    def test_the_service_of_an_older_version_ends(self):
+        # Without an error, as systemd would start it again.
+        subprocess.run(
+            [self.folder / "deploy" / SCRIPT.name, "--watch"],
+            env=self.environment(),
+            check=True,
+            capture_output=True,
+            timeout=20,
+        )
+        self.assertFalse((self.folder / "calls").exists())
+
+    def test_does_not_start_the_helper_which_may_run_it(self):
+        self.run_script(REQUEST)
+        starts = [
+            line
+            for line in (self.folder / "calls").read_text().splitlines()
+            if " up " in line
+        ]
+        self.assertEqual(len(starts), 1)
+        self.assertTrue(starts[0].endswith(" proxy caddy"), starts)
+        self.assertNotIn("--remove-orphans", starts[0])
 
     def test_nothing_waiting(self):
         self.assertEqual(self.run_script("").returncode, 1)
