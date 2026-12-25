@@ -44,6 +44,15 @@ jobs:
       - run: sed 's/^UI_PASSWORD=/&not-used-by-this-test/' .env.example >.env
       - run: sudo ./tests/wireguard.sh
 
+  scripts:
+    name: Shell scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # Not SC1111, curly quotes, which are meant, and SC2209, which takes "wait" for a command.
+      - run: shellcheck --severity=warning --exclude=SC1111,SC2209 deploy/*.sh tests/*.sh
+
   webui:
     name: Web UI
     runs-on: ubuntu-latest
@@ -81,6 +90,10 @@ jobs:
           sleep 2
           $FETCH socks5h://127.0.0.1:1081 https://example.com
           kill $!
+      - name: Build without a .env
+        run: |
+          ./deploy/build.sh
+          test ! -e .env
       - name: Docker, with the service that older versions had
         run: |
           units=~/.config/systemd/user
@@ -89,7 +102,12 @@ jobs:
             >$units/socks4mybox-helper.service
           export XDG_RUNTIME_DIR=/run/user/$(id -u)
           systemctl --user enable --now socks4mybox-helper
-          ./deploy/install.sh --without-pull
+          ./deploy/install.sh --without-pull >install.log
+          cat install.log
+          if grep -qF "$(sed -n 's/^UI_PASSWORD=//p' .env)" install.log; then
+            echo "The log shows the password."
+            exit 1
+          fi
           test ! -e $units/socks4mybox-helper.service
           if systemctl --user is-active socks4mybox-helper; then exit 1; fi
           $FETCH socks5h://127.0.0.1:1080 https://example.com
@@ -165,6 +183,20 @@ jobs:
           ./deploy/restart.sh
           test "$before" != "$(docker compose ps -q)"
           $FETCH socks5h://127.0.0.1:1080 https://example.com
+      - name: Settings from the environment, which later runs keep
+        run: |
+          UI_PASSWORD='from $CI #1' SOCKS_PORT=1091 ./deploy/install.sh --without-pull
+          ./deploy/run.sh
+          $FETCH socks5h://127.0.0.1:1091 https://example.com
+          curl -sS --fail --json '{"password":"from $CI #1"}' http://127.0.0.1:8088/api/login
+          SOCKS_PORT=1080 ./deploy/install.sh --without-pull
+      - name: A failed start fails the job
+        run: |
+          cp .env .env.good
+          if SOCKS_PORT=8088 ./deploy/install.sh --without-pull; then exit 1; fi
+          cat .env.good >.env
+          rm .env.good
+          ./deploy/run.sh
       - name: Docker again, open to other machines but without users
         run: |
           sed -i 's/^SOCKS_BIND=.*/SOCKS_BIND=0.0.0.0/' .env
