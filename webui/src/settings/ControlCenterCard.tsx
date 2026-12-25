@@ -6,13 +6,13 @@ import type { SettingsNow } from "./useSettings";
 
 const NAMES = ["control_center_host", "control_center_port"] as const;
 
-/** Where the website that will manage many proxies is. */
+/** Where the website that watches many proxies is. */
 export function ControlCenterCard({ settings }: { settings: SettingsNow }) {
   return (
     <Card
       icon="connect"
       title="Control center"
-      note="The separate website that will manage all your proxies. You can save its address, but it has no effect yet: the proxy does not connect to it."
+      note="The separate website that watches all your proxies. This one sends it totals once a minute, never who connects to what. The first time it needs a join code in .env."
       measured
     >
       <LiveForm names={NAMES} settings={settings}>

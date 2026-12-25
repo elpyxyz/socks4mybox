@@ -10,6 +10,7 @@ import signal
 import sys
 from collections.abc import Sequence
 
+from .agent import Agent
 from .control import ControlServer
 from .database import Database, DatabaseError
 from .gssapi_login import GssapiLogin
@@ -27,6 +28,7 @@ from .settings import (
 from .users import load_users, read_users
 
 PASSWORD_VARIABLE = "SOCKS4MYBOX_UI_PASSWORD"
+JOIN_CODE_VARIABLE = "SOCKS4MYBOX_JOIN_CODE"
 DOCKER_PREFIX = "SOCKS4MYBOX_SHOW_"
 
 
@@ -175,8 +177,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         type=parse_host,
         default="",
         metavar="HOST",
-        help="IP address or domain of the control center that will manage this proxy; "
-        "only kept for now, as nothing connects to it yet",
+        help="IP address or domain of a control center to report to; needs "
+        "--control-center-keys, and the first time a join code in the "
+        f"{JOIN_CODE_VARIABLE} environment variable",
     )
     parser.add_argument(
         "--control-center-port",
@@ -184,6 +187,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         default=CONTROL_CENTER_PORT,
         metavar="PORT",
         help="port of the control center (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--control-center-keys",
+        metavar="PATH",
+        help="folder for this machine's key and certificate for the control center, "
+        "which is created if missing",
     )
     parser.add_argument(
         "-v", "--verbose", action="store_true", help="also log dropped connections"
@@ -205,6 +214,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         )
     if args.control_socket and not os.environ.get(PASSWORD_VARIABLE):
         parser.error(f"--control-socket needs a password in {PASSWORD_VARIABLE}")
+
+    if args.control_center_host and not args.control_center_keys:
+        parser.error("--control-center-host needs --control-center-keys")
 
     args.local = _is_loopback(args.published_host or args.host)
     args.users = None
@@ -301,6 +313,11 @@ async def _run(args: argparse.Namespace, database: Database | None) -> None:
         await control.start(args.control_socket, args.control_socket_mode)
         logging.info("web UI API on %s", args.control_socket)
 
+    agent = None
+    if args.control_center_keys:
+        code = os.environ.get(JOIN_CODE_VARIABLE, "")
+        agent = asyncio.create_task(Agent(server, args.control_center_keys, code).run())
+
     stop = asyncio.Event()
     # Windows event loops have no signal handlers; Ctrl+C still works there.
     with contextlib.suppress(NotImplementedError):
@@ -308,6 +325,10 @@ async def _run(args: argparse.Namespace, database: Database | None) -> None:
     try:
         await stop.wait()
     finally:
+        if agent:
+            agent.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await agent
         if control:
             await control.close()
         await server.close()

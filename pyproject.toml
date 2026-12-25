@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "socks4mybox"
-version = "0.1.0"
+dynamic = ["version"]
 description = "A SOCKS5 proxy server written from scratch on the standard library"
 readme = "README.md"
 license = "MIT"
@@ -16,6 +16,9 @@ gssapi = ["gssapi>=1.9"]
 
 [project.scripts]
 socks4mybox = "socks4mybox.__main__:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "socks4mybox.__version__" }
 
 [tool.setuptools]
 packages = ["socks4mybox"]

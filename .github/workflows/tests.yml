@@ -34,6 +34,16 @@ jobs:
           pip install 'gssapi>=1.9'
       - run: python -m unittest -v
 
+  box:
+    name: A box joins a control center through WireGuard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y wireguard-tools
+      - run: sed 's/^UI_PASSWORD=/&not-used-by-this-test/' .env.example >.env
+      - run: sudo ./tests/wireguard.sh
+
   webui:
     name: Web UI
     runs-on: ubuntu-latest

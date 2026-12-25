@@ -34,6 +34,18 @@ first `api.ipify.org`, then `ifconfig.me`, then `icanhazip.com`. Those services 
 your address, which they would learn from any connection you make to them anyway. When
 nobody has the web UI open, nothing is asked.
 
+## The control center
+
+Off unless you set one up. [What a box sends](control-center.md#what-a-box-sends) are
+totals, never what anyone connects to.
+
+- **Both sides prove who they are** (mutual TLS 1.3). The box trusts only the authority from
+  its join code, not those that browsers trust.
+- **Every box has a key of its own,** which it makes itself and replaces with each renewal.
+- **The control center cannot change a box.** Whoever took it over would see the totals.
+- **A copy of the volume `data` is a copy of the key.** Remove the box in the control center
+  if one gets lost. The web UI's export does not have the key.
+
 ## Limits
 
 - After 10 wrong passwords in a minute from one address, that user is blocked from there
