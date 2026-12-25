@@ -1,5 +1,5 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { explain, get, isLoggedOut, NOT_ANSWERING, post } from "./api";
+import { explain, get, isLoggedOut, post } from "./api";
 import type { ProxyState } from "./types";
 
 interface Snapshot {
@@ -119,6 +119,14 @@ function keepSame(before: ProxyState | undefined, after: ProxyState): ProxyState
 
 export const ProxyContext = createContext<Proxy | null>(null);
 
+/** The proxy as it was when this was last `shown`, so that hidden pages are not drawn. */
+export function useProxyWhile(shown: boolean): Proxy {
+  const proxy = useProxy();
+  const [seen, setSeen] = useState(proxy);
+  if (shown && seen !== proxy) setSeen(proxy);
+  return shown ? proxy : seen;
+}
+
 export function useProxy(): Proxy {
   const proxy = use(ProxyContext);
   if (!proxy) throw new Error("There is no ProxyContext here.");
@@ -131,7 +139,3 @@ export function useProxyStateNow(): ProxyState {
   if (!state) throw new Error("Nobody is logged in.");
   return state;
 }
-
-/** Why logging in is not possible now, or "". */
-export const loginProblem = ({ state, offline }: Proxy) =>
-  !state && offline ? NOT_ANSWERING : "";

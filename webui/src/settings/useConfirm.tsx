@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Dialog, dialogKey } from "../components/Dialog";
 
-interface Question {
+export interface Question {
   title: string;
   /** What the button that goes ahead says. */
   button: string;

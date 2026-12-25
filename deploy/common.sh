@@ -1,11 +1,16 @@
 # shellcheck shell=sh
-# What the Docker scripts in this folder share. They read it from the main folder.
+# What the scripts in this folder share. The Docker ones run in the main folder.
 
 PATH=$PATH:/usr/local/bin # cron leaves it out, and Docker is there on a Mac
 
 fail() {
     echo "$(basename "$0"): $*" >&2
     exit 1
+}
+
+# Whether $1 as a whole matches the pattern $2.
+matches() {
+    [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] && printf '%s\n' "$1" | LC_ALL=C grep -Eqx "$2"
 }
 
 need_docker() {

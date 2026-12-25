@@ -14,7 +14,7 @@ from unittest import mock
 
 from socks4mybox import agent, identity
 from socks4mybox.agent import Agent
-from socks4mybox.database import Database
+from socks4mybox.database import Database, day_of
 from socks4mybox.identity import IdentityError, JoinCode, KeyFolder, NewKey
 from socks4mybox.server import Event, Usage
 from socks4mybox.settings import Settings
@@ -133,7 +133,7 @@ class AgentTests(ServerTestCase):
     async def test_only_totals(self):
         database = Database(str(self.folder / "proxy.db"))
         self.addCleanup(database.close)
-        database.record(agent._day(time.time()), {"alice": Usage(1, 2, 3)}, None)
+        database.record(day_of(time.time()), {"alice": Usage(1, 2, 3)}, None)
         joined = self.agent(self.center.add_box("home"), database)
         everything = self.proxy.settings
         self.proxy._add(Event("failed", "192.0.2.1", "alice", "before.example:443"))
@@ -195,7 +195,7 @@ class AgentTests(ServerTestCase):
         database = Database(str(self.folder / "proxy.db"))
         self.addCleanup(database.close)
         now = time.time()
-        old, yesterday, today = (agent._day(now - days * DAY) for days in (40, 1, 0))
+        old, yesterday, today = (day_of(now - days * DAY) for days in (40, 1, 0))
         for day in (old, yesterday, today):
             database.record(day, {"alice": Usage(1, 2, 3), None: Usage(4, 5, 6)}, None)
         joined = self.agent(self.center.add_box("home"), database)

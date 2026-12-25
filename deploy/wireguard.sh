@@ -11,20 +11,16 @@
 # To remove it: sudo ./deploy/wireguard.sh --remove
 set -eu
 
+. "$(dirname "$0")/common.sh"
+
 name=socks4mybox
 folder=/etc/wireguard
 key=$folder/$name.key
 config=$folder/$name.conf
 
-fail() {
-    echo "wireguard.sh: $*" >&2
-    exit 1
-}
-
 # These end up in a file that root runs commands from, so nothing else may get in.
 check() {
-    [ "$(printf '%s' "$2" | tr -d '\n' | grep -Ec "^($3)\$")" = 1 ] &&
-        [ "$(printf '%s' "$2" | wc -l)" = 0 ] || fail "$1 cannot be “$2”"
+    matches "$2" "$3" || fail "$1 cannot be “$2”"
 }
 
 has_systemd() {

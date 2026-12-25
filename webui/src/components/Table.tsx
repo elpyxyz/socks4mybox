@@ -97,13 +97,12 @@ interface CellProps {
   /** Names its column where the rows become blocks. */
   label?: string;
   className?: string;
-  title?: string;
   children?: ReactNode;
 }
 
-export function Cell({ kind, label, className = "", title, children }: CellProps) {
+export function Cell({ kind, label, className = "", children }: CellProps) {
   return (
-    <td role="cell" className={`${kind} ${className}`} data-label={label} title={title}>
+    <td role="cell" className={`${kind} ${className}`} data-label={label}>
       {children}
     </td>
   );

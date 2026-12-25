@@ -19,7 +19,7 @@ import time
 from collections import deque
 
 from . import __version__
-from .database import DAYS_SHOWN, Database
+from .database import DAYS_SHOWN, Database, day_of
 from .identity import (
     Identity,
     IdentityError,
@@ -29,7 +29,7 @@ from .identity import (
     trusting,
     trusting_nobody_yet,
 )
-from .server import Event, Socks5Server
+from .server import Event, Socks5Server, format_address
 
 log = logging.getLogger(__name__)
 
@@ -69,7 +69,6 @@ class Agent:
         self._join_code = join_code
         self._new_key: NewKey | None = None
         self._identity: Identity | None = None
-        self._started = time.time()
         self._said = ""
         self._waiting: deque[tuple[int, Event]] = deque()
         self._event_ids = itertools.count(1)
@@ -154,7 +153,7 @@ class Agent:
             raise IdentityError("this box's certificate has expired; it needs a new join code")
         tls = await asyncio.to_thread(self._identity.tls)
         while True:
-            today = _day(time.time())
+            today = day_of(time.time())
             report = await self.report()
             await _ask(address, tls, "POST", "/v1/report", report)
             # Only now, so that what a failed report had is in the next one too.
@@ -204,12 +203,12 @@ class Agent:
         proxy = self._proxy
         traffic = []
         if self._database and not self._totals_only:
-            since = self._reported_day or _day(time.time() - DAYS_SHOWN * 24 * 60 * 60)
+            since = self._reported_day or day_of(time.time() - DAYS_SHOWN * 24 * 60 * 60)
             traffic = await asyncio.to_thread(self._database.traffic, since)
         totals = {
             "report": proxy.settings.control_center_report,
             "version": __version__,
-            "started": int(self._started),
+            "started": int(proxy.started),
             "opened": proxy.opened,
             "sent": proxy.sent,
             "received": proxy.received,
@@ -226,7 +225,7 @@ class Agent:
             "settings": proxy.settings.to_json(),
             "connections": [c.to_json() for c in proxy.connections.values()],
             "events": [
-                {"id": number, **dataclasses.asdict(event)}
+                {"id": number, **vars(event)}
                 for number, event in itertools.islice(self._waiting, EVENTS_PER_REPORT)
             ],
             "dropped": self._dropped,
@@ -243,10 +242,6 @@ class Agent:
         }
 
 
-def _day(when: float) -> str:
-    return time.strftime("%Y-%m-%d", time.gmtime(when))
-
-
 async def _ask(
     address: tuple[str, int],
     tls: ssl.SSLContext,
@@ -261,9 +256,8 @@ async def _ask(
     """
     host, port = address
     body = b"" if data is None else json.dumps(data).encode()
-    name = f"[{host}]" if ":" in host else host
     head = (
-        f"{method} {path} HTTP/1.0\r\nHost: {name}:{port}\r\n"
+        f"{method} {path} HTTP/1.0\r\nHost: {format_address(address)}\r\n"
         f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n"
     )
     async with asyncio.timeout(REQUEST_TIMEOUT):

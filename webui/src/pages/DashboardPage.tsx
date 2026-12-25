@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { DaysChart } from "../components/DaysChart";
 import { Columns, SIDE, Tray } from "../components/layout";
 import { Activity } from "../dashboard/Activity";
@@ -12,7 +13,13 @@ import type { Page } from "../useView";
 const MINUTE = 60;
 
 /** The whole proxy. A wide screen shows all of it, and a phone the part that is `page`. */
-export function DashboardPage({ page, dialogs }: { page: Page; dialogs: UserDialogs }) {
+export const DashboardPage = memo(function DashboardPage({
+  page,
+  dialogs,
+}: {
+  page: Page;
+  dialogs: UserDialogs;
+}) {
   const { events, users, days, now } = useProxyStateNow();
   const inLists = page === "now" || page === "activity";
   return (
@@ -36,4 +43,4 @@ export function DashboardPage({ page, dialogs }: { page: Page; dialogs: UserDial
       </Tray>
     </Columns>
   );
-}
+});

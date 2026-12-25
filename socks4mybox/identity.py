@@ -131,7 +131,7 @@ class KeyFolder:
             folders = sorted(self._path.glob("*/"))
         for folder in folders:
             if (folder / "box.pem").exists():
-                return _load(folder)
+                return Identity(folder, *_dates(folder / "box.pem"))
         return None
 
     def save(self, code: JoinCode, authority: str, key: NewKey, certificate: str) -> Identity:
@@ -155,22 +155,18 @@ class KeyFolder:
         try:
             # Fails if the certificate is for another key.
             ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_cert_chain(new)
-            _dates(new)
+            dates = _dates(new)
         except (ssl.SSLError, IdentityError) as error:
             new.unlink()
             raise IdentityError(
                 f"the control center sent a certificate that does not work: {error}"
             ) from error
         os.replace(new, folder / "box.pem")
-        return _load(folder)
+        return Identity(folder, *dates)
 
 
 def _name(code: JoinCode) -> str:
     return hashlib.sha256(f"{code.fingerprint}-{code.secret}".encode()).hexdigest()[:16]
-
-
-def _load(folder: Path) -> Identity:
-    return Identity(folder, *_dates(folder / "box.pem"))
 
 
 def _dates(path: Path) -> tuple[float, float]:

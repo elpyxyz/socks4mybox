@@ -1,4 +1,5 @@
 import type { HTMLAttributes, ReactNode } from "react";
+import { monogram } from "../format";
 
 /** Text that explains something, in a quieter color. */
 export function Note({ className = "", ...rest }: HTMLAttributes<HTMLParagraphElement>) {
@@ -22,10 +23,10 @@ export function ErrorText({
 
 /** Two letters that stand for a user. */
 export function Monogram({
-  letters,
+  name,
   className = "size-11 rounded-new-control",
 }: {
-  letters: string;
+  name: string;
   className?: string;
 }) {
   return (
@@ -33,7 +34,7 @@ export function Monogram({
       aria-hidden="true"
       className={`grid flex-none place-items-center bg-surface-2 font-bold text-accent ${className}`}
     >
-      {letters}
+      {monogram(name)}
     </span>
   );
 }

@@ -5,6 +5,7 @@ import dataclasses
 import os
 import sqlite3
 import threading
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 
 from .passwords import Secret, hash_password
@@ -39,6 +40,11 @@ _EVENT_FIELDS = ", ".join(field.name for field in dataclasses.fields(Event))
 
 class DatabaseError(Exception):
     pass
+
+
+def day_of(when: float) -> str:
+    """The day, in UTC, under which traffic at this time is kept."""
+    return time.strftime("%Y-%m-%d", time.gmtime(when))
 
 
 class Database:

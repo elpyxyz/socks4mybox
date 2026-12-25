@@ -44,7 +44,7 @@ interface RestartFormProps {
 }
 
 function RestartForm({ answer, error: failure, load, ask }: RestartFormProps) {
-  const { act, latest } = useProxy();
+  const { act } = useProxy();
   const { users } = useProxyStateNow();
   const { fields, unsaved, change } = useDraft<keyof DockerSettings>(answer.docker);
   const [error, setError] = useState<string>();
@@ -60,7 +60,7 @@ function RestartForm({ answer, error: failure, load, ask }: RestartFormProps) {
         consequences: consequences(values, answer, users.length),
         action: async () => {
           const error = await act("restart", values);
-          if (!error && latest()) await load();
+          if (!error) await load();
           return error;
         },
       }),

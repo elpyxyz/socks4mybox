@@ -1,7 +1,7 @@
 // What the tables of recent activity on the dashboard and on a user's page share.
 
 import { bytes, clock, duration } from "../format";
-import type { Column } from "../sorting";
+import type { Columns } from "../sorting";
 import type { ProxyEvent } from "../types";
 import { Cell } from "./Table";
 
@@ -19,16 +19,13 @@ function describe({ kind, target, detail, seconds }: ProxyEvent): string {
 
 const COLORS = { login: "text-bad", failed: "text-warn", closed: "" };
 
-const column = (column: Column<ProxyEvent>) => column;
-export const WHAT = column({ name: "What happened", kind: "main", order: { text: describe } });
-export const FROM = column({ name: "From", kind: "text", order: { text: (e) => e.client } });
-export const RECEIVED = column({
-  name: "Received",
-  kind: "number",
-  order: { number: (e) => e.received },
-});
-export const SENT = column({ name: "Sent", kind: "number", order: { number: (e) => e.sent } });
-export const TIME = column({ name: "Time", kind: "number", order: { number: (e) => e.time } });
+export const EVENTS = {
+  what: { name: "What happened", kind: "main", order: { text: describe } },
+  from: { name: "From", kind: "text", order: { text: (e) => e.client } },
+  received: { name: "Received", kind: "number", order: { number: (e) => e.received } },
+  sent: { name: "Sent", kind: "number", order: { number: (e) => e.sent } },
+  time: { name: "Time", kind: "number", order: { number: (e) => e.time } },
+} satisfies Columns<ProxyEvent>;
 
 export function WhatCell({ event }: { event: ProxyEvent }) {
   return (

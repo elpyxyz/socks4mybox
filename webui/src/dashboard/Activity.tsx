@@ -1,5 +1,5 @@
 import { Fragment, memo, useState } from "react";
-import { FigureCells, FROM, RECEIVED, SENT, TIME, WHAT, WhatCell } from "../components/events";
+import { EVENTS, FigureCells, WhatCell } from "../components/events";
 import { Card } from "../components/layout";
 import { Anonymous, ANONYMOUS, ownerOf, OwnerRow } from "../components/people";
 import { Cell, Row, Table } from "../components/Table";
@@ -8,13 +8,11 @@ import { counted } from "../format";
 import { comparing, grouped, useSwitched, type Columns } from "../sorting";
 import type { ProxyEvent } from "../types";
 
+const { what, ...rest } = EVENTS;
 const COLUMNS: Columns<ProxyEvent> = {
-  what: WHAT,
+  what,
   user: { name: "User", kind: "text", order: { text: (e) => e.user ?? ANONYMOUS } },
-  from: FROM,
-  received: RECEIVED,
-  sent: SENT,
-  time: TIME,
+  ...rest,
 };
 
 interface Props {

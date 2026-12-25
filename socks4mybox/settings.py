@@ -16,10 +16,10 @@ MOST_BLOCKED_NETWORKS = 200
 # The one for HTTPS, which is how a control center is reached.
 CONTROL_CENTER_PORT = 443
 
-_LABEL = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+LABEL = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
 # Unlike a domain on the internet it may be one word, such as a machine's name on the
 # local network. The last part starts with a letter, so 192.168.1 is not a name.
-_HOST_NAME = re.compile(rf"({_LABEL}\.)*[a-z]([a-z0-9-]{{0,61}}[a-z0-9])?")
+_HOST_NAME = re.compile(rf"({LABEL}\.)*[a-z]([a-z0-9-]{{0,61}}[a-z0-9])?")
 
 
 def most_connections(megabytes: int) -> int:
