@@ -43,6 +43,7 @@ const settings = {
   anonymous: "local",
   control_center_host: "",
   control_center_port: 443,
+  control_center_report: "all",
 };
 
 const docker = {
@@ -253,12 +254,17 @@ test("the control center's address is saved, with the port as a number", async (
   );
   const host = screen.getByLabelText("IP address or domain");
   type(host, " control.example.com ");
+  fireEvent.click(screen.getByLabelText("Only totals"));
   fireEvent.submit(host.closest("form")!);
   await screen.findByText("Saved the settings");
   expect(posted).toMatchObject([
     {
       path: "settings/save",
-      body: { control_center_host: "control.example.com", control_center_port: 443 },
+      body: {
+        control_center_host: "control.example.com",
+        control_center_port: 443,
+        control_center_report: "totals",
+      },
     },
   ]);
 });

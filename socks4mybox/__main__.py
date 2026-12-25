@@ -189,6 +189,13 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="port of the control center (default: %(default)s)",
     )
     parser.add_argument(
+        "--control-center-report",
+        choices=("all", "totals"),
+        default="all",
+        help="what to send it: users, who connects to what, traffic and settings, or "
+        "only totals without any of these (default: %(default)s)",
+    )
+    parser.add_argument(
         "--control-center-keys",
         metavar="PATH",
         help="folder for this machine's key and certificate for the control center, "
@@ -205,6 +212,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         udp_address=args.udp_address,
         control_center_host=args.control_center_host,
         control_center_port=args.control_center_port,
+        control_center_report=args.control_center_report,
     )
 
     if bool(args.control_socket) != bool(args.database):

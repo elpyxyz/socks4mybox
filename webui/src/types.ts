@@ -71,6 +71,8 @@ export interface LiveSettings {
   /** An IP address or a domain, or "" for none. */
   control_center_host: string;
   control_center_port: number;
+  /** "all" or "totals". */
+  control_center_report: string;
 }
 
 /** Settings only a restart can change, by their name in .env. */

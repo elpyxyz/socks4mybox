@@ -42,6 +42,7 @@ Change them on the web UI's settings page, or in `.env`, then run `./deploy/run.
 | `PRIVATE_NETWORK` * | `block` | `allow` lets programs reach this machine and its network too |
 | `BLOCK_NETWORKS` * | none | more addresses programs cannot reach, separated by commas |
 | `CONTROL_CENTER_HOST`, `CONTROL_CENTER_PORT` * | none, `443` | the IP address or domain, and the port, of the [control center](control-center.md) this proxy reports to |
+| `CONTROL_CENTER_REPORT` * | `all` | what it is sent: `all`, or `totals` without names, addresses and sites |
 | `CONTROL_CENTER_JOIN_CODE` | none | the code from the control center that lets this proxy join, once |
 | `PROXY_MEMORY` ** | `512` | how many MB of memory the proxy may use, 256 to 4096 |
 | `RESTART_HELPER` | `1` | `0` does without the helper container described below |
