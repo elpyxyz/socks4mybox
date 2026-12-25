@@ -1,0 +1,249 @@
+import { readFileSync } from "node:fs";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { App } from "./App";
+import type { Connection, ProxyState } from "./types";
+
+// Stands in for the proxy, with one password and a login that is on or off.
+let loggedIn: boolean;
+let down: boolean;
+let users: string[];
+let connections: Connection[];
+let posted: { path: string; type: string | null; body: unknown }[];
+
+const SITE_MAP = readFileSync("public/sitemap.xml", "utf8");
+const NOW = Date.UTC(2026, 11, 25, 17) / 1000;
+
+const state = (): ProxyState => ({
+  now: NOW,
+  started: NOW - 90,
+  public_address: "198.51.100.7",
+  public_address_failed: false,
+  port: 1080,
+  opened: 3,
+  sent: 0,
+  received: 0,
+  history: Array.from({ length: 120 }, () => [0, 0]),
+  needs_login: false,
+  local: true,
+  users,
+  connections,
+  events: [],
+  days: [],
+  usage: {},
+});
+
+const settings = {
+  private_network: "block",
+  block_networks: [],
+  udp_address: "127.0.0.1",
+  connections_per_user: 500,
+  connections_in_total: 750,
+  wrong_passwords: 10,
+  anonymous: "local",
+};
+
+const docker = {
+  SOCKS_BIND: "127.0.0.1",
+  SOCKS_PORT: "1080",
+  UDP_PORTS: "20000-20099",
+  UI_BIND: "127.0.0.1",
+  UI_PORT: "8088",
+  UI_DOMAIN: "",
+  PROXY_MEMORY: "512",
+};
+
+function connection(id: number, user: string | null, received: number): Connection {
+  const client = `10.0.0.${id}:5000`;
+  const host = `host${id}.example`;
+  return { id, user, client, host, ip: "192.0.2.1", port: 443, started: NOW - 9, sent: 0, received, udp: false }; // prettier-ignore
+}
+
+const answer = (status: number, body: object) =>
+  new Response(JSON.stringify(body), { status });
+
+async function fakeProxy(address: string, options: RequestInit = {}) {
+  if (address === "/sitemap.xml") return new Response(SITE_MAP);
+  if (down) return new Response("", { status: 502 }); // as Caddy does
+  const path = address.replace("/api/", "");
+  const body = options.body ? JSON.parse(String(options.body)) : undefined;
+  if (options.method === "POST")
+    posted.push({ path, type: new Headers(options.headers).get("content-type"), body });
+  if (path === "login") {
+    if (body.password !== "right")
+      return answer(403, { error: "That password is not right." });
+    loggedIn = true;
+    return answer(200, {});
+  }
+  if (!loggedIn) return answer(401, { error: "Log in first." });
+  switch (path) {
+    case "state":
+      return answer(200, state());
+    case "settings":
+      return answer(200, {
+        settings,
+        defaults: settings,
+        most_connections: 750,
+        docker,
+        local: true,
+        restart: { request: null, watched: true, error: "" },
+      });
+    case "logout":
+      loggedIn = false;
+      return answer(200, {});
+    case "users/save":
+      if (users.includes(body.name)) return answer(409, { error: "There is one already." });
+      users = [...users, body.name];
+      return answer(200, {});
+    case "users/remove":
+      users = users.filter((name) => name !== body.name);
+      return answer(200, {});
+    case "users/days":
+      return answer(200, { days: [] });
+    default:
+      return answer(200, {});
+  }
+}
+
+beforeEach(() => {
+  loggedIn = true;
+  down = false;
+  users = ["alice"];
+  connections = [];
+  posted = [];
+  location.hash = "";
+  vi.stubGlobal("fetch", vi.fn(fakeProxy));
+  // As in newer browsers, where it is not undefined.
+  vi.stubGlobal(
+    "scrollTo",
+    vi.fn(async () => {}),
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const press = (name: string | RegExp) => fireEvent.click(button(name));
+const type = (field: HTMLElement, value: string) =>
+  fireEvent.change(field, { target: { value } });
+
+async function open(page = "") {
+  location.hash = page;
+  render(<App />);
+  await screen.findByText(/^Running for/);
+}
+
+test("logging in with a wrong and the right password, and out", async () => {
+  loggedIn = false;
+  render(<App />);
+  type(await screen.findByLabelText("Password"), "wrong");
+  press("Log in");
+  await screen.findByText("That password is not right.");
+  type(screen.getByLabelText("Password"), "right");
+  press("Log in");
+  await screen.findByText(/^Running for/);
+  press("Log out");
+  await waitFor(() => expect(button("Log in")).toBeTruthy());
+  expect(loggedIn).toBe(false);
+  // The proxy refuses other types, as other sites could send those.
+  expect(new Set(posted.map((request) => request.type))).toEqual(
+    new Set(["application/json"]),
+  );
+});
+
+test("a login that ends by itself leads to the login page", async () => {
+  await open();
+  loggedIn = false;
+  press("Check connection");
+  await waitFor(() => expect(button("Log in")).toBeTruthy());
+});
+
+test("the last numbers stay while the proxy is down, until it is back", async () => {
+  await open();
+  down = true;
+  press("Check connection");
+  await screen.findByText("Connection check failed");
+  screen.getByText(/last known numbers/);
+  down = false;
+  await screen.findByText(/^Running for/, {}, { timeout: 3000 });
+  expect(screen.queryByText(/last known numbers/)).toBeNull();
+});
+
+test("adding a user, also right after closing the dialog", async () => {
+  await open();
+  press("Add user");
+  press("Cancel");
+  press("Add user"); // while the first one still fades out
+  const dialog = within(screen.getByRole("dialog"));
+  type(dialog.getByLabelText("Username"), "bob");
+  fireEvent.click(dialog.getByRole("button", { name: "Generate password" }));
+  const password = dialog.getByLabelText<HTMLInputElement>("Password").value;
+  expect(password).toMatch(/^[A-Za-z0-9]{20}$/);
+  fireEvent.click(dialog.getByRole("button", { name: "Add user" }));
+  await screen.findByText("Added bob");
+  expect(posted.at(-1)!.body).toEqual({ name: "bob", password, replace: false });
+});
+
+test("removing a user leaves their page, but only after asking", async () => {
+  await open("#user/alice");
+  press("Remove");
+  await screen.findByText("Remove alice?");
+  expect(users).toEqual(["alice"]);
+  press("Remove user");
+  await screen.findByText("Removed alice");
+  expect(location.hash).toBe("#users");
+});
+
+test("following a link to a user and going elsewhere", async () => {
+  await open();
+  location.hash = "#user/alice";
+  await waitFor(() => expect(document.activeElement?.textContent).toBe("alice"));
+  press("Dashboard");
+  expect(screen.queryByText("Used from")).toBeNull();
+  press("Settings");
+  await screen.findByLabelText("Connections per user");
+});
+
+test("a name is shown as text, whatever is in it", async () => {
+  users = ["<img src=x>"];
+  await open();
+  screen.getByText("<img src=x>");
+  expect(document.querySelector('img[src="x"]')).toBeNull();
+});
+
+test("connections are grouped by user, fold away, and end", async () => {
+  connections = [
+    connection(1, "alice", 10),
+    connection(2, "alice", 30),
+    connection(3, null, 20),
+  ];
+  await open();
+  screen.getByText("3 connections open");
+  expect(screen.getAllByRole("button", { name: /^Details of/ })).toHaveLength(3);
+  press("Hide the connections of alice");
+  fireEvent.click(button(/^Details of/));
+  press(/^Disconnect/);
+  await waitFor(() =>
+    expect(posted.at(-1)).toMatchObject({ path: "connections/close", body: { id: 3 } }),
+  );
+});
+
+test("letting anyone in without a login is saved only after asking", async () => {
+  await open("#settings");
+  fireEvent.click(await screen.findByLabelText("From any machine"));
+  fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]!);
+  await screen.findByText("Let anyone in without a login?");
+  expect(posted).toEqual([]);
+  fireEvent.submit(screen.getByRole("dialog").querySelector("form")!);
+  await screen.findByText("Saved the settings");
+  expect(posted[0]).toMatchObject({ path: "settings/save", body: { anonymous: "anyone" } });
+});
+
+test("the site map needs no login", async () => {
+  loggedIn = false;
+  location.hash = "#sitemap";
+  render(<App />);
+  await screen.findByText("Who may use the proxy.");
+});

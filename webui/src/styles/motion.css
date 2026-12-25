@@ -1,0 +1,113 @@
+/* What appears slides in: the cards of a view, a new connection, a dialog, a message. */
+
+@theme {
+  --animate-appear: appear 0.3s ease-out;
+  --animate-fade: fade 0.2s ease-out;
+  --animate-pulse: pulse 0.6s 0.2s ease-in-out infinite alternate;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    translate: 0 0.5rem;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+    visibility: hidden; /* for screen readers */
+  }
+}
+@keyframes pulse {
+  to {
+    opacity: 0.4;
+  }
+}
+@keyframes turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes blank {
+  to {
+    color: transparent;
+  }
+}
+
+@layer components {
+  /* Before the first answer. It shows only if that takes a moment. */
+  #root:not(:empty) + #loading {
+    display: none;
+  }
+  #loading {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 1.5rem;
+    animation: fade 0.3s 0.3s backwards;
+  }
+  #loading img {
+    width: 4.5rem;
+    animation: pulse 0.8s ease-in-out infinite alternate;
+  }
+  /* If no answer comes, or the page cannot start. */
+  #loading p {
+    max-width: 24rem;
+    margin-inline: var(--edge);
+    text-align: center;
+    animation: fade 0.3s 8s backwards;
+  }
+
+  /* A button that waits for the proxy turns its words into a ring, unless the answer is
+     quick. --ink is the color of its words. */
+  button[aria-busy="true"] {
+    position: relative;
+    animation: blank 0s 0.2s forwards;
+  }
+  button[aria-busy="true"]::after {
+    content: "";
+    position: absolute;
+    width: 1.1em;
+    height: 1.1em;
+    border: 2px solid var(--ink);
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation:
+      turn 0.7s linear infinite,
+      fade 0.01s 0.2s backwards;
+  }
+
+  dialog::backdrop {
+    background: color-mix(in srgb, var(--color-bg) 78%, transparent);
+  }
+  dialog,
+  dialog::backdrop {
+    opacity: 0;
+  }
+  dialog {
+    translate: 0 0.75rem;
+  }
+  dialog[open],
+  dialog[open]::backdrop {
+    opacity: 1;
+    translate: none;
+  }
+  @starting-style {
+    dialog[open],
+    dialog[open]::backdrop {
+      opacity: 0;
+    }
+    dialog[open] {
+      translate: 0 0.75rem;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    dialog,
+    dialog::backdrop {
+      /* As long as CLOSING in components/Dialog.tsx, at most. */
+      transition: 0.18s ease-out allow-discrete;
+      transition-property: opacity, translate, overlay, display;
+    }
+  }
+}

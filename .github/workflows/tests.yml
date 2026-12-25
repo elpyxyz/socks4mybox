@@ -34,6 +34,26 @@ jobs:
           pip install 'gssapi>=1.9'
       - run: python -m unittest -v
 
+  webui:
+    name: Web UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: webui
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - run: npm ci
+      - name: No known flaws in what the browser gets
+        run: npm audit --omit=dev --audit-level=high
+      - name: The packages are what their authors published
+        run: npm audit signatures
+      - run: npm test
+      - run: npm run build
+
   start:
     name: Both start scripts, with a real website
     runs-on: ubuntu-latest

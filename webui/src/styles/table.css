@@ -1,0 +1,185 @@
+/* The tables. Every one of them is built the same way, see components/Table.tsx: a wide
+   first column, columns of text that may hold a long address, columns of figures, and a
+   last one for a button. Where a table gets too narrow for columns, whatever the size of
+   the screen, each row becomes a small block of its own. That takes more than utility
+   classes, so it is written here. */
+
+@layer components {
+  .data-table {
+    width: 100%;
+    max-width: 100%;
+    border-collapse: collapse;
+
+    th {
+      padding: 0;
+      font-size: 0.875rem;
+      font-weight: 400;
+      color: var(--color-text-muted);
+      text-align: left;
+    }
+    th,
+    td {
+      border-bottom: 1px solid var(--color-border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 0.65rem 1rem 0.65rem 0;
+    }
+    /* Long words, such as an address or the name of a host, break instead of pushing the
+       table out of its card. */
+    .main,
+    .text {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .main {
+      width: 35%;
+      min-width: 8rem;
+    }
+    .text {
+      min-width: 5.5rem;
+    }
+    .number {
+      text-align: right;
+    }
+    td.tools {
+      width: 0;
+    }
+    td:last-child {
+      padding-right: 0;
+    }
+    tbody tr:last-child td {
+      border-bottom: 0;
+      padding-bottom: 0;
+    }
+    /* Two lines in a cell: the address, and below it the name or the user. An address is
+       easier to read whole, so only the line below it breaks. */
+    td:is(.main, .text) :is(span, small) {
+      display: block;
+    }
+    td:is(.main, .text) span {
+      overflow-wrap: normal;
+    }
+    td small {
+      font-size: 0.875rem;
+      line-height: 1.5;
+      color: var(--color-text-muted);
+    }
+
+    /* A button as wide as its heading, so that the arrow stays in view. */
+    .sort {
+      padding-bottom: 0.65rem;
+      border-radius: var(--radius-new-control);
+      cursor: pointer;
+    }
+    .number .sort {
+      display: block;
+      width: 100%;
+      text-align: right;
+    }
+    .sort:hover,
+    th:not([aria-sort="none"]) .sort {
+      color: var(--color-text);
+    }
+
+    /* The row above the connections or events of one user, which are indented. */
+    tr.owner td {
+      font-weight: 600;
+    }
+    tr.owner td small {
+      font-weight: 400;
+    }
+    tbody:has(tr.owner) tr:not(.owner, .details) td.main {
+      padding-left: 1.1rem;
+    }
+    tr.details > td {
+      padding: 0 0 0.9rem;
+      white-space: normal;
+    }
+  }
+
+  @container (max-width: 45rem) {
+    .data-table {
+      &,
+      tbody {
+        display: block;
+      }
+      thead {
+        position: absolute;
+        clip-path: inset(50%);
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+      }
+      tbody tr {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.1rem 1rem;
+        position: relative;
+        padding: 0.8rem 0;
+        border-bottom: 1px solid var(--color-border);
+      }
+      tbody tr:first-child {
+        border-top: 1px solid var(--color-border);
+      }
+      tbody tr:last-child {
+        border-bottom: 0;
+        padding-bottom: 0;
+      }
+      tbody td {
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        color: var(--color-text-muted);
+      }
+      tbody td:empty {
+        display: none;
+      }
+      /* The wide column and the ones that may hold an address take a line of their own;
+         the figures sit side by side under them. */
+      tbody td:is(.main, .text) {
+        flex: 1 0 100%;
+        width: auto;
+      }
+      tbody td.main {
+        font-weight: 600;
+        color: var(--color-text);
+      }
+      tbody td[data-label]::before {
+        content: attr(data-label) " ";
+      }
+      /* The first column is the row's own title, so it needs no column name. */
+      tbody td.main[data-label]::before {
+        content: none;
+      }
+      tbody td:is(.main, .text) :is(span, small) {
+        display: inline;
+      }
+      tbody td:is(.main, .text) small {
+        margin-left: 0.4rem;
+      }
+      tbody:has(tr.owner) tr:not(.owner, .details) {
+        padding-left: 1.1rem;
+      }
+      tbody:has(tr.owner) tr:not(.owner, .details) td.main {
+        padding-left: 0;
+      }
+      /* The button of a row, beside its lines rather than under them. */
+      tbody tr:not(.details):has(td.tools button) {
+        padding-right: 7.5rem;
+      }
+      tbody td.tools {
+        position: absolute;
+        right: 0;
+        top: 50%;
+        translate: 0 -50%;
+        width: auto;
+      }
+      tbody tr.details {
+        display: block;
+        padding: 0 0 0.8rem;
+      }
+    }
+  }
+}

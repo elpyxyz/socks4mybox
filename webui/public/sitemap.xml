@@ -82,7 +82,7 @@
             <call method="POST" path="/api/password" />
         </calls>
     </page>
-    <page name="Site map" at="sitemap.html">
+    <page name="Site map" at="#sitemap">
         <about>This page, drawn from sitemap.xml.</about>
         <holds>
             <item>Every page above, with what it holds and what it calls</item>

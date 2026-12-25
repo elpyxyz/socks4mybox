@@ -1,0 +1,129 @@
+@import "tailwindcss";
+@import "./table.css";
+@import "./motion.css";
+
+/* Every color, text size and corner has the name it has in Subframe, so that code
+   exported from there works here. Sizes are in rem: 16 pixels there are 1 rem here. */
+@theme {
+  --color-*: initial;
+  --color-bg: #0f1115;
+  --color-surface-1: #181b21;
+  --color-surface-2: #20252d;
+  --color-border: #2b313b;
+  --color-text: #e8ebf0;
+  --color-text-muted: #949cab;
+  --color-accent: #d57cf6;
+  --color-accent-hover: #ecb8fc;
+  --color-accent-ink: #2a0b36; /* text on the accent */
+  --color-good: #3ccf7a;
+  --color-warn: #e8b339;
+  --color-bad: #f06a6a;
+
+  --font-sans: "Funnel Sans", system-ui, sans-serif;
+
+  --text-new-title: 2.25rem;
+  --text-new-title--line-height: 2.625rem;
+  --text-new-title--font-weight: 700;
+  --text-new-title--letter-spacing: -0.01em;
+  --text-new-title-phone: 1.625rem;
+  --text-new-title-phone--line-height: 1.875rem;
+  --text-new-title-phone--font-weight: 700;
+  --text-new-heading: 1.375rem;
+  --text-new-heading--line-height: 1.71875rem;
+  --text-new-heading--font-weight: 600;
+  --text-new-number: 2.5rem;
+  --text-new-number--line-height: 3rem;
+  --text-new-number--font-weight: 600;
+  --text-new-number--letter-spacing: -0.01em;
+  --text-new-number-phone: 2rem;
+  --text-new-number-phone--line-height: 2.375rem;
+  --text-new-number-phone--font-weight: 600;
+  --text-new-large: 1.125rem;
+  --text-new-large--line-height: 1.5625rem;
+  --text-new-large-bold: 1.125rem;
+  --text-new-large-bold--line-height: 1.5625rem;
+  --text-new-large-bold--font-weight: 600;
+  --text-new-small: 0.875rem;
+  --text-new-small--line-height: 1.3125rem;
+  --text-new-button-small: 0.9375rem;
+  --text-new-button-small--line-height: 1.40625rem;
+  --text-new-body: 1rem;
+  --text-new-body--line-height: 1.5rem;
+  --text-new-body-bold: 1rem;
+  --text-new-body-bold--line-height: 1.5rem;
+  --text-new-body-bold--font-weight: 600;
+
+  --radius-new-control: 0.875rem;
+  --radius-new-panel: 1.5rem;
+  --radius-new-tray: 2rem;
+}
+
+/* Measures that depend on the screen. Use them as in px-(--edge). */
+:root {
+  --control: 2.5rem; /* the height of buttons and fields */
+  --control-small: 2.25rem; /* and of those in a list */
+  /* The padding of the page. On a very wide screen it grows, so that lines stay readable. */
+  --edge: max(clamp(2rem, 4vw, 4.5rem), (100vw - 88rem) / 2);
+  --tabs: 0rem; /* the height of the tabs, which only a phone has */
+}
+@media (max-width: 639px), (pointer: coarse) {
+  :root {
+    --control: 2.75rem;
+    --control-small: var(--control);
+  }
+}
+@media (max-width: 639px) {
+  :root {
+    --edge: clamp(1rem, 5.2vw, 1.5rem);
+    --tabs: 4rem;
+  }
+}
+
+@font-face {
+  font-family: "Funnel Sans";
+  src: url("../fonts/funnel-sans-latin-ext.woff2") format("woff2");
+  font-weight: 300 800;
+  font-display: swap;
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Funnel Sans";
+  src: url("../fonts/funnel-sans-latin.woff2") format("woff2");
+  font-weight: 300 800;
+  font-display: swap;
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+    U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@layer base {
+  /* From 1440 pixels up, the page grows with the screen. */
+  html {
+    color-scheme: dark;
+    font-size: clamp(100%, 0.55rem + 0.5vw, 125%);
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  body {
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-variant-numeric: tabular-nums;
+  }
+  code {
+    font-size: 0.875rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 639px) {
+    code {
+      font-size: 0.8125rem;
+    }
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
