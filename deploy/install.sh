@@ -12,6 +12,14 @@
 # The first run creates .env with a random UI_PASSWORD. Later runs keep .env, the
 # users and the rest of the data, and rebuild and restart what has changed.
 #
+# In a CI job, or another script, give the settings in the environment, by their names in
+# .env.example. They go into .env, and replace what is there:
+#
+#   UI_PASSWORD=... SOCKS_PORT=1081 ./deploy/install.sh --without-pull
+#
+# It asks nothing, ends with a status other than 0 if anything fails, and shows the
+# password only in a terminal, not in a log.
+#
 # It also starts a helper container, which lets the web UI change its domain, the
 # addresses, the ports and the memory limit. That container controls Docker, and so the whole machine; the web UI's
 # does not. To do without the helper, now and later:
@@ -108,6 +116,8 @@ if [ ! -e .env ]; then
     echo "Created .env from .env.example."
 fi
 
+take_environment
+
 # Fill in the password only if .env has none. The last line counts, as in Compose.
 new_password=
 line=$(grep -E '^[[:space:]]*(export[[:space:]]+)?UI_PASSWORD[[:space:]]*=' .env | tail -n 1 || true)
@@ -124,7 +134,10 @@ case $(printf %s "$line" | tr -d '[:space:]') in
     ;;
 esac
 
-[ "$helper" = yes ] || set_value RESTART_HELPER 0 || fail "could not write .env"
+if [ "$helper" = no ]; then
+    unset RESTART_HELPER # which would count more than .env
+    set_value RESTART_HELPER 0 || fail "could not write .env"
+fi
 
 remove_old_helper
 ./deploy/run.sh
@@ -154,8 +167,11 @@ if [ "$(id -u)" = 0 ] &&
     echo "          containers. Whoever can change its files can become root. To prevent"
     echo "          that: sudo chown -R root: '$PWD'"
 fi
-if [ -n "$new_password" ]; then
+if [ -n "$new_password" ] && [ -t 1 ]; then
     echo "Password: $new_password (also in .env)"
+elif [ -n "$new_password" ]; then
+    echo "Password: new and random. It is UI_PASSWORD in .env, and not shown here because this"
+    echo "          may be a log."
 else
     echo "Password: unchanged. It is UI_PASSWORD in .env, or the one you last set in the web UI."
 fi

@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # What the Docker scripts in this folder share. They read it from the main folder.
 
 PATH=$PATH:/usr/local/bin # cron leaves it out, and Docker is there on a Mac
@@ -34,6 +35,28 @@ set_value() {
         END { if (!done) print line }' .env) && [ -n "$text" ] && write_env "$text"
 }
 
+# Put the settings that are in the environment in .env, where the helper and later runs
+# find them. Compose would otherwise use them for this run only. An empty one counts as
+# not set, because that is what many CI systems make of a missing secret.
+take_environment() {
+    taken=
+    for name in $(sed -n 's/^\([A-Z_]*\)=.*/\1/p' .env.example); do
+        eval "value=\${$name:-}"
+        if [ -z "$value" ]; then
+            unset "$name"
+            continue
+        fi
+        case $value in
+        *"'"* | *"
+"*) fail "$name cannot have a ' or a line break" ;;
+        *[!A-Za-z0-9.,:/_-]*) value="'$value'" ;; # Compose changes nothing between these
+        esac
+        set_value "$name" "$value" || fail "could not write .env"
+        taken="$taken $name"
+    done
+    [ -z "$taken" ] || echo "Put these from the environment in .env:$taken"
+}
+
 # Tell compose.yaml where Docker's socket is, if it is not in the usual place, as with
 # rootless Docker. Docker Desktop has it in the usual place for containers.
 find_socket() {
@@ -56,6 +79,16 @@ start() {
 stop_helper() {
     touch .stopped
     docker compose stop helper
+}
+
+# End because the containers did not start. A CI job's machine may be gone before
+# somebody can look at the logs, so show them there.
+start_failed() {
+    if [ ! -t 1 ]; then
+        docker compose ps -a >&2 || true
+        docker compose logs --no-color --tail 50 >&2 || true
+    fi
+    fail "the $1 failed. The reason is above, or in: docker compose logs"
 }
 
 # Start everything, with the helper last, so that it does not start the others at the

@@ -59,11 +59,11 @@ class UpdateTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-q", "-m", version)
 
-    def install(self, *options):
+    def install(self, *options, **settings):
         result = subprocess.run(
             ("./deploy/install.sh", *options),
             cwd=self.checkout,
-            env=self.environment,
+            env=self.environment | settings,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -124,6 +124,26 @@ class UpdateTests(unittest.TestCase):
         for options in (("--without-helper",), ()):
             self.install(*options)
             self.assertIn("\nRESTART_HELPER=0\n", (self.checkout / ".env").read_text())
+
+    def test_takes_settings_from_the_environment(self):
+        env = self.checkout / ".env"
+        status, output = self.install(UI_PASSWORD="a$b\\c& #d", UI_DOMAIN="x.example")
+        self.assertEqual(status, 3, output)
+        self.assertEqual(env.read_text(), "UI_PASSWORD='a$b\\c& #d'\n")
+        self.assertNotIn("a$b", output)
+        self.assertEqual(env.stat().st_mode & 0o777, 0o600)
+
+        self.install(UI_PASSWORD="")  # what a missing secret is in many CI systems
+        self.assertEqual(env.read_text(), "UI_PASSWORD='a$b\\c& #d'\n")
+        self.install(UI_PASSWORD="new")
+        self.assertEqual(env.read_text(), "UI_PASSWORD=new\n")
+
+        for bad in ("a'b", "a\nSOCKS_BIND=0.0.0.0"):
+            with self.subTest(bad):
+                status, output = self.install(UI_PASSWORD=bad)
+                self.assertEqual(status, 1, output)
+                self.assertNotIn(bad, output)
+                self.assertEqual(env.read_text(), "UI_PASSWORD=new\n")
 
     def test_removes_the_old_helper(self):
         jobs = self.folder / "jobs"

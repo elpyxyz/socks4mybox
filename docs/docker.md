@@ -128,6 +128,28 @@ without internet, or when you changed a file that the update changes too. Commit
 your change and run the script again. To install the files as they are now, without
 updating, run `./deploy/install.sh --without-pull`.
 
+## Run it from CI
+
+The scripts ask nothing, and end with a status other than 0 if something fails. Give
+`install.sh` the settings in the environment, by their names in
+[the table above](#settings), such as `UI_PASSWORD` from your CI system's secrets:
+
+```sh
+UI_PASSWORD="$PROXY_UI_PASSWORD" SOCKS_PORT=1081 ./deploy/install.sh --without-pull
+```
+
+- `--without-pull` installs the version that the job checked out, not a newer one.
+- The settings go into `.env` and replace what is there. Empty ones are ignored. None can
+  contain a `'` or a line break.
+- Many CI systems empty the folder before each job, and `.env` goes with it. Then give
+  every setting that is not at its default each time, above all `UI_PASSWORD`. Otherwise
+  each job makes a new random one.
+- The log does not show the password. If the containers do not start, it shows their state
+  and last log lines.
+- Let only one job at a time install on the same machine.
+
+To only check that the images build, run `./deploy/build.sh`. It needs no `.env`.
+
 ## Back up
 
 On the web UI's settings page, **Export** downloads:
