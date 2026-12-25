@@ -1,4 +1,4 @@
-import { drawCloth, drawMovingCloth } from "./cloth.js";
+import { drawCloth, drawMovingCloth, showAxes } from "./cloth.js";
 import {
   arrange,
   byGroup,
@@ -99,7 +99,8 @@ let seconds = 1; // how many the cloth shows
 let drawnAt = 0; // the proxy's time when the cloth last moved
 
 function showTraffic() {
-  const frame = $("#cloth");
+  const chart = $("#traffic .chart");
+  const frame = $(".cloth", chart);
   const { clientWidth, clientHeight } = frame;
   const moved = state.now - drawnAt > 0.5;
   if (moved) drawnAt = state.now;
@@ -108,10 +109,16 @@ function showTraffic() {
   ifChanged("cloth", [state.now, ...size], () => {
     const drawn = drawMovingCloth(frame, state.history, moved);
     seconds = drawn.seconds;
-    setText(
-      $("#scale"),
-      `The last ${counted(seconds, "second")}, one stitch is ${bytes(drawn.perStitch)}.`,
-    );
+    ifChanged("axes", [seconds, drawn.perStitch], () => {
+      const step = seconds > 60 ? 30 : 10;
+      const times = [];
+      for (let back = 0; back < seconds; back += step)
+        times.push([
+          1 - (back + 0.5) / seconds,
+          back ? `${back} s ago` : "Now",
+        ]);
+      showAxes(chart, drawn.perStitch, rate, times);
+    });
   });
   showPointed();
 }
@@ -130,6 +137,13 @@ function showPointed() {
 
 const DAY = 86400e3;
 const DAYS = 30; // DAYS_SHOWN in database.py
+const dayName = (day, more) =>
+  new Date(day).toLocaleDateString([], {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    ...more,
+  });
 
 /** Sets up a picture of the last days; `getDays` returns them, without those that
     had no traffic. Returns the function that draws it. */
@@ -157,25 +171,22 @@ function setUpDays(section, getDays) {
     ifChanged(section.id, [days, width, height, devicePixelRatio], () => {
       const traffic = days.map(({ sent, received }) => [sent, received]);
       // Two stitches a day where there is room, so that they stay square.
+      const columns = getComputedStyle(canvas).getPropertyValue("--columns");
       const perStitch = drawCloth(
         canvas,
-        canvas.clientWidth < 600
-          ? traffic
-          : traffic.flatMap((day) => [day, day]),
+        columns > DAYS ? traffic.flatMap((day) => [day, day]) : traffic,
       );
-      setText($(".scale", section), `One stitch is ${bytes(perStitch)}.`);
+      const weekly = [];
+      for (let index = DAYS - 1; index >= 0; index -= 7)
+        weekly.push([(index + 0.5) / DAYS, dayName(days[index].day)]);
+      showAxes($(".chart", section), perStitch, bytes, weekly);
     });
     const list = pointed === null ? days : [days[pointed]];
     const total = (key) => list.reduce((sum, day) => sum + day[key], 0);
     const when =
       pointed === null
         ? "In all"
-        : new Date(list[0].day).toLocaleDateString([], {
-            timeZone: "UTC",
-            weekday: "short",
-            day: "numeric",
-            month: "short",
-          });
+        : dayName(list[0].day, { weekday: "short" });
     setText($(".when", section), `${when}:`);
     setText($(".received", section), `${bytes(total("received"))} received`);
     setText($(".sent", section), `${bytes(total("sent"))} sent`);
@@ -707,16 +718,10 @@ function showUsers() {
 let publicProblem = "";
 async function findPublicAddress(button) {
   const answer = await whileBusy(button, () =>
-    api("public-address", { again: true }).then(
-      (found) => found,
-      (error) => ({
-        status: error.status,
-        error:
-          error instanceof ApiError
-            ? error.message
-            : "Could not reach the web UI. Try again.",
-      }),
-    ),
+    api("public-address", { again: true }).catch((error) => ({
+      status: error.status,
+      error: explain(error),
+    })),
   );
   if (answer.status === 401) showLogin();
   publicProblem = answer.error ?? "";
@@ -916,13 +921,16 @@ function showLogin(problem = "") {
 
 function showOffline(offline) {
   $("#offline").hidden = !offline;
+  if (!offline) checkDialog.close();
   $("#app").classList.toggle("offline", offline);
 }
 
 const STATE_TIMEOUT = 10_000; // a lost connection can otherwise take minutes to fail
 
+const checkDialog = $("#check-dialog");
 let timer;
 let latest = 0;
+/** Ask for the state and draw it; return the error if there was no answer. */
 async function refresh() {
   clearTimeout(timer);
   const mine = ++latest;
@@ -933,13 +941,16 @@ async function refresh() {
   } catch (error) {
     problem = error;
   }
-  if (mine !== latest) return;
-  if (problem?.status === 401) return showLogin();
+  if (mine !== latest) return problem;
+  if (problem?.status === 401) {
+    showLogin();
+    return problem;
+  }
   const first = problem && !state; // nothing to show yet but the login page
   if (first) showLogin(NOT_ANSWERING);
   // Before drawing anything, so that an error there does not end the updates.
   timer = setTimeout(refresh, document.hidden ? 10_000 : 1000);
-  if (first) return;
+  if (first) return problem;
   if (problem) {
     showOffline(true);
   } else {
@@ -951,10 +962,19 @@ async function refresh() {
     if (returned && inSettings()) settings.load();
   }
   show();
+  return problem;
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("#app").hidden) refresh();
 });
+
+/** What went wrong with a request, for the user. */
+function explain(error) {
+  if (error instanceof ApiError) return error.message;
+  if (error.name === "TimeoutError")
+    return "No answer came in time. The network may be down, or the machine very busy.";
+  return "Could not reach the web UI. Check the network, then try again.";
+}
 
 /** Do something and show its result; return the error text, if any. */
 async function act(path, data) {
@@ -962,9 +982,7 @@ async function act(path, data) {
     await api(path, data);
   } catch (error) {
     if (error.status === 401) showLogin();
-    return error instanceof ApiError
-      ? error.message
-      : "Could not reach the web UI. Try again.";
+    return explain(error);
   }
   await refresh();
   return "";
@@ -1032,6 +1050,24 @@ function setUpDialog(dialog, submit) {
     return error;
   });
 }
+
+/** Ask the proxy for an answer now; return the error text, if any. */
+async function check() {
+  const problem = await refresh();
+  if (!state) return ""; // the login has ended, and that page says why
+  if (problem) return explain(problem);
+  toast("The proxy is answering");
+  return "";
+}
+setUpDialog(checkDialog, check);
+$("#check").addEventListener("click", async ({ currentTarget }) => {
+  const error = await whileBusy(currentTarget, check);
+  if (!error) return;
+  $(".error", checkDialog).textContent = error;
+  $("#last-answer").textContent =
+    `The last answer came at ${clock(state.now)}. The page keeps trying, and closes this when the proxy is back.`;
+  checkDialog.showModal();
+});
 
 let editing = null; // the user whose password is being changed, or null for a new one
 let removing = null;
@@ -1113,7 +1149,7 @@ function onPoint(node, move, leave) {
   node.addEventListener("pointerleave", leave);
 }
 const showDays = setUpDays($("#days"), () => state.days);
-onPoint($("#cloth"), point, () => {
+onPoint($("#traffic .cloth"), point, () => {
   pointed = null;
   if (state) showPointed();
 });

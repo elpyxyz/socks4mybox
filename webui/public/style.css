@@ -247,19 +247,60 @@ label {
     }
 }
 
-/* The cloth is the page's one picture. As high as keeps its stitches square,
-   see cloth.js: 120 of them where there is room, or else each 10 pixels wide. */
+/* The charts. A cloth is as high as keeps its stitches square, see cloth.js:
+   120 of them side by side where there is room, or else each 10 pixels wide.
+   Its axes stand beside and below it. */
 
-#cloth {
+.chart {
+    display: grid;
+    grid-template-columns: 4rem minmax(0, 1fr);
+    gap: 0.4rem 0.6rem;
+    color: var(--text-muted);
+    font-size: 0.8125rem;
+    line-height: 1.2;
+}
+.cloth {
+    position: relative;
     overflow: hidden;
-    height: max(170px, (100vw - 2 * var(--edge)) * 17 / 120);
-    margin-inline: var(--edge);
-    border-radius: var(--round-card);
+    width: 100%; /* or else the least height would widen it */
+    --columns: 120;
+    aspect-ratio: var(--columns) / 17;
+    min-height: 170px;
+    border-radius: var(--round);
     touch-action: pan-y;
 }
-#cloth canvas {
-    display: block;
+.cloth canvas {
+    position: absolute;
+    width: 100%;
     height: 100%;
+}
+.amounts,
+.times {
+    position: relative;
+}
+.times {
+    grid-column: 2;
+    height: 1.2em;
+}
+.amounts span,
+.times span {
+    position: absolute;
+    white-space: nowrap;
+}
+.amounts span {
+    top: calc(var(--at) * 100%);
+    right: 0;
+    translate: 0 -50%;
+}
+.times span {
+    left: calc(var(--at) * 100%);
+    translate: -50% 0;
+}
+/* The newest is at the edge, and stays inside it. */
+.times span:first-child {
+    left: auto;
+    right: 0;
+    translate: none;
 }
 
 /* Before the first answer. It shows only if that takes a moment. */
@@ -371,7 +412,7 @@ header div {
 .offline .status::before {
     background: var(--warn);
 }
-.offline #cloth {
+.offline #traffic .cloth {
     filter: grayscale(1);
     opacity: 0.5;
 }
@@ -386,7 +427,7 @@ header div {
     flex-wrap: wrap;
     align-items: end;
     gap: 0.75rem 3rem;
-    padding: 1.25rem var(--edge) 0;
+    margin-top: 1.25rem;
 }
 .rate {
     min-width: 11rem;
@@ -423,16 +464,16 @@ header div {
     text-align: right;
     text-wrap: balance;
 }
-.reading > .muted span {
-    display: inline-block;
-}
 
 .work {
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(21rem, 27vw, 25rem);
     flex: 1;
     gap: 2rem;
-    padding: 2.25rem var(--edge) 4rem;
+    padding: 0 var(--edge) 4rem;
+}
+.wide {
+    grid-column: 1 / -1;
 }
 .lists,
 .panel {
@@ -450,6 +491,7 @@ section {
 }
 .title {
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
     gap: 1rem;
@@ -480,8 +522,7 @@ dialog,
     }
 }
 @media (min-width: 640px) {
-    .lists,
-    .panel {
+    .work > div {
         gap: var(--pad-tray);
         padding: var(--pad-tray);
         border-radius: calc(var(--round-card) + var(--pad-tray));
@@ -767,12 +808,10 @@ tr.details button {
     }
 }
 
-.days canvas {
-    display: block;
-    width: 100%;
-    aspect-ratio: 60 / 17;
-    border-radius: var(--round);
-    touch-action: pan-y;
+/* Two columns a day, or one where there is no room for that. */
+.days .cloth {
+    --columns: 60;
+    min-height: 0;
 }
 .days p {
     margin-top: 0.75rem;
@@ -782,8 +821,8 @@ tr.details button {
     margin-right: 0.6rem;
 }
 @container (max-width: 599px) {
-    .days canvas {
-        aspect-ratio: 30 / 17;
+    .days .cloth {
+        --columns: 30;
     }
 }
 
@@ -930,10 +969,7 @@ nav {
         display: none;
     }
     .work {
-        padding-block: 2rem 2.5rem;
-    }
-    #app:not([data-view="now"]) .work {
-        padding-top: 0.5rem;
+        padding-block: 0.5rem 2.5rem;
     }
     .command {
         background: var(--surface-1);
