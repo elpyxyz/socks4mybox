@@ -39,6 +39,9 @@ def parse_networks(parts: Iterable[str]) -> tuple[Network, ...]:
 class Settings:
     """Whom clients can reach, and how much they can do."""
 
+    # Who can connect without a login: "local" is everyone if only this machine can
+    # reach the proxy and nobody otherwise, "anyone" is everyone, "never" is nobody.
+    anonymous: str = "local"
     allow_private: bool = False
     block_networks: tuple[Network, ...] = ()
     udp_address: str | None = None
@@ -48,6 +51,7 @@ class Settings:
 
     def to_json(self) -> dict:
         return {
+            "anonymous": self.anonymous,
             "private_network": "allow" if self.allow_private else "block",
             "block_networks": [
                 str(network[0] if network.num_addresses == 1 else network)
@@ -68,6 +72,8 @@ class Settings:
         new = {}
         for name, value in data.items():
             match name, value:
+                case "anonymous", "local" | "anyone" | "never":
+                    new[name] = value
                 case "private_network", "allow" | "block":
                     new["allow_private"] = value == "allow"
                 case "block_networks", list() if all(isinstance(v, str) for v in value):

@@ -19,12 +19,12 @@ from collections.abc import Callable, Mapping
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 
-from . import export
+from . import export, restart
 from .database import Database
 from .limits import LoginThrottle
 from .passwords import Secret, check_new_password, hash_password
 from .public_address import PublicAddress
-from .restart import DEFAULT_MEMORY, RestartRequests, check_domain, check_memory
+from .restart import DEFAULT_MEMORY, RestartRequests
 from .server import Socks5Server
 from .settings import Settings, most_connections
 from .users import check_user
@@ -61,7 +61,7 @@ class ControlServer:
     proxy was started with, including ``password``. If one it is started with is
     another one than when it was changed, that is the later change, and counts.
     ``docker`` holds settings only Docker can change, by their name in .env. The web
-    UI can ask for another domain and memory limit through ``restarts``.
+    UI can ask for others through ``restarts``.
     """
 
     def __init__(
@@ -411,7 +411,7 @@ class ControlServer:
             "defaults": self._defaults.to_json(),
             "most_connections": self._most_connections,
             "docker": dict(self._docker),
-            "memory": self._memory,
+            "local": self._proxy.local,
             "restart": self._restarts.state() if self._restarts else None,
         }
 
@@ -438,19 +438,15 @@ class ControlServer:
                 ) from error
 
     async def _ask_for_restart(self, data: dict) -> None:
-        """Have the machine start the containers again with this domain and memory."""
+        """Have the machine start the containers again, with ``data`` in .env."""
         if not self._restarts:
             raise HTTPError(HTTPStatus.NOT_FOUND, "Only Docker can restart the proxy.")
-        now = self._docker.get("UI_DOMAIN") or ""
         try:
-            domain = _text(data, "domain").strip()
-            # What is in .env can be more than one domain, or localhost. It may stay.
-            if domain != now or not now.isprintable():
-                domain = check_domain(domain)
-            memory = check_memory(data.get("memory"))
+            values = restart.check(data, self._docker)
         except ValueError as error:
             raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
-        if domain and domain != now:
+        domain = values.get("UI_DOMAIN", "")
+        if domain and domain != self._docker.get("UI_DOMAIN"):
             # Catches typing errors, which could lock out who came by the old domain.
             try:
                 async with asyncio.timeout(LOOKUP_TIMEOUT):
@@ -462,13 +458,13 @@ class ControlServer:
                     "machine first.",
                 ) from None
         try:
-            self._restarts.ask(domain, memory)
+            self._restarts.ask(values)
         except OSError as error:
             log.error("cannot save the request to restart: %s", error)
             raise HTTPError(
                 HTTPStatus.INTERNAL_SERVER_ERROR, f"Nothing changed: {error}."
             ) from error
-        log.info("web UI: restart with domain %s, %d MB", domain or "none", memory)
+        log.info("web UI: restart with %s", values)
 
     async def _save_settings(self, data: dict) -> None:
         """Change the settings in ``data`` and leave the others."""
@@ -510,7 +506,8 @@ class ControlServer:
             "sent": proxy.sent,
             "received": proxy.received,
             "history": list(self._history),
-            "open_without_users": proxy.open_without_users,
+            "needs_login": proxy.needs_login,
+            "local": proxy.local,
             "users": sorted(self._proxy.user_names, key=str.casefold),
             "connections": [
                 {

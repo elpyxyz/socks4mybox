@@ -1,6 +1,6 @@
 #!/bin/sh
-# Applies the domain and the memory limit chosen on the web UI's settings page:
-# puts them in .env and starts the containers again.
+# Applies the domain, addresses, ports and memory limit chosen on the web UI's settings
+# page: puts them in .env and starts the containers again.
 #
 #   ./deploy/apply-settings.sh           applies what is waiting, then ends
 #   ./deploy/apply-settings.sh --watch   keeps running and applies every change
@@ -9,9 +9,9 @@
 # without that container.
 #
 # Docker gives control of the whole machine, so the web UI has no access to it. It
-# can only ask this script, which takes nothing but a valid domain and memory limit.
+# can only ask this script, which takes nothing but valid values for those.
 # If the containers do not start with them, the old .env comes back.
-set -eu
+set -euf
 
 # In the helper container the scripts are apart from the project's folder.
 scripts=$(cd "$(dirname "$0")" && pwd)
@@ -108,9 +108,9 @@ recover() {
         say "the old settings did not start. See: docker compose logs" >&2
 }
 
-# The domain in .env as Compose reads it: the last one, without quotes or comment.
-domain_now() {
-    value=$(sed -n -E 's/^[[:space:]]*(export[[:space:]]+)?UI_DOMAIN[[:space:]]*=[[:space:]]*//p' .env |
+# The value of $1 in .env as Compose reads it: the last one, without quotes or comment.
+value_now() {
+    value=$(sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*//p" .env |
         tail -n 1 | tr -d '\r')
     case $value in
     \"*\"*) value=${value#\"} && echo "${value%%\"*}" ;;
@@ -119,33 +119,63 @@ domain_now() {
     esac
 }
 
+is_port() {
+    matches "$1" '[1-9][0-9]{0,4}' && [ "$1" -le 65535 ]
+}
+
+# Whether $2 is something that $1 can be.
+valid() {
+    case $1 in
+    UI_DOMAIN)
+        label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
+        [ -z "$2" ] || { [ "${#2}" -le 253 ] &&
+            matches "$2" "($label\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])"; }
+        ;;
+    PROXY_MEMORY) matches "$2" '[1-9][0-9]{2,3}' && [ "$2" -ge 256 ] && [ "$2" -le 4096 ] ;;
+    SOCKS_BIND | UI_BIND)
+        byte='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+        matches "$2" "($byte\\.){3}$byte|\\[[0-9a-f:.]{2,45}\\]"
+        ;;
+    SOCKS_PORT | UI_PORT) is_port "$2" ;;
+    UDP_PORTS)
+        matches "$2" '[0-9]+(-[0-9]+)?' && is_port "${2%-*}" && is_port "${2#*-}" &&
+            [ "${2%-*}" -le "${2#*-}" ] && [ $((${2#*-} - ${2%-*})) -lt 1000 ]
+        ;;
+    *) return 1 ;;
+    esac
+}
+
 apply() {
     request=$1
-    domain=$(printf '%s\n' "$request" | sed -n 's/^UI_DOMAIN=//p')
-    memory=$(printf '%s\n' "$request" | sed -n 's/^PROXY_MEMORY=//p')
-
-    # The container is not trusted to have checked them.
-    # But the domain may stay what it is, such as localhost, as nothing is written then.
-    keep_domain=
-    [ "$domain" != "$(domain_now)" ] || keep_domain=yes
-    label='[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?'
-    if [ -z "$keep_domain" ] && [ -n "$domain" ] && { [ "${#domain}" -gt 253 ] ||
-        ! matches "$domain" "($label\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])"; } ||
-        ! matches "$memory" '[1-9][0-9]{2,3}' || [ "$memory" -lt 256 ] || [ "$memory" -gt 4096 ]; then
-        say "refused a request that is not a valid domain and memory limit" >&2
-        ask finish "$request" "The helper refused these values." || true
-        return 1
-    fi
+    # The container is not trusted to have checked them. But a value may stay what it
+    # is, such as localhost as the domain, as nothing is written then.
+    changes=
+    for name in SOCKS_BIND SOCKS_PORT UDP_PORTS UI_DOMAIN UI_BIND UI_PORT PROXY_MEMORY; do
+        printf '%s\n' "$request" | grep -q "^$name=" || continue
+        value=$(printf '%s\n' "$request" | sed -n "s/^$name=//p")
+        now=$(value_now "$name")
+        [ -z "$value" ] || [ "$value" != "$now" ] || continue
+        if ! valid "$name" "$value"; then
+            say "refused a request with a value that $name cannot have" >&2
+            ask finish "$request" "The helper refused the value for $name." || true
+            return 1
+        fi
+        [ "$value" = "$now" ] || changes="$changes $name=$value"
+    done
 
     ask start "$request" || true
-    say "restarting with domain ${domain:-none} and $memory MB of memory"
+    say "restarting with${changes:- the same settings}"
     if ! { { [ "$action" = wait ] || echo $$ >.applying; } && keep_old; }; then
         say "cannot save a copy of .env, so nothing changes" >&2
         ask finish "$request" "The helper could not save a copy of .env, so nothing changed." || true
         return 1
     fi
     trap interrupted HUP INT TERM
-    if ! { { [ -n "$keep_domain" ] || set_value UI_DOMAIN "$domain"; } && set_value PROXY_MEMORY "$memory"; }; then
+    written=yes
+    for change in $changes; do # none of the values has a space
+        set_value "${change%%=*}" "${change#*=}" || written=
+    done
+    if [ -z "$written" ]; then
         say "cannot write .env" >&2
         bring_back_old || true
         trap - HUP INT TERM

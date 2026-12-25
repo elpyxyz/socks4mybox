@@ -81,7 +81,7 @@ jobs:
           password=$(sed -n 's/^UI_PASSWORD=//p' .env)
           post() { curl -sS --fail -b jar -c jar --json "$2" "http://127.0.0.1:8088/api/$1"; }
           post login "{\"password\":\"$password\"}"
-          post restart '{"domain":"","memory":600}'
+          post restart '{"PROXY_MEMORY":"600","SOCKS_PORT":"1090"}'
           for i in $(seq 40); do
             memory=$(docker inspect -f '{{.HostConfig.Memory}}' socks4mybox-proxy-1 || true)
             if [ "$memory" = $((600 * 1024 * 1024)) ] &&
@@ -91,6 +91,31 @@ jobs:
             sleep 1
           done
           echo "The memory limit is still $memory."
+          exit 1
+      - name: The proxy at its new port, with and without a login
+        run: |
+          $FETCH socks5h://127.0.0.1:1090 https://example.com
+          password=$(sed -n 's/^UI_PASSWORD=//p' .env)
+          post() { curl -sS --fail -b jar -c jar --json "$2" "http://127.0.0.1:8088/api/$1"; }
+          post login "{\"password\":\"$password\"}"
+          post users/save '{"name":"alice","password":"s3cret"}'
+          $FETCH socks5h://127.0.0.1:1090 https://example.com
+          $FETCH socks5h://alice:s3cret@127.0.0.1:1090 https://example.com
+          post settings/save '{"anonymous":"never"}'
+          $FETCH socks5h://alice:s3cret@127.0.0.1:1090 https://example.com
+          if curl -sS --max-time 20 -o /dev/null --proxy socks5h://127.0.0.1:1090 https://example.com; then
+            echo "The proxy let in a program without a login."
+            exit 1
+          fi
+          post users/remove '{"name":"alice"}'
+          post settings/save '{"anonymous":"local"}'
+          post restart '{"SOCKS_PORT":"1080"}'
+          sleep 5
+          for i in $(seq 40); do
+            grep -qx SOCKS_PORT=1080 .env && test ! -e .env.before && exit 0
+            sleep 1
+          done
+          echo "The port did not change back."
           exit 1
       - name: Docker as root, and without the helper
         run: |

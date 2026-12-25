@@ -1,73 +1,111 @@
-// The names in .env, in the order they are shown.
-const DOCKER = {
-  SOCKS_BIND: "Proxy listens on",
-  SOCKS_PORT: "Proxy port",
-  UDP_PORTS: "UDP ports",
-  UI_BIND: "Web UI listens on",
-  UI_PORT: "Web UI port",
-};
+const isLoopback = (host) => /^(127\.|\[?::1\]?$)/.test(host);
 
 /** The settings page; `tools` are the functions of app.js it uses. */
-export function setUpSettings({ $, api, act, toast, element, onSubmit, whileBusy }) {
-  const form = $("#proxy-settings");
+export function setUpSettings(tools) {
+  const { $, api, act, toast, element, onSubmit, whileBusy, setUpDialog, users } = tools;
+  const liveForms = [$("#access-form"), $("#limits-form")];
   const restartForm = $("#restart-form");
   const passwordForm = $("#password-form");
+  const confirmDialog = $("#confirm-dialog");
+  const filled = new Map(); // what each form held after it was filled in or saved
   let answer; // what the proxy said last
-  let filled; // what the form held after it was filled in or saved
-  let restartFilled; // the same for the domain and memory
   let latest = 0; // counts the requests for the settings
   let timer;
 
-  /** What the form holds, in the shape of `answer.settings`. */
-  function read() {
+  /** What a form holds, with its values in the shape that `settings` has them. */
+  function read(form, settings) {
     const parse = (value, field) => {
       if (Array.isArray(value)) return field.value.split(/[\s,]+/).filter(Boolean);
       return typeof value === "number" ? field.valueAsNumber : field.value.trim();
     };
     return Object.fromEntries(
-      Object.entries(answer.settings).map(([name, value]) => [name, parse(value, form.elements[name])]),
+      Object.entries(settings)
+        .filter(([name]) => form.elements[name])
+        .map(([name, value]) => [name, parse(value, form.elements[name])]),
     );
   }
 
-  function fill(settings) {
+  function fill(form, settings) {
     for (const [name, value] of Object.entries(settings)) {
-      form.elements[name].value = Array.isArray(value) ? value.join("\n") : value;
+      if (form.elements[name]) form.elements[name].value = Array.isArray(value) ? value.join("\n") : value;
     }
     $(".error", form).textContent = "";
   }
 
-  const unsaved = () => filled !== undefined && JSON.stringify(read()) !== filled;
+  const readLive = (form) => read(form, answer.settings);
+  const readRestart = () => read(restartForm, answer.docker);
+  const same = (one, other) => JSON.stringify(one) === JSON.stringify(other);
+  const unsaved = (form, values) => filled.has(form) && !same(values, filled.get(form));
 
-  function showDocker(docker) {
-    const names = Object.keys(DOCKER).filter((name) => name in docker);
-    $("#docker").hidden = !names.length;
-    $("#docker dl").replaceChildren(
-      ...names.map((name) =>
-        element(
-          "div",
-          {},
-          element("dt", {}, element("span", { textContent: DOCKER[name] }), element("code", { textContent: name })),
-          element("dd", { textContent: docker[name] || "none", className: docker[name] ? "" : "muted" }),
-        ),
-      ),
+  /** Ask before doing something with consequences; without any, just do it. */
+  let confirmed;
+  async function confirmFirst(title, button, consequences, action) {
+    if (!consequences.length) return action();
+    confirmed = action;
+    $("h2", confirmDialog).textContent = title;
+    $("[data-submit]", confirmDialog).textContent = button;
+    $("ul", confirmDialog).replaceChildren(
+      ...consequences.map((parts) => element("li", {}, ...[parts].flat())),
     );
+    $(".error", confirmDialog).textContent = "";
+    confirmDialog.showModal();
+    return "";
+  }
+  setUpDialog(confirmDialog, () => confirmed());
+
+  /** Where the web UI is with these settings, as text or a link. */
+  function address({ UI_DOMAIN, UI_BIND, UI_PORT }) {
+    const link = (url) => element("a", { href: url, textContent: url });
+    if (UI_DOMAIN) return [link(`https://${UI_DOMAIN}`)];
+    if (isLoopback(UI_BIND)) return [`http://localhost:${UI_PORT} on the proxy’s machine`];
+    if (!/^(0\.0\.0\.0|\[?::\]?)$/.test(UI_BIND)) return [link(`http://${UI_BIND}:${UI_PORT}`)];
+    // The domain may no longer lead anywhere without its HTTPS.
+    if (location.hostname === answer.docker.UI_DOMAIN) return [`http:// and the machine’s address, port ${UI_PORT}`];
+    return [link(`http://${location.hostname}:${UI_PORT}`)];
+  }
+  const moves = (values) =>
+    ["UI_DOMAIN", "UI_BIND", "UI_PORT"].some((name) => values[name] !== answer.docker[name]);
+
+  /** What to know before restarting with these settings, one text or list each. */
+  function consequences(values) {
+    const now = answer.docker;
+    const found = [];
+    if (isLoopback(now.SOCKS_BIND) && !isLoopback(values.SOCKS_BIND)) {
+      const open = answer.settings.anonymous === "anyone";
+      const nobody = users() ? "" : " There is no user yet, so nobody can use it until you add one.";
+      found.push(
+        `Other machines can reach the proxy. ${
+          open
+            ? "It needs no login, so anyone who finds it can use it."
+            : `Every program needs a login, also on this machine.${nobody}`
+        }`,
+      );
+    } else if (!isLoopback(now.SOCKS_BIND) && isLoopback(values.SOCKS_BIND)) {
+      found.push("Programs on other machines can no longer use the proxy.");
+    }
+    if (values.SOCKS_PORT !== now.SOCKS_PORT) {
+      found.push(`Programs that use the proxy have to be set to port ${values.SOCKS_PORT}.`);
+    }
+    if (isLoopback(now.UI_BIND) && !isLoopback(values.UI_BIND)) {
+      found.push(
+        "Other machines can open this web UI over plain HTTP, where others on the network can read its password. With a domain it uses HTTPS.",
+      );
+    }
+    if (values.UI_DOMAIN && values.UI_DOMAIN !== now.UI_DOMAIN) {
+      found.push("Everyone can open the web UI’s login page, so it needs a long password.");
+    }
+    if (moves(values)) {
+      found.push([
+        "Log in again at ",
+        ...address(values),
+        ". If that does not open, change it back in the .env file on the machine and run ./deploy/run.sh there.",
+      ]);
+    }
+    return found;
   }
 
-  const readRestart = () => ({
-    domain: restartForm.elements.domain.value.trim(),
-    memory: restartForm.elements.memory.valueAsNumber,
-  });
-
-  /** Where to log in after a restart that changes the domain, or null. */
-  function newAddress(domain, docker) {
-    if (domain === (docker.UI_DOMAIN ?? "")) return null;
-    if (!domain) return `http://localhost:${docker.UI_PORT || 8088} on the proxy’s machine`;
-    const url = `https://${domain}`;
-    return element("a", { href: url, textContent: url });
-  }
-
-  /** The domain and memory, or what is happening to the last change of them. */
-  function showRestart({ restart, docker, memory }) {
+  /** The form for what needs a restart, or what is happening to the last change. */
+  function showRestart({ restart, docker }) {
     $("#restart").hidden = !restart;
     if (!restart) return;
     const { request, watched, error } = restart;
@@ -75,37 +113,38 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit, whileBusy
     $("#waiting").hidden = !request;
     if (request) {
       const byItself = request.applying || watched;
-      const chosen = `${request.domain || "no domain"} and ${request.memory} MB`;
-      const address = newAddress(request.domain, docker);
-      const login = address ? ["Then log in at ", address, "."] : ["Log in again when it is done."];
+      const values = { ...docker, ...request.values };
+      const where = moves(values) ? ["Then log in at ", ...address(values), ". "] : ["Log in again when it is done. "];
       const text = element(
         "p",
         {},
-        ...(byItself
-          ? [`Restarting with ${chosen}. `, ...login]
-          : [
-              `Waiting to restart with ${chosen}. `,
-              ...(address ? ["After that, log in at ", address, ". "] : []),
-              `On the proxy’s machine, run this in the folder with compose.yaml:`,
-            ]),
+        ...(byItself ? ["Restarting. "] : ["Waiting to restart. "]),
+        ...where,
+        ...(byItself ? [] : ["To start it, run this on the proxy’s machine, in the folder with compose.yaml:"]),
       );
       // Only if it differs, or screen readers say it every time.
       if ($("#waiting-text").textContent !== text.textContent)
         $("#waiting-text").replaceChildren(...text.childNodes);
       $("#waiting .command").hidden = byItself;
       $("#cancel-restart").hidden = byItself;
-      restartFilled = undefined;
+      filled.delete(restartForm);
       timer = setTimeout(load, 2000);
       return;
     }
-    if (restartFilled !== undefined && JSON.stringify(readRestart()) !== restartFilled) return;
-    restartForm.elements.domain.value = docker.UI_DOMAIN ?? "";
-    restartForm.elements.memory.value = memory;
-    restartFilled = JSON.stringify(readRestart());
+    if (unsaved(restartForm, readRestart())) return;
+    fill(restartForm, docker);
+    filled.set(restartForm, readRestart());
+    showRestartButton();
     $(".error", restartForm).textContent = error;
   }
 
-  /** Get the settings, but leave the form alone if somebody is changing it. */
+  function showRestartButton() {
+    const button = $("[data-submit]", restartForm);
+    button.textContent = answer && unsaved(restartForm, readRestart()) ? "Save and restart" : "Restart";
+  }
+  restartForm.addEventListener("input", showRestartButton);
+
+  /** Get the settings, but leave a form alone if somebody is changing it. */
   async function load() {
     clearTimeout(timer);
     const mine = ++latest;
@@ -116,55 +155,75 @@ export function setUpSettings({ $, api, act, toast, element, onSubmit, whileBusy
     } catch (error) {
       // If the login has ended, the page says so itself.
       if (mine !== latest || error.status === 401) return;
-      if (!answer) $(".error", form).textContent = "Could not load the settings. Trying again.";
+      if (!answer) $(".error", liveForms[0]).textContent = "Could not load the settings. Trying again.";
       timer = setTimeout(load, 3000);
       return;
     }
     $("#most").textContent = `${answer.most_connections} is the most the proxy has memory for.`;
-    for (const field of form.querySelectorAll("[name^=connections]")) field.max = answer.most_connections;
-    showDocker(answer.docker);
+    $("#anonymous-now").textContent = answer.local
+      ? ""
+      : "Other machines can reach the proxy now, so “this machine only” lets nobody in without a login.";
     showRestart(answer);
-    form.inert = false;
-    if (unsaved()) return;
-    fill(answer.settings);
-    filled = JSON.stringify(read());
+    for (const form of liveForms) {
+      for (const field of form.querySelectorAll("[name^=connections]")) field.max = answer.most_connections;
+      form.inert = false;
+      if (unsaved(form, readLive(form))) continue;
+      fill(form, answer.settings);
+      filled.set(form, readLive(form));
+    }
   }
 
   /** Forget what was typed, when nobody is logged in any more. */
   function clear() {
     clearTimeout(timer);
     latest += 1;
-    answer = filled = restartFilled = undefined;
-    form.inert = true;
+    answer = undefined;
+    filled.clear();
+    confirmDialog.close();
     $("#export .error").textContent = "";
-    for (const each of [form, restartForm, passwordForm]) {
+    for (const form of liveForms) form.inert = true;
+    for (const each of [...liveForms, restartForm, passwordForm]) {
       each.reset();
       $(".error", each).textContent = "";
     }
   }
 
-  onSubmit(form, async () => {
-    const saved = read();
-    const error = await act("settings/save", saved);
-    if (!error) {
-      if (answer) {
-        filled = JSON.stringify(saved);
-        await load();
-      }
-      toast("Saved the settings");
-    }
-    return error;
-  });
+  for (const form of liveForms) {
+    onSubmit(form, () => {
+      const saved = readLive(form);
+      const opens = saved.anonymous === "anyone" && answer.settings.anonymous !== "anyone";
+      const warning = answer.local
+        ? "Only this machine can reach the proxy now. If you open it to others later, they need no login either."
+        : "Other machines can reach the proxy, so anyone who finds it can use your internet connection. What they do looks like it comes from you.";
+      return confirmFirst("Let anyone in without a login?", "Let anyone in", opens ? [warning] : [], async () => {
+        const error = await act("settings/save", saved);
+        if (!error) {
+          if (answer) {
+            filled.set(form, saved);
+            await load();
+          }
+          toast("Saved the settings");
+        }
+        return error;
+      });
+    });
+    $("[data-defaults]", form).addEventListener("click", () => {
+      fill(form, answer.defaults);
+      toast(
+        unsaved(form, readLive(form))
+          ? "Filled in the defaults. Save to use them."
+          : "These are the defaults already.",
+      );
+    });
+  }
 
-  $("#defaults").addEventListener("click", () => {
-    fill(answer.defaults);
-    toast(unsaved() ? "Filled in the defaults. Save to use them." : "These are the defaults already.");
-  });
-
-  onSubmit(restartForm, async () => {
-    const error = await act("restart", readRestart());
-    if (!error && answer) await load();
-    return error;
+  onSubmit(restartForm, () => {
+    const values = readRestart();
+    return confirmFirst("Restart with these changes?", "Save and restart", consequences(values), async () => {
+      const error = await act("restart", values);
+      if (!error && answer) await load();
+      return error;
+    });
   });
 
   $("#cancel-restart").addEventListener("click", async () => {

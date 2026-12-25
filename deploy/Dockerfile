@@ -1,4 +1,4 @@
-# The helper that applies the web UI's domain and memory limit. See compose.yaml.
+# The helper that applies the web UI's changes that need a restart. See compose.yaml.
 FROM docker:29-cli
 COPY apply-settings.sh common.sh /helper/
 ENV PROJECT_FOLDER=/project

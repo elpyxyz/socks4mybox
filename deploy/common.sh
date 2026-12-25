@@ -66,5 +66,5 @@ start_all() {
     stop_helper
     start "$@" proxy caddy || return
     docker compose up -d --remove-orphans "$@" helper ||
-        echo "The helper did not start, so the web UI cannot change its domain and memory limit." >&2
+        echo "The helper did not start, so the web UI cannot restart it with other settings." >&2
 }

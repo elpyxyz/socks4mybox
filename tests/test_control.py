@@ -316,29 +316,53 @@ class ControlTests(ControlTestCase):
         self.assertFalse((await self.socks_login(self.proxy, "alice", "s3cret"))[1])
         self.assertEqual((await self.state())["users"], [])
 
-    async def test_open_only_until_there_is_a_user(self):
-        self.proxy.open_without_users = True
+    async def test_with_and_without_a_login_at_once(self):
+        self.proxy.local = True
         await self.log_in()
         port = await self.start_echo()
-        # There is one already.
-        stream = await self.dial(self.proxy)
-        self.assertEqual(await self.exchange(stream, NO_AUTH_HELLO, 2), b"\x05\xff")
-
-        self.assertEqual((await self.call("users/remove", {"name": "alice"}))[0], 200)
-        self.assertTrue((await self.state())["open_without_users"])
+        self.assertFalse((await self.state())["needs_login"])
         stream, code = await self.connect(self.proxy, ipv4_request(port))
         self.assertEqual(code, 0)
+        # A program that offers both, as curl does, uses its login.
+        both = await self.dial(self.proxy)
+        self.assertEqual(await self.exchange(both, b"\x05\x02\x00\x02", 2), b"\x05\x02")
+        # It does not get in with a wrong one.
+        self.assertFalse((await self.socks_login(self.proxy, "alice", "bad"))[1])
+        named = await self.open_connection(port)
         waiting = await self.dial(self.proxy)
         self.assertEqual(await self.exchange(waiting, NO_AUTH_HELLO, 2), b"\x05\x00")
-
+        # Another user changes nothing for those without a login.
         user = {"name": "bob", "password": "pw"}
         self.assertEqual((await self.call("users/save", user))[0], 200)
+        users = [connection["user"] for connection in (await self.state())["connections"]]
+        self.assertEqual(sorted(users, key=str), sorted([None, "alice"], key=str))
+
+        never = {"anonymous": "never"}
+        self.assertEqual((await self.call("settings/save", never))[0], 200)
         await self.assert_closed(stream)
-        # Let in before there was a user, but had not asked for anything yet.
+        # Let in before, but had not asked for anything yet.
         self.assertEqual((await self.exchange(waiting, ipv4_request(port), 10))[1], 2)
+        users = [connection["user"] for connection in (await self.state())["connections"]]
+        self.assertEqual(users, ["alice"])
+        named[1].close()
         stream = await self.dial(self.proxy)
         self.assertEqual(await self.exchange(stream, NO_AUTH_HELLO, 2), b"\x05\xff")
         self.assertTrue((await self.socks_login(self.proxy, "bob", "pw"))[1])
+
+    async def test_other_machines_need_a_login_unless_told_otherwise(self):
+        await self.log_in()
+        self.assertTrue((await self.state())["needs_login"])
+        stream = await self.dial(self.proxy)
+        self.assertEqual(await self.exchange(stream, NO_AUTH_HELLO, 2), b"\x05\xff")
+        await self.call("settings/save", {"anonymous": "anyone"})
+        stream = await self.dial(self.proxy)
+        self.assertEqual(await self.exchange(stream, NO_AUTH_HELLO, 2), b"\x05\x00")
+
+    async def test_without_users_a_program_with_a_login_gets_in_too(self):
+        self.proxy.local = True
+        self.proxy.remove_user("alice")
+        both = await self.dial(self.proxy)
+        self.assertEqual(await self.exchange(both, b"\x05\x02\x00\x02", 2), b"\x05\x00")
 
     async def test_failed_save_changes_nothing(self):
         await self.log_in()

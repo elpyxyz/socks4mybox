@@ -13,7 +13,7 @@ from unittest import mock
 
 from socks4mybox import restart
 from socks4mybox.control import ControlServer
-from socks4mybox.restart import RestartRequests, check_domain, check_memory
+from socks4mybox.restart import RestartRequests, check, check_domain, check_memory
 from tests.test_control import PASSWORD, ControlTestCase
 
 SCRIPT = Path(__file__).parent.parent / "deploy" / "apply-settings.sh"
@@ -48,10 +48,55 @@ class CheckTests(unittest.TestCase):
                 check_domain(text)
 
     def test_memory(self):
-        self.assertEqual(check_memory(256), 256)
-        for value in (255, 4097, True, "512", 512.5, None):
+        self.assertEqual(check_memory(" 256 "), "256")
+        for value in ("255", "4097", "", "5e2", "512.5", "٥١٢"):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 check_memory(value)
+
+
+    def test_changes(self):
+        now = {
+            "SOCKS_BIND": "127.0.0.1",
+            "SOCKS_PORT": "1080",
+            "UDP_PORTS": "20000-20099",
+            "UI_DOMAIN": "",
+            "UI_BIND": "127.0.0.1",
+            "UI_PORT": "8088",
+            "PROXY_MEMORY": "512",
+            "SOMETHING_ELSE": "x",
+        }
+        same = {name: value for name, value in now.items() if name != "SOMETHING_ELSE"}
+        self.assertEqual(check({}, now), same)
+        for name, text, value in (
+            ("SOCKS_BIND", " 0.0.0.0", "0.0.0.0"),
+            ("SOCKS_BIND", "::1", "[::1]"),
+            ("UI_BIND", "[FD00::1]", "[fd00::1]"),
+            ("UI_PORT", "08089", "8089"),
+            ("UDP_PORTS", "3000", "3000"),
+            ("UDP_PORTS", "3000 - 3999", "3000-3999"),
+        ):
+            with self.subTest(name=name, text=text):
+                self.assertEqual(check({name: text}, now), {**same, name: value})
+        for changes in (
+            {"SOCKS_BIND": "localhost"},
+            {"SOCKS_BIND": ""},
+            {"SOCKS_BIND": "fe80::1%eth0"},
+            {"SOCKS_PORT": "0"},
+            {"SOCKS_PORT": "65536"},
+            {"SOCKS_PORT": "8088"},
+            {"SOCKS_PORT": "8088", "UI_BIND": "0.0.0.0"},
+            {"UI_PORT": "443", "UI_DOMAIN": "proxy.example.com"},
+            {"UDP_PORTS": "3000-4000"},
+            {"UDP_PORTS": "3001-3000"},
+            {"UDP_PORTS": "-3000"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                check(changes, now)
+        # Two addresses can have the same port each.
+        check({"SOCKS_PORT": "8088", "UI_BIND": "192.0.2.1"}, now)
+        # What is there already may stay, as Docker started with it.
+        odd = {**now, "UDP_PORTS": "20000-30000"}
+        self.assertEqual(check({"UI_PORT": "81"}, odd)["UDP_PORTS"], "20000-30000")
 
 
 class RequestTests(unittest.TestCase):
@@ -65,7 +110,7 @@ class RequestTests(unittest.TestCase):
             self.requests.state(), {"request": None, "watched": False, "error": ""}
         )
         self.assertEqual(self.requests.take(), "")
-        self.requests.ask("proxy.example.com", 1024)
+        self.requests.ask({"UI_DOMAIN": "proxy.example.com", "PROXY_MEMORY": "1024"})
         self.assertFalse(self.requests.state()["request"]["applying"])
         self.assertEqual(self.requests.wait(), REQUEST)
         # The script may be gone, so only its word counts.
@@ -77,8 +122,7 @@ class RequestTests(unittest.TestCase):
             self.requests.state(),
             {
                 "request": {
-                    "domain": "proxy.example.com",
-                    "memory": 1024,
+                    "values": {"UI_DOMAIN": "proxy.example.com", "PROXY_MEMORY": "1024"},
                     "applying": True,
                 },
                 "watched": True,
@@ -90,18 +134,18 @@ class RequestTests(unittest.TestCase):
         self.assertIsNone(self.requests.state()["request"])
 
     def test_failure_is_shown_until_the_next_request(self):
-        self.requests.ask("", 512)
+        self.requests.ask({"PROXY_MEMORY": "512"})
         self.requests.finish(self.requests.take(), "port taken")
         self.assertEqual(self.requests.state()["error"], "port taken")
-        self.requests.ask("", 512)
+        self.requests.ask({"PROXY_MEMORY": "512"})
         self.assertEqual(self.requests.state()["error"], "")
 
     def test_a_newer_request_is_not_finished_with_the_old_one(self):
-        self.requests.ask("", 512)
+        self.requests.ask({"PROXY_MEMORY": "512"})
         old = self.requests.take()
-        self.requests.ask("", 1024)
+        self.requests.ask({"PROXY_MEMORY": "1024"})
         self.requests.finish(old)
-        self.assertEqual(self.requests.state()["request"]["memory"], 1024)
+        self.assertEqual(self.requests.state()["request"]["values"]["PROXY_MEMORY"], "1024")
 
     def test_waiting_ends(self):
         with mock.patch.object(restart, "WAIT_SECONDS", -1):
@@ -122,21 +166,22 @@ class RestartApiTests(ControlTestCase):
     async def test_asking_and_cancelling(self):
         with self.lookup(return_value=[]):
             status, _, _ = await self.call(
-                "restart", {"domain": "Proxy.example.com", "memory": 1024}
+                "restart", {"UI_DOMAIN": "Proxy.example.com", "PROXY_MEMORY": "1024"}
             )
         self.assertEqual(status, 200)
         _, _, answer = await self.call("settings")
-        self.assertEqual(answer["restart"]["request"]["domain"], "proxy.example.com")
+        self.assertEqual(answer["restart"]["request"]["values"]["UI_DOMAIN"], "proxy.example.com")
         await self.call("restart/cancel", {})
         self.assertIsNone(self.requests.state()["request"])
 
     async def test_what_is_refused(self):
         with self.lookup(side_effect=socket.gaierror):
             for data in (
-                {},
-                {"domain": "", "memory": 1},
-                {"domain": "a b", "memory": 512},
-                {"domain": "typo.example.com", "memory": 512},
+                {"PROXY_MEMORY": "1"},
+                {"PROXY_MEMORY": 512},
+                {"UI_PASSWORD": "x"},
+                {"UI_DOMAIN": "a b", "PROXY_MEMORY": "512"},
+                {"UI_DOMAIN": "typo.example.com", "PROXY_MEMORY": "512"},
             ):
                 with self.subTest(data=data):
                     self.assertEqual((await self.call("restart", data))[0], 400)
@@ -146,17 +191,17 @@ class RestartApiTests(ControlTestCase):
         for domain in ("localhost", "a.example.com, b.example.com"):
             self.control._docker = {"UI_DOMAIN": domain}
             with self.subTest(domain=domain), self.lookup(side_effect=socket.gaierror):
-                answer = await self.call("restart", {"domain": domain, "memory": 1024})
+                answer = await self.call("restart", {"UI_DOMAIN": domain, "PROXY_MEMORY": "1024"})
                 self.assertEqual(answer[0], 200)
-                self.assertEqual(self.requests.state()["request"]["domain"], domain)
+                self.assertEqual(self.requests.state()["request"]["values"]["UI_DOMAIN"], domain)
                 answer = await self.call(
-                    "restart", {"domain": "localhost, x.example", "memory": 1024}
+                    "restart", {"UI_DOMAIN": "localhost, x.example", "PROXY_MEMORY": "1024"}
                 )
                 self.assertEqual(answer[0], 400)
 
     async def test_not_without_docker(self):
         self.control._restarts = None
-        answer = await self.call("restart", {"domain": "", "memory": 512})
+        answer = await self.call("restart", {"UI_DOMAIN": "", "PROXY_MEMORY": "512"})
         self.assertEqual(answer[0], 404)
         self.assertIsNone((await self.call("settings"))[2]["restart"])
 
@@ -297,6 +342,42 @@ class ScriptTests(unittest.TestCase):
                 done = self.run_script(f"UI_DOMAIN={domain}x y\nPROXY_MEMORY=600\n")
                 self.assertEqual(done.returncode, 1)
 
+    def test_addresses_and_ports(self):
+        self.env.write_text("SOCKS_BIND=127.0.0.1\nUDP_PORTS=1-9999\n")
+        good = (
+            "SOCKS_BIND=0.0.0.0\nSOCKS_PORT=1081\nUDP_PORTS=1-9999\n"
+            "UI_BIND=[::1]\nUI_PORT=65535\nPROXY_MEMORY=512\n"
+        )
+        done = self.run_script(good)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        after = self.env.read_text()
+        self.assertEqual(sorted(after.splitlines()), sorted(good.splitlines()))
+        for line in (
+            "SOCKS_BIND=",
+            "SOCKS_BIND=256.0.0.1",
+            "SOCKS_BIND=1.2.3",
+            "SOCKS_BIND=0.0.0.0:22",
+            "UI_BIND=::1",
+            "UI_BIND=[::1]x",
+            "UI_BIND=$(id)",
+            "SOCKS_PORT=0",
+            "SOCKS_PORT=65536",
+            "UI_PORT=80:80",
+            "UI_PORT=08088",
+            "UDP_PORTS=1-1001",
+            "UDP_PORTS=2-1",
+            "UDP_PORTS=1-2-3",
+            "UDP_PORTS=1-",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(self.run_script(line + "\n").returncode, 1)
+                self.assertEqual(self.env.read_text(), after)
+
+    def test_restart_without_changes(self):
+        self.env.write_text("UI_PORT=8088\n")
+        self.assertEqual(self.run_script("UI_PORT=8088\n").returncode, 0)
+        self.assertEqual(self.env.read_text(), "UI_PORT=8088\n")
+
     def test_no_domain(self):
         self.assertEqual(
             self.run_script("UI_DOMAIN=\nPROXY_MEMORY=512\n").returncode, 0
@@ -394,8 +475,8 @@ class ScriptTests(unittest.TestCase):
                 self.assertEqual(self.run_script(request).returncode, 1)
                 self.assertEqual(self.env.read_text(), self.ENV)
         # Other names are left out.
-        self.run_script(REQUEST + "UI_PASSWORD=x\nSOCKS_BIND=0.0.0.0\n")
-        self.assertNotIn("SOCKS_BIND", self.env.read_text())
+        self.run_script(REQUEST + "UI_PASSWORD=x\nBLOCK_NETWORKS=\n")
+        self.assertNotIn("BLOCK_NETWORKS", self.env.read_text())
         self.assertIn("UI_PASSWORD=a$b\\c&\n", self.env.read_text())
 
     def test_leaves_it_to_the_helper_if_that_runs(self):

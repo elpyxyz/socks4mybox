@@ -83,12 +83,26 @@ class ArgumentTests(unittest.TestCase):
             ([], True),
             (["--host", "0.0.0.0", "--published-host", "127.0.0.1"], True),
             (["--host", "0.0.0.0", "--published-host", "0.0.0.0"], False),
+            (["--host", "0.0.0.0", "--published-host", "[::1]"], True),
             (["--published-host", "192.168.1.5"], False),
             (["--host", "0.0.0.0"], False),
         ):
             with self.subTest(argv=argv):
                 args = parse_args([*argv, "--allow-anonymous"])
                 self.assertEqual(args.local, local)
+
+    def test_anonymous(self):
+        self.assert_rejected("--anonymous", "never")
+        self.assert_rejected("--anonymous", "yes")
+        web_ui = ["--control-socket", "x.sock", "--database", "x.db"]
+        with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: "pw"}):
+            self.assertEqual(parse_args(web_ui).settings.anonymous, "local")
+            args = parse_args([*web_ui, "--anonymous", "never"])
+            self.assertEqual(args.settings.anonymous, "never")
+        # Whoever starts it with users by hand wants them to log in.
+        with mock.patch("socks4mybox.__main__.load_users", return_value={"a": "b"}):
+            args = parse_args(["--users-file", "x"])
+        self.assertEqual(args.settings.anonymous, "never")
 
     def test_gssapi_options_need_a_keytab(self):
         self.assert_rejected("--gssapi-principal", "alice@EXAMPLE.COM")

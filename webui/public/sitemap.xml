@@ -68,7 +68,8 @@
     <page name="Settings" at="#settings">
         <about>What the proxy and the web UI do.</about>
         <holds>
-            <item>The proxy's own network, limits and domain</item>
+            <item>Who needs a login, what programs can reach, and limits</item>
+            <item>Addresses, ports, domain and memory, with a restart</item>
             <item>Export the database, the activity or the traffic</item>
             <item>The web UI password, and this site map</item>
         </holds>
