@@ -89,14 +89,21 @@ better.
 
 ## Let the control center change things
 
-Off unless you allow it, and only the box itself can allow it. In its `.env`:
+Off unless you allow it, and only the box itself can allow it. On the settings page of its web
+UI, set **What it may do** to **Make changes**. That applies at once, and the control center
+knows within about a minute. To take it back, choose **Only watch**.
+
+Without the web UI, set it in the box's `.env` and run `./deploy/run.sh`:
 
 ```sh
 CONTROL_CENTER_ORDERS=allow
 ```
 
-Then run `./deploy/run.sh`. With plain Python it is `--control-center-orders allow`. To take it
-back, set `refuse` and run it again.
+With plain Python it is `--control-center-orders allow`.
+
+If the two differ, the later change counts. What you saved in the web UI stays until the value
+in `.env` changes. So if you allowed it in the web UI while `.env` says `refuse`, take it back in
+the web UI: `.env` says `refuse` already, and running `./deploy/run.sh` again changes nothing.
 
 The control center can then do these four things, and nothing else:
 

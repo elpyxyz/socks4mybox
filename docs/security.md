@@ -43,9 +43,9 @@ key. With `CONTROL_CENTER_REPORT=totals` it gets numbers for the whole box only.
 - **Both sides prove who they are** (mutual TLS 1.3). The box trusts only the authority from
   its join code, not those that browsers trust.
 - **Every box has a key of its own,** which it makes itself and replaces with each renewal.
-- **The control center can only watch, unless you allow more on the box.** With
-  `CONTROL_CENTER_ORDERS=allow` it can end connections, and add, change and remove users.
-  It can never change settings or run anything. The box checks every order itself.
+- **The control center can only watch, unless you allow more on the box,** on its settings page
+  or with `CONTROL_CENTER_ORDERS=allow`. It can then end connections, and add, change and remove
+  users. It can never change settings or run anything. The box checks every order itself.
 - **Whoever took the control center over** would see what the users of every box do. On boxes
   that allow orders, they could also give themselves a login to the proxy.
 - **A copy of the volume `data` is a copy of the key.** Remove the box in the control center
