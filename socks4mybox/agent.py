@@ -79,9 +79,12 @@ class Agent:
 
     def _keep(self, event: Event) -> None:
         number = next(self._event_ids)
-        if not self._address[0]:
+        if not self._address[0] or self._totals_only:
             self._waiting.clear()
             return
+        if event.kind == "login" and event.user not in self._proxy.user_names:
+            # It can be anything, such as a password typed in the wrong place.
+            event = dataclasses.replace(event, user=None)
         if len(self._waiting) >= EVENTS_WAITING:
             self._waiting.popleft()
             self._dropped += 1
@@ -119,6 +122,10 @@ class Agent:
         settings = self._proxy.settings
         return settings.control_center_host, settings.control_center_port
 
+    @property
+    def _totals_only(self) -> bool:
+        return self._proxy.settings.control_center_report == "totals"
+
     async def _wait(self, address: tuple[str, int], failures: int) -> None:
         """Until the next report is due, or the address in the settings changes."""
         seconds = min(REPORT_SECONDS * 2 ** min(failures, 10), MOST_SECONDS)
@@ -151,8 +158,9 @@ class Agent:
             report = await self.report()
             await _ask(address, tls, "POST", "/v1/report", report)
             # Only now, so that what a failed report had is in the next one too.
-            self._reported_day = today
-            sent = report["events"]
+            if "traffic" in report:
+                self._reported_day = today
+            sent = report.get("events", [])
             while sent and self._waiting and self._waiting[0][0] <= sent[-1]["id"]:
                 self._waiting.popleft()
             if len(sent) < EVENTS_PER_REPORT:
@@ -190,22 +198,31 @@ class Agent:
     async def report(self) -> dict:
         """Everything the control center learns: what the web UI shows, but no secrets.
 
-        Passwords, their hashes, keys and codes must never be in here.
+        If the settings say so, only the totals: nothing about any one user. Passwords,
+        their hashes, keys and codes must never be in here.
         """
         proxy = self._proxy
         traffic = []
-        if self._database:
+        if self._database and not self._totals_only:
             since = self._reported_day or _day(time.time() - DAYS_SHOWN * 24 * 60 * 60)
             traffic = await asyncio.to_thread(self._database.traffic, since)
-        return {
+        totals = {
+            "report": proxy.settings.control_center_report,
             "version": __version__,
             "started": int(self._started),
             "opened": proxy.opened,
             "sent": proxy.sent,
             "received": proxy.received,
-            "users": sorted(proxy.user_names, key=str.casefold),
+            "open": len(proxy.connections),
+            "user_count": len(proxy.user_names),
             "needs_login": proxy.needs_login,
             "local": proxy.local,
+        }
+        if self._totals_only:
+            self._waiting.clear()
+            return totals
+        return totals | {
+            "users": sorted(proxy.user_names, key=str.casefold),
             "settings": proxy.settings.to_json(),
             "connections": [c.to_json() for c in proxy.connections.values()],
             "events": [

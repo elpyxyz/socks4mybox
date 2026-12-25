@@ -69,13 +69,17 @@ class AgentTests(ServerTestCase):
             [
                 "anonymous", "block_networks", "connections_in_total",
                 "connections_per_user", "control_center_host", "control_center_port",
-                "private_network", "udp_address", "wrong_passwords",
+                "control_center_report", "private_network", "udp_address",
+                "wrong_passwords",
             ],
         )  # fmt: skip
         self.assertEqual(
             report,
             {
+                "report": "all",
                 "version": "0.1.0",
+                "open": 0,
+                "user_count": 1,
                 "opened": 3,
                 "sent": 100,
                 "received": 2000,
@@ -108,13 +112,48 @@ class AgentTests(ServerTestCase):
             (connection["user"], connection["host"], connection["port"], connection["sent"]),
             ("alice", "127.0.0.1", port, 5),
         )
-        self.assertEqual((login["kind"], login["user"]), ("login", "mallory"))
+        self.assertEqual((login["kind"], login["user"]), ("login", None))
         (closed,) = second["events"]
         self.assertEqual((closed["kind"], closed["target"]), ("closed", f"127.0.0.1:{port}"))
         self.assertEqual((login["id"], closed["id"]), (1, 2))
         code = JoinCode.parse(self.codes[0])
-        for secret in ("s3cret-pw", "wr0ng-pw", "scrypt", "PRIVATE KEY", code.secret):
+        for secret in ("s3cret-pw", "wr0ng-pw", "mallory", "scrypt", "PRIVATE KEY", code.secret):
             self.assertNotIn(secret, json.dumps(self.center.reports))
+
+    async def test_a_refused_login_has_a_name_only_if_it_is_a_users(self):
+        joined = await self.join()
+        for name in ("alice", "typed-pw", None):
+            self.proxy._add(Event("login", "192.0.2.1", name, detail="wrong login"))
+        self.assertEqual([event.user for event in self.proxy.events], ["alice", "typed-pw", None])
+        self.assertNotIn("typed-pw", repr(joined._waiting))
+        await joined._report(self.address)
+        events = self.center.reports[-1][1]["events"]
+        self.assertEqual([event["user"] for event in events], ["alice", None, None])
+
+    async def test_only_totals(self):
+        database = Database(str(self.folder / "proxy.db"))
+        self.addCleanup(database.close)
+        database.record(agent._day(time.time()), {"alice": Usage(1, 2, 3)}, None)
+        joined = self.agent(self.center.add_box("home"), database)
+        everything = self.proxy.settings
+        self.proxy._add(Event("failed", "192.0.2.1", "alice", "before.example:443"))
+        self.proxy.configure(everything.changed({"control_center_report": "totals"}))
+        await joined._report(self.address)
+        ((_, report),) = self.center.reports
+        self.assertEqual(
+            sorted(report),
+            [
+                "local", "needs_login", "open", "opened", "received", "report", "sent",
+                "started", "user_count", "version",
+            ],
+        )  # fmt: skip
+        self.assertEqual((report["report"], report["user_count"]), ("totals", 1))
+        self.proxy._add(Event("failed", "192.0.2.1", "alice", "during.example:443"))
+        self.proxy.configure(everything)
+        self.proxy._add(Event("failed", "192.0.2.1", "alice", "after.example:443"))
+        await joined._report(self.address)
+        self.assertEqual(self.targets(-1), [(3, "after.example:443")])
+        self.assertEqual(len(self.center.reports[-1][1]["traffic"]), 1)
 
     async def test_events_of_a_failed_report_come_again(self):
         joined = await self.join()

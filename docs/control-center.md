@@ -87,14 +87,22 @@ What the web UI shows: users, open connections, recent activity, traffic and set
 **So the control center knows who connected to what, on every box.** Tell the people who
 use the proxy, and protect the control center accordingly.
 
-Passwords, their hashes, keys and join codes never leave the box. Somebody who types a
-password in place of their name does send it, though, as the name of a failed login.
+Passwords, their hashes, keys and join codes never leave the box. Neither does the name of
+a refused login if the box has no user of that name, as it may be a password typed in the
+wrong place.
+
+To send **only totals**, choose that on the settings page, or set
+`CONTROL_CENTER_REPORT=totals` in `.env`. The control center then gets only the first two
+lines below: nothing about any one user. It keeps what it already has, so delete that there.
+If you choose `all` again, what happened in between is not sent, except the traffic of each
+user by day.
 
 ```json
 {
-  "version": "0.1.0", "started": 1798223162,
-  "opened": 340, "sent": 1048576, "received": 73400320,
-  "users": ["alice", "bob"], "needs_login": true, "local": false,
+  "report": "all", "version": "0.1.0", "started": 1798223162, "needs_login": true, "local": false,
+  "opened": 340, "open": 1, "sent": 1048576, "received": 73400320, "user_count": 2,
+
+  "users": ["alice", "bob"],
   "settings": {"anonymous": "local", "private_network": "block", "...": "..."},
   "connections": [
     {"id": 340, "client": "192.0.2.7:50312", "user": "alice", "host": "example.com",
@@ -115,8 +123,10 @@ password in place of their name does send it, though, as the name of a failed lo
 
 | Field | What it is |
 | --- | --- |
+| `report` | `all`, or `totals` if everything from `users` on is left out |
 | `started` | when the proxy started; all times are in seconds since 1970 |
 | `opened`, `sent`, `received` | connections and bytes since then, as the proxy's users see it |
+| `open`, `user_count` | how many connections are open now, and how many users there are |
 | `local` | whether only the box itself can reach the proxy |
 | `settings` | those of the web UI's settings page that need no restart, but not its password |
 | `connections` | the ones open now, all of them |
@@ -124,7 +134,8 @@ password in place of their name does send it, though, as the name of a failed lo
 | `dropped` | how many events were lost since `started`, see below |
 | `traffic` | totals by day (UTC) and user |
 
-`user` is `null` for programs that did not log in.
+`user` is `null` for programs that did not log in, and for refused logins with a name that
+no user has.
 
 **How to store it**
 
@@ -141,9 +152,9 @@ password in place of their name does send it, though, as the name of a failed lo
 ## For the control center: the protocol
 
 HTTP over TLS 1.3 on one port, in which the client certificate is **optional**, because a
-box that joins has none yet. A report can take several MB: accept 16. Answers have status 200 and at most 64 KB; the box takes any
-other status as a refusal, does not follow redirects, and tries again after 2 minutes, then
-4, up to 15.
+box that joins has none yet. A report can take several MB: accept 16. Answers have status
+200 and at most 64 KB; the box takes any other status as a refusal, does not follow
+redirects, and tries again after 2 minutes, then 4, up to 15.
 
 | Request | Client certificate | Body | Answer |
 | --- | --- | --- | --- |
@@ -175,8 +186,7 @@ The control center must:
 7. **Keep certificates short**, such as 30 days. A box renews after two thirds of the time.
    One that was off for longer needs a new join code.
 8. **Treat reports as claims.** A box that was taken over can send anything. Even an honest
-   one passes on names that strangers chose, such as `host`, `target` and the `user` of a
-   failed login. Show them as text, never as HTML.
+   one passes on names that others chose, such as `host` and `target`. Show them as text, never as HTML.
 9. **Guard the reports.** They show who visited what. Ask for a second factor to log in,
    encrypt the database's disk and backups, delete `events` and `connections` after a set
    time, such as 30 days, and write none of it to the website's logs.
