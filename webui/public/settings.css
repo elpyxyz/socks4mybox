@@ -3,7 +3,7 @@
 #app:not([data-view="settings"]) #settings,
 #app[data-view="settings"] #dashboard { display: none; }
 /* Two columns of about the same height. The last card of each fills up the rest. */
-#settings .work { padding-top: 0; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--pad-tray); }
+#settings .work { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--pad-tray); }
 @media (max-width: 1023px) {
   #settings .work { grid-template-columns: minmax(0, 1fr); }
   #settings .panel { display: flex; }
@@ -58,7 +58,6 @@ fieldset {
 }
 /* As a float it lies inside the border, like the other headings. */
 legend { float: left; grid-column: 1 / -1; padding: 0; font-weight: 600; }
-fieldset .wide { grid-column: 1 / -1; }
 fieldset label { display: block; margin-bottom: 0.35rem; }
 fieldset .muted { display: block; margin-top: 0.35rem; }
 #confirm-dialog ul { margin: 0; padding: 0; overflow-wrap: anywhere; }

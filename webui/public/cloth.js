@@ -5,6 +5,8 @@ const STITCH = 10; // the smallest width of one, in CSS pixels
 const ROWS_ABOVE = 11;
 const ROWS = 17; // style.css sizes the cloth by this, so that stitches stay square
 
+const LINES = [10, 5, 0, -5]; // the rows on the axis, counted from the seam
+
 const PLAIN = "--surface-2";
 const ABOVE = "--accent";
 const BELOW = "--accent-hover";
@@ -15,20 +17,17 @@ function roundUp(value) {
   return power * [1, 2, 5, 10].find((step) => step * power >= value * 0.999);
 }
 
-/** Draw `history`, a list of [sent, received] bytes; return how many a stitch is. */
-export function drawCloth(canvas, history) {
-  return draw(canvas, history.slice(-fitting(canvas.clientWidth, history.length)));
-}
-
-/** Like drawCloth, in a frame that hides one more second on the left. If `moved`,
-    there is a new second, and the cloth glides there instead of jumping. */
+/** Draw as many seconds of `history` as fit in a frame, which hides one more on
+    the left. If `moved`, there is a new second, and the cloth glides there
+    instead of jumping. */
 export function drawMovingCloth(frame, history, moved) {
   const [canvas] = frame.children;
-  const seconds = fitting(frame.clientWidth, history.length - 1);
+  const room = Math.floor(frame.clientWidth / STITCH);
+  const seconds = Math.max(1, Math.min(history.length - 1, room));
   const stitch = frame.clientWidth / seconds;
   canvas.style.width = `${frame.clientWidth + stitch}px`;
   canvas.style.marginLeft = `${-stitch}px`;
-  const perStitch = draw(canvas, history.slice(-seconds - 1));
+  const perStitch = drawCloth(canvas, history.slice(-seconds - 1));
   if (moved && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     for (const glide of canvas.getAnimations()) glide.cancel();
     canvas.animate({ translate: [`${stitch}px`, "0px"] }, 1000);
@@ -36,10 +35,9 @@ export function drawMovingCloth(frame, history, moved) {
   return { perStitch, seconds };
 }
 
-const fitting = (width, available) => Math.max(1, Math.min(available, Math.floor(width / STITCH)));
-
-/** Draw each of `visible` as a column; return how many bytes a stitch is. */
-function draw(canvas, visible) {
+/** Draw each of `visible`, a list of [sent, received] bytes, as a column; return
+    how many bytes a stitch is. */
+export function drawCloth(canvas, visible) {
   const perRow = visible.map(([sent, received]) => Math.max(received / ROWS_ABOVE, sent / (ROWS - ROWS_ABOVE)));
   const perStitch = roundUp(Math.max(100, ...perRow));
   knit(canvas, visible.length, (column, row) => {
@@ -48,6 +46,25 @@ function draw(canvas, visible) {
     return row - ROWS_ABOVE < Math.ceil(sent / perStitch) ? BELOW : PLAIN;
   });
   return perStitch;
+}
+
+/** Write the axes of a chart: what the rows of its cloth mean, in the words of
+    `amount`, and `times`, a list of [how far across from 0 to 1, text]. */
+export function showAxes(chart, perStitch, amount, times) {
+  const amounts = LINES.map((stitches) => [
+    (ROWS_ABOVE - stitches) / ROWS,
+    stitches ? amount(Math.abs(stitches) * perStitch) : "0",
+  ]);
+  for (const [axis, marks] of [[".amounts", amounts], [".times", times]]) {
+    chart.querySelector(axis).replaceChildren(
+      ...marks.map(([at, text]) => {
+        const mark = document.createElement("span");
+        mark.textContent = text;
+        mark.style.setProperty("--at", at);
+        return mark;
+      }),
+    );
+  }
 }
 
 /** Fill the canvas with stitches; `yarn` names the color of each. */
@@ -72,6 +89,11 @@ function knit(canvas, columns, yarn) {
   for (const [name, path] of Object.entries(yarns)) {
     context.fillStyle = color(name);
     context.fill(path);
+  }
+
+  for (const stitches of LINES) {
+    context.fillStyle = color(stitches ? "--border" : "--text-muted");
+    context.fillRect(0, Math.round((ROWS_ABOVE - stitches) * y), canvas.width, Math.ceil(ratio));
   }
 }
 

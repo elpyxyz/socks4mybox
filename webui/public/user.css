@@ -4,9 +4,6 @@
 #app[data-view="user"] #dashboard {
     display: none;
 }
-#user .work {
-    padding-top: 0;
-}
 
 /* Names that lead there. In the list of users, all of the user is the link. */
 .user-link {

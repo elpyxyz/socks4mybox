@@ -22,7 +22,8 @@
     <page name="Now" at="#now">
         <about>What the proxy is doing this moment.</about>
         <holds>
-            <item>The traffic cloth, with received and sent</item>
+            <item>The traffic chart, with received and sent</item>
+            <item>Check connection, with a dialog if the proxy is not answering</item>
             <item>Open connections, grouped by user and sortable</item>
             <item>A details row for each connection, with Disconnect</item>
         </holds>

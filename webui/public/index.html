@@ -94,20 +94,37 @@
             </p>
 
             <main id="dashboard">
-                <section data-in="now" aria-label="Traffic">
-                    <div id="cloth"><canvas aria-hidden="true"></canvas></div>
-                    <div class="reading">
-                        <p class="rate received">
-                            <span></span><strong></strong>
-                        </p>
-                        <p class="rate sent"><span></span><strong></strong></p>
-                        <p class="muted">
-                            <span id="scale"></span> <span id="total"></span>
-                        </p>
-                    </div>
-                </section>
-
                 <div class="work">
+                    <div class="wide" data-in="now">
+                        <section id="traffic">
+                            <div class="title">
+                                <h2>
+                                    <svg class="icon" aria-hidden="true">
+                                        <use href="icons.svg#total" /></svg
+                                    ><span>Traffic</span>
+                                </h2>
+                                <button id="check" class="quiet">
+                                    <svg class="icon" aria-hidden="true">
+                                        <use href="icons.svg#refresh" /></svg
+                                    ><span>Check connection</span>
+                                </button>
+                            </div>
+                            <div class="chart" aria-hidden="true">
+                                <div class="amounts"></div>
+                                <div class="cloth"><canvas></canvas></div>
+                                <div class="times"></div>
+                            </div>
+                            <div class="reading">
+                                <p class="rate received">
+                                    <span></span><strong></strong>
+                                </p>
+                                <p class="rate sent">
+                                    <span></span><strong></strong>
+                                </p>
+                                <p id="total" class="muted"></p>
+                            </div>
+                        </section>
+                    </div>
                     <div class="lists">
                         <section id="connections" data-in="now">
                             <h2>
@@ -152,13 +169,16 @@
                                     <use href="icons.svg#days" /></svg
                                 ><span>The last 30 days</span>
                             </h2>
-                            <canvas aria-hidden="true"></canvas>
+                            <div class="chart" aria-hidden="true">
+                                <div class="amounts"></div>
+                                <div class="cloth"><canvas></canvas></div>
+                                <div class="times"></div>
+                            </div>
                             <p class="muted">
                                 <span class="when"></span
                                 ><span class="key received"></span
                                 ><span class="key sent"></span
-                                ><span class="opened"></span
-                                ><span class="scale"></span>
+                                ><span class="opened"></span>
                             </p>
                         </section>
                         <section id="activity" data-in="activity">
@@ -350,13 +370,16 @@
                                     <use href="icons.svg#days" /></svg
                                 ><span>The last 30 days</span>
                             </h2>
-                            <canvas aria-hidden="true"></canvas>
+                            <div class="chart" aria-hidden="true">
+                                <div class="amounts"></div>
+                                <div class="cloth"><canvas></canvas></div>
+                                <div class="times"></div>
+                            </div>
                             <p class="muted">
                                 <span class="when"></span
                                 ><span class="key received"></span
                                 ><span class="key sent"></span
-                                ><span class="opened"></span
-                                ><span class="scale"></span>
+                                ><span class="opened"></span>
                             </p>
                         </section>
                         <section id="user-activity">
@@ -910,6 +933,19 @@
                     <button type="button" class="quiet" data-cancel>
                         Cancel</button
                     ><button data-submit></button>
+                </div>
+            </form>
+        </dialog>
+
+        <dialog id="check-dialog" aria-labelledby="check-title">
+            <form>
+                <h2 id="check-title">Connection check failed</h2>
+                <p class="error" role="alert"></p>
+                <p id="last-answer" class="muted"></p>
+                <div class="actions end">
+                    <button type="button" class="quiet" data-cancel>
+                        Close</button
+                    ><button data-submit>Check again</button>
                 </div>
             </form>
         </dialog>
