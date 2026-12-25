@@ -22,6 +22,7 @@
         <link rel="stylesheet" href="user.css" />
         <script src="app.js" type="module"></script>
         <link rel="modulepreload" href="cloth.js" />
+        <link rel="modulepreload" href="table.js" />
         <link rel="modulepreload" href="settings.js" />
         <link rel="modulepreload" href="user.js" />
     </head>
@@ -118,53 +119,25 @@
                                 Programs that use the proxy show up here while
                                 they are connected.
                             </p>
-                            <div class="sorter">
-                                <label for="sort-by">Sort by</label>
-                                <select id="sort-by"></select>
-                                <button
-                                    id="sort-other-way"
-                                    class="small quiet"
-                                    type="button"
-                                    aria-label="Sort the other way round"
-                                >
-                                    Reverse
-                                </button>
-                            </div>
                             <table role="table">
                                 <thead role="rowgroup">
                                     <tr role="row">
-                                        <th role="columnheader" data-sort="from">
+                                        <th role="columnheader" class="main" data-sort="from">
                                             From
                                         </th>
-                                        <th role="columnheader" data-sort="to">
+                                        <th role="columnheader" class="text" data-sort="to">
                                             To
                                         </th>
-                                        <th
-                                            role="columnheader"
-                                            class="number"
-                                            data-sort="time"
-                                        >
+                                        <th role="columnheader" class="number" data-sort="time">
                                             Connection time
                                         </th>
-                                        <th
-                                            role="columnheader"
-                                            class="number"
-                                            data-sort="down"
-                                        >
+                                        <th role="columnheader" class="number" data-sort="down">
                                             Down
                                         </th>
-                                        <th
-                                            role="columnheader"
-                                            class="number"
-                                            data-sort="up"
-                                        >
+                                        <th role="columnheader" class="number" data-sort="up">
                                             Up
                                         </th>
-                                        <th
-                                            role="columnheader"
-                                            class="number"
-                                            data-sort="speed"
-                                        >
+                                        <th role="columnheader" class="number" data-sort="speed">
                                             Avg. speed
                                         </th>
                                         <td role="cell"></td>
@@ -201,18 +174,22 @@
                             <table role="table">
                                 <thead role="rowgroup">
                                     <tr role="row">
-                                        <th role="columnheader">
+                                        <th role="columnheader" class="main" data-sort="what">
                                             What happened
                                         </th>
-                                        <th role="columnheader">User</th>
-                                        <th role="columnheader">From</th>
-                                        <th role="columnheader" class="number">
+                                        <th role="columnheader" class="text" data-sort="user">
+                                            User
+                                        </th>
+                                        <th role="columnheader" class="text" data-sort="from">
+                                            From
+                                        </th>
+                                        <th role="columnheader" class="number" data-sort="received">
                                             Received
                                         </th>
-                                        <th role="columnheader" class="number">
+                                        <th role="columnheader" class="number" data-sort="sent">
                                             Sent
                                         </th>
-                                        <th role="columnheader" class="number">
+                                        <th role="columnheader" class="number" data-sort="time">
                                             Time
                                         </th>
                                         <td role="cell"></td>
@@ -346,19 +323,19 @@
                             <table role="table">
                                 <thead role="rowgroup">
                                     <tr role="row">
-                                        <th role="columnheader">
+                                        <th role="columnheader" class="main" data-sort="to">
                                             To
                                         </th>
-                                        <th role="columnheader">
+                                        <th role="columnheader" class="text" data-sort="from">
                                             From
                                         </th>
-                                        <th role="columnheader" class="number">
+                                        <th role="columnheader" class="number" data-sort="time">
                                             Connection time
                                         </th>
-                                        <th role="columnheader" class="number">
+                                        <th role="columnheader" class="number" data-sort="down">
                                             Down
                                         </th>
-                                        <th role="columnheader" class="number">
+                                        <th role="columnheader" class="number" data-sort="up">
                                             Up
                                         </th>
                                         <td role="cell"></td>
@@ -395,19 +372,19 @@
                             <table role="table">
                                 <thead role="rowgroup">
                                     <tr role="row">
-                                        <th role="columnheader">
+                                        <th role="columnheader" class="main" data-sort="what">
                                             What happened
                                         </th>
-                                        <th role="columnheader">
+                                        <th role="columnheader" class="text" data-sort="from">
                                             From
                                         </th>
-                                        <th role="columnheader" class="number">
+                                        <th role="columnheader" class="number" data-sort="received">
                                             Received
                                         </th>
-                                        <th role="columnheader" class="number">
+                                        <th role="columnheader" class="number" data-sort="sent">
                                             Sent
                                         </th>
-                                        <th role="columnheader" class="number">
+                                        <th role="columnheader" class="number" data-sort="time">
                                             Time
                                         </th>
                                     </tr>

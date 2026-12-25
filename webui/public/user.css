@@ -60,35 +60,11 @@
     line-height: 1.35;
 }
 
-#user-connections td:first-child span,
-#user-connections td:first-child small {
-    display: block;
-}
-#user-connections td:first-child small {
-    font-size: 0.875rem;
-    font-weight: 400;
-    color: var(--text-muted);
-}
-#user-connections td:nth-child(3) {
-    min-width: 0;
-}
-#user-connections td:nth-child(2) {
-    min-width: 8rem;
-}
-#user-activity td:nth-child(3) {
-    min-width: 0;
-}
-#user-activity td:nth-child(2) {
-    min-width: 10.5rem;
-}
 @container (max-width: 45rem) {
-    #user :is(#user-connections, #user-activity) tbody td {
-        min-width: 0;
-    }
     #user-connections tbody tr {
         padding-right: 7.5rem;
     }
-    #user-connections tbody td:last-child {
+    #user-connections tbody td.tools {
         position: absolute;
         right: 0;
         top: 50%;

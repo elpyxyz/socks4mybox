@@ -1,9 +1,17 @@
 import { drawCloth, drawMovingCloth } from "./cloth.js";
+import {
+  arrange,
+  byGroup,
+  cell,
+  groupedRows,
+  showOrder,
+  sortable,
+  tableRow,
+} from "./table.js";
 import { setUpSettings } from "./settings.js";
 import { setUpUser } from "./user.js";
 
 const $ = (selector, root = document) => root.querySelector(selector);
-const $$ = (selector, root = document) => root.querySelectorAll(selector);
 
 class ApiError extends Error {
   constructor(status, message) {
@@ -201,20 +209,6 @@ const folded = new Set();
 // The same, for the users in the recent activity table.
 const foldedEvents = new Set();
 
-/** A table cell; `label` stands in for the column's heading in narrow tables. */
-function cell(text, { label = "", className = "" } = {}, ...children) {
-  const node = element("td", { textContent: text, className }, ...children);
-  node.setAttribute("role", "cell");
-  if (label) node.dataset.label = label;
-  return node;
-}
-
-function tableRow(...cells) {
-  const row = element("tr", {}, ...cells);
-  row.setAttribute("role", "row");
-  return row;
-}
-
 /** A user's name, which leads to their page. */
 function userLink(name) {
   return element("a", {
@@ -245,7 +239,7 @@ function showSection(section, filled) {
 }
 
 /** How a connection can be sorted on. Text sorts up, numbers down. */
-const ORDERS = {
+const CONNECTION_ORDERS = {
   time: { name: "Connection time", of: (c) => state.now - c.started },
   from: { name: "From", text: (c) => c.client },
   to: { name: "To", text: (c) => c.host || c.ip },
@@ -257,70 +251,24 @@ const ORDERS = {
     of: (c) => (c.received + c.sent) / Math.max(1, state.now - c.started),
   },
 };
+/** How an event can be sorted on. */
+const EVENT_ORDERS = {
+  time: { name: "Time", of: (e) => e.time },
+  what: { name: "What happened", text: (e) => describe(e).textContent },
+  user: { name: "User", text: (e) => e.user ?? ANONYMOUS },
+  from: { name: "From", text: (e) => e.client },
+  received: { name: "Received", of: (e) => e.received ?? 0 },
+  sent: { name: "Sent", of: (e) => e.sent ?? 0 },
+};
 // The newest connection has been open for the least time, so this order puts
-// it first, as the table did before it could be sorted.
-let sortBy = "time";
-let sortUp = true;
+// it first, as the table did before it could be sorted. The newest event has
+// the latest time, so that column counts down instead.
+const connectionOrder = { by: "time", up: true };
+const eventOrder = { by: "time", up: false };
 
-/** Compares two connections the way the operator asked for. */
-function comparing() {
-  const order = ORDERS[sortBy];
-  const compare = order.text
-    ? (a, b) =>
-        order.text(a).localeCompare(order.text(b), undefined, { numeric: true })
-    : (a, b) => order.of(a) - order.of(b);
-  return (a, b) => (sortUp ? 1 : -1) * compare(a, b);
-}
-
-/** The connections, in the order the operator asked for. */
-function sorted(connections) {
-  return [...connections].sort(comparing());
-}
-
-/** The group a connection belongs to: its user, or the program's address. */
-function groupOf(connection) {
-  return connection.user ?? `\u0000${withoutPort(connection.client)}`;
-}
-
-/** Make `wanted` the rows of a table's body. */
-function arrange(body, wanted) {
-  const focused = document.activeElement;
-  const kept = new Set(wanted);
-  for (const row of [...body.children]) if (!kept.has(row)) row.remove();
-  wanted.forEach((row, index) => {
-    const there = body.children[index];
-    if (there !== row) body.insertBefore(row, there ?? null);
-  });
-  // Moving a row takes the focus off its buttons.
-  if (body.contains(focused) && document.activeElement !== focused)
-    focused.focus({ preventScroll: true });
-}
-
-/** Puts the groups and their rows in order, and says so on the headings. */
-function sortTable(section, byGroup) {
-  for (const heading of $$("th[data-sort]", section)) {
-    const sorted = heading.dataset.sort === sortBy;
-    heading.setAttribute(
-      "aria-sort",
-      sorted ? (sortUp ? "ascending" : "descending") : "none",
-    );
-    $("button", heading).dataset.arrow = sorted ? (sortUp ? "↑" : "↓") : "";
-  }
-  const body = $("tbody", section);
-  // A group comes where its first connection would have come on its own.
-  const compare = comparing();
-  const wanted = [];
-  for (const [key, list] of [...byGroup].sort(([, a], [, b]) =>
-    compare(sorted(a)[0], sorted(b)[0]),
-  )) {
-    wanted.push(groups.get(key));
-    if (folded.has(key)) continue;
-    for (const { id } of sorted(list)) {
-      const row = rows.get(id);
-      wanted.push(row, row.details);
-    }
-  }
-  arrange(body, wanted);
+/** The group a connection or an event belongs to: its user, or its address. */
+function groupOf(item) {
+  return item.user ?? `\u0000${withoutPort(item.client)}`;
 }
 
 function showConnections() {
@@ -371,36 +319,45 @@ function showConnections() {
     texts.forEach((text, index) => setText(values[index], text));
   }
 
-  const byGroup = new Map();
-  for (const connection of connections) {
-    const key = groupOf(connection);
-    byGroup.set(key, [...(byGroup.get(key) ?? []), connection]);
-  }
-  for (const [key, row] of groups) {
-    if (!byGroup.has(key)) {
-      row.remove();
+  const grouped = byGroup(connections, groupOf);
+  for (const key of [...groups.keys()]) {
+    if (!grouped.has(key)) {
+      groups.get(key).remove();
       groups.delete(key);
       folded.delete(key);
     }
   }
-  for (const [key, list] of byGroup) {
-    let row = groups.get(key);
-    if (!row) {
-      row = groupRow(key, list[0]);
-      groups.set(key, row);
-    }
-    const add = (of) => list.reduce((sum, c) => sum + of(c), 0);
-    const [first, , time, down, up, speed] = row.cells;
-    const oldest = Math.max(...list.map((c) => now - c.started));
-    setText(first.lastChild, counted(list.length, "connection"));
-    setText(time, duration(oldest));
-    setText(down, bytes(add((c) => c.received)));
-    setText(up, bytes(add((c) => c.sent)));
-    setText(speed, rate(add((c) => c.received + c.sent) / Math.max(1, oldest)));
-    row.fold.textContent = folded.has(key) ? "Show" : "Hide";
-    row.fold.setAttribute("aria-expanded", !folded.has(key));
+  showOrder(section, connectionOrder);
+  arrange(
+    $("tbody", section),
+    groupedRows(grouped, {
+      orders: CONNECTION_ORDERS,
+      sorting: connectionOrder,
+      folded,
+      rowsOf: ({ id }) => [rows.get(id), rows.get(id).details],
+      groupRow: (key, list) => fillGroupRow(key, list, now),
+    }),
+  );
+}
+
+/** The row above a user's connections, kept up to date and in place. */
+function fillGroupRow(key, list, now) {
+  let row = groups.get(key);
+  if (!row) {
+    row = groupRow(key, list[0]);
+    groups.set(key, row);
   }
-  sortTable(section, byGroup);
+  const add = (of) => list.reduce((sum, c) => sum + of(c), 0);
+  const [first, , time, down, up, speed] = row.cells;
+  const oldest = Math.max(...list.map((c) => now - c.started));
+  setText(first.lastChild, counted(list.length, "connection"));
+  setText(time, duration(oldest));
+  setText(down, bytes(add((c) => c.received)));
+  setText(up, bytes(add((c) => c.sent)));
+  setText(speed, rate(add((c) => c.received + c.sent) / Math.max(1, oldest)));
+  row.fold.textContent = folded.has(key) ? "Show" : "Hide";
+  row.fold.setAttribute("aria-expanded", !folded.has(key));
+  return row;
 }
 
 /** The row above a user's connections, which folds them away. */
@@ -428,56 +385,27 @@ function groupRow(key, connection) {
     },
     true,
   );
-  const number = (label) => cell("", { label, className: "number" });
+  const number = (label) => cell("", { label, kind: "number" });
   const row = tableRow(
-    cell("", { label: "User" }, name, element("small")),
-    cell(""),
+    cell("", { label: "User", kind: "main" }, name, element("small")),
+    cell("", { kind: "text" }),
     number("Connection time"),
     number("Down"),
     number("Up"),
     number("Avg. speed"),
-    cell("", {}, fold),
+    cell("", { kind: "tools" }, fold),
   );
   row.className = "group";
   row.fold = fold;
   return row;
 }
 
-/** The headings and, where they are hidden, the Sort by controls. */
-function setUpSorting() {
-  const section = $("#connections");
-  for (const heading of $$("th[data-sort]", section)) {
-    const { sort } = heading.dataset;
-    const button = element("button", {
-      className: "sort",
-      textContent: heading.textContent.trim(),
-    });
-    button.addEventListener("click", () => {
-      sortUp = sort === sortBy ? !sortUp : !ORDERS[sort].of;
-      sortBy = sort;
-      $("#sort-by").value = sortBy;
-      showConnections();
-    });
-    heading.replaceChildren(button);
-  }
-  const select = $("#sort-by");
-  select.replaceChildren(
-    ...Object.entries(ORDERS).map(([key, { name }]) =>
-      element("option", { value: key, textContent: name }),
-    ),
-  );
-  select.value = sortBy;
-  select.addEventListener("change", () => {
-    sortBy = select.value;
-    sortUp = !ORDERS[sortBy].of;
-    showConnections();
-  });
-  $("#sort-other-way").addEventListener("click", () => {
-    sortUp = !sortUp;
-    showConnections();
-  });
-}
-setUpSorting();
+// Both tables sort the same way, from their headings or, where those are
+// hidden, from the Sort by row above them.
+sortable($("#connections"), CONNECTION_ORDERS, connectionOrder, () =>
+  showConnections(),
+);
+sortable($("#activity"), EVENT_ORDERS, eventOrder, () => showEvents());
 
 const DETAILS = [
   "Program’s address",
@@ -541,21 +469,21 @@ function connectionRow(connection) {
     }
     return [element("span", { textContent: first }), below];
   };
-  const number = (label) => cell("", { label, className: "number" });
+  const number = (label) => cell("", { label, kind: "number" });
   const row = tableRow(
     cell(
       "",
-      { label: "From" },
+      { label: "From", kind: "main" },
       ...lines(withoutPort(connection.client), connection.user ?? ANONYMOUS, {
         anonymous: connection.user == null,
       }),
     ),
-    cell("", {}, ...lines()),
+    cell("", { label: "To", kind: "text" }, ...lines()),
     number("Connection time"),
     number("Down"),
     number("Up"),
     number("Avg. speed"),
-    cell("", {}, toggle),
+    cell("", { kind: "tools" }, toggle),
   );
   row.details = details;
   return row;
@@ -570,21 +498,33 @@ function describe(event) {
           "Too many wrong passwords, blocked for a minute",
         "GSSAPI login refused": "Kerberos login refused",
       }[event.detail] ?? "Did not offer a login";
-    return cell(text, { className: "bad" });
+    return cell(text, {
+      label: "What happened",
+      kind: "main",
+      className: "bad",
+    });
   }
   if (event.kind === "failed") {
     const text = event.target
       ? `${event.target}: ${event.detail}`
       : `Bad request: ${event.detail}`;
-    return cell(text, { className: "warn" });
+    return cell(text, {
+      label: "What happened",
+      kind: "main",
+      className: "warn",
+    });
   }
-  return cell(`${event.target}, open for ${duration(event.seconds)}`);
+  return cell(`${event.target}, open for ${duration(event.seconds)}`, {
+    label: "What happened",
+    kind: "main",
+  });
 }
 
 /** The user of an event, or Anonymous where nobody logged in. */
 function anonymously(user) {
-  if (user != null) return cell(user);
-  const node = cell(ANONYMOUS, { className: "anonymous" });
+  const about = { label: "User", kind: "text" };
+  if (user != null) return cell(user, about);
+  const node = cell(ANONYMOUS, { ...about, className: "anonymous" });
   node.title = NO_LOGIN;
   return node;
 }
@@ -595,17 +535,14 @@ function eventRow(event, { withUser = true } = {}) {
   return tableRow(
     describe(event),
     ...(withUser ? [anonymously(event.user)] : []),
-    cell(event.client),
+    cell(event.client, { label: "From", kind: "text" }),
     cell(moved ? bytes(event.received) : "", {
       label: "Received",
-      className: "number",
+      kind: "number",
     }),
-    cell(moved ? bytes(event.sent) : "", {
-      label: "Sent",
-      className: "number",
-    }),
-    cell(clock(event.time), { className: "number" }),
-    ...(withUser ? [cell("")] : []), // below the button that folds
+    cell(moved ? bytes(event.sent) : "", { label: "Sent", kind: "number" }),
+    cell(clock(event.time), { label: "Time", kind: "number" }),
+    ...(withUser ? [cell("", { kind: "tools" })] : []), // below the fold button
   );
 }
 
@@ -642,24 +579,22 @@ function eventGroupRow(key, list) {
   const row = tableRow(
     cell(
       "",
-      { label: "User" },
+      { label: "User", kind: "main" },
       name,
-      element("small", {
-        textContent: counted(list.length, "event"),
-      }),
+      element("small", { textContent: counted(list.length, "event") }),
     ),
-    cell(""),
-    cell(""),
+    cell("", { kind: "text" }),
+    cell("", { kind: "text" }),
     cell(moved.length ? bytes(add(({ received }) => received)) : "", {
       label: "Received",
-      className: "number",
+      kind: "number",
     }),
     cell(moved.length ? bytes(add(({ sent }) => sent)) : "", {
       label: "Sent",
-      className: "number",
+      kind: "number",
     }),
-    cell(clock(list[0].time), { className: "number" }),
-    cell("", {}, fold),
+    cell(clock(list[0].time), { label: "Time", kind: "number" }),
+    cell("", { kind: "tools" }, fold),
   );
   row.className = "group";
   row.key = key;
@@ -669,21 +604,18 @@ function eventGroupRow(key, list) {
 function showEvents() {
   const section = $("#activity");
   showSection(section, state.events.length > 0);
-  const byGroup = new Map();
-  for (const event of state.events) {
-    const key = groupOf(event);
-    byGroup.set(key, [...(byGroup.get(key) ?? []), event]);
-  }
+  const grouped = byGroup(state.events, groupOf);
   for (const key of foldedEvents) {
-    if (!byGroup.has(key)) foldedEvents.delete(key);
+    if (!grouped.has(key)) foldedEvents.delete(key);
   }
-  const shown = [];
-  for (const [key, list] of byGroup) {
-    shown.push(eventGroupRow(key, list));
-    if (!foldedEvents.has(key)) {
-      shown.push(...list.map((event) => eventRow(event)));
-    }
-  }
+  showOrder(section, eventOrder);
+  const shown = groupedRows(grouped, {
+    orders: EVENT_ORDERS,
+    sorting: eventOrder,
+    folded: foldedEvents,
+    rowsOf: (event) => [eventRow(event)],
+    groupRow: (key, list) => eventGroupRow(key, list),
+  });
   const body = $("tbody", section);
   // The rows are new, so the focus has to go to the same place in the new ones.
   const focused = document.activeElement;
@@ -1192,11 +1124,10 @@ const userPage = setUpUser({
   element,
   setText,
   ifChanged,
-  cell,
-  tableRow,
   showSection,
   setUpDays,
   eventRow,
+  describe,
   disconnectButton,
   monogram,
   bytes,

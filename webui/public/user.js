@@ -1,7 +1,15 @@
+import {
+  arrange,
+  cell,
+  showOrder,
+  sortable,
+  sorted,
+  tableRow,
+} from "./table.js";
+
 /** The page of one user; `tools` are the functions of app.js it uses. */
 export function setUpUser(tools) {
-  const { $, api, element, setText, ifChanged, cell, tableRow, showSection } =
-    tools;
+  const { $, api, element, setText, ifChanged, showSection } = tools;
   const { bytes, duration, clock, counted, withoutPort, target } = tools;
   const page = $("#user");
   const rows = new Map(); // by connection, so that a focused button stays focused
@@ -11,6 +19,29 @@ export function setUpUser(tools) {
   let latest = 0; // counts the requests for it
 
   const showDays = tools.setUpDays($("#user-days"), () => days);
+
+  /** How this page's two tables can be sorted, and how they are now. */
+  const CONNECTION_ORDERS = {
+    time: { name: "Connection time", of: (c) => c.started },
+    to: { name: "To", text: (c) => c.host || c.ip },
+    from: { name: "From", text: (c) => c.client },
+    down: { name: "Down", of: (c) => c.received },
+    up: { name: "Up", of: (c) => c.sent },
+  };
+  const EVENT_ORDERS = {
+    time: { name: "Time", of: (e) => e.time },
+    what: { name: "What happened", text: (e) => tools.describe(e).textContent },
+    from: { name: "From", text: (e) => e.client },
+    received: { name: "Received", of: (e) => e.received ?? 0 },
+    sent: { name: "Sent", of: (e) => e.sent ?? 0 },
+  };
+  // The newest first in both, as they came before they could be sorted.
+  const connectionOrder = { by: "time", up: false };
+  const eventOrder = { by: "time", up: false };
+  sortable($("#user-connections"), CONNECTION_ORDERS, connectionOrder, () =>
+    show(),
+  );
+  sortable($("#user-activity"), EVENT_ORDERS, eventOrder, () => show());
 
   function forget() {
     latest += 1;
@@ -52,21 +83,24 @@ export function setUpUser(tools) {
         rows.delete(id);
       }
     }
-    // They come oldest first, and the newest goes on top.
     for (const connection of connections) {
       let row = rows.get(connection.id);
       if (!row) {
-        const number = (label) => cell("", { label, className: "number" });
+        const number = (label) => cell("", { label, kind: "number" });
         row = tableRow(
-          cell("", {}, element("span"), element("small")),
-          cell(withoutPort(connection.client), { label: "From" }),
+          cell(
+            "",
+            { label: "To", kind: "main" },
+            element("span"),
+            element("small"),
+          ),
+          cell(withoutPort(connection.client), { label: "From", kind: "text" }),
           number("Connection time"),
           number("Down"),
           number("Up"),
-          cell("", {}, tools.disconnectButton(connection)),
+          cell("", { kind: "tools" }, tools.disconnectButton(connection)),
         );
         rows.set(connection.id, row);
-        $("tbody", section).prepend(row);
       }
       const { host, ip, sent, received, started } = connection;
       const [to, , time, down, up] = row.cells;
@@ -76,6 +110,13 @@ export function setUpUser(tools) {
       setText(down, bytes(received));
       setText(up, bytes(sent));
     }
+    showOrder(section, connectionOrder);
+    arrange(
+      $("tbody", section),
+      sorted(connections, CONNECTION_ORDERS, connectionOrder).map(({ id }) =>
+        rows.get(id),
+      ),
+    );
   }
 
   function showTotals(usage, all) {
@@ -178,11 +219,14 @@ export function setUpUser(tools) {
     if (usage) load(usage);
     showConnections(connections, state.now);
     showDays();
-    ifChanged("user-events", events, () => {
-      const section = $("#user-activity");
+    const section = $("#user-activity");
+    ifChanged("user-events", [events, eventOrder.by, eventOrder.up], () => {
       showSection(section, events.length > 0);
+      showOrder(section, eventOrder);
       $("tbody", section).replaceChildren(
-        ...events.map((event) => tools.eventRow(event, { withUser: false })),
+        ...sorted(events, EVENT_ORDERS, eventOrder).map((event) =>
+          tools.eventRow(event, { withUser: false }),
+        ),
       );
     });
     showTotals(usage ?? { opened: 0, sent: 0, received: 0 }, state.usage);

@@ -496,14 +496,22 @@ dialog,
     border-radius: var(--round);
 }
 
-/* The two tables. Where one gets too narrow for columns, whatever the size of
-   the screen, each row becomes a small block of its own. */
+/* The tables. Every one of them is built the same way: a wide first column,
+   columns of text that may hold a long address, columns of figures, and a
+   last one for a button. Where a table gets too narrow for columns, whatever
+   the size of the screen, each row becomes a small block of its own. */
 
 .lists section {
     container-type: inline-size;
 }
+/* A table never makes its card wider than the column it stands in. */
+.lists section,
+.panel section {
+    min-width: 0;
+}
 table {
     width: 100%;
+    max-width: 100%;
     border-collapse: collapse;
 }
 th {
@@ -511,6 +519,7 @@ th {
     font-size: 0.875rem;
     color: var(--text-muted);
     text-align: left;
+    padding-top: 0;
 }
 th,
 td {
@@ -518,24 +527,25 @@ td {
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
 }
-td:first-child {
-    width: 40%;
+/* Long words, such as an address or the name of a host, break instead of
+   pushing the table out of its card. */
+.main,
+.text {
     white-space: normal;
     overflow-wrap: anywhere;
 }
-td:nth-child(2),
-td:nth-child(3) {
-    white-space: normal;
-    overflow-wrap: anywhere;
+.main {
+    width: 35%;
+    min-width: 8rem;
 }
-td:nth-child(2) {
+.text {
     min-width: 5.5rem;
 }
-td:nth-child(3) {
-    min-width: 10.5rem;
+.number {
+    text-align: right;
 }
-th {
-    padding-top: 0;
+td.tools {
+    width: 0;
 }
 th:last-child,
 td:last-child {
@@ -545,11 +555,21 @@ tbody tr:last-child td {
     border-bottom: 0;
     padding-bottom: 0;
 }
-.number {
-    text-align: right;
+/* Two lines in a cell: the address, and below it the name or the user. */
+td.main span,
+td.main small,
+td.text span,
+td.text small {
+    display: block;
 }
-td:last-child:has(button) {
-    width: 0;
+td small {
+    font-size: 0.875rem;
+    color: var(--text-muted);
+}
+/* An address is easier to read whole, so only the line below it breaks. */
+td.main span,
+td.text span {
+    overflow-wrap: normal;
 }
 
 /* Sorting. The headings are buttons wide enough to keep their arrow in view;
@@ -590,7 +610,10 @@ th[aria-sort]:not([aria-sort="none"]) button.sort {
     color: var(--text-muted);
 }
 .sorter label {
-    display: inline;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
     white-space: nowrap;
 }
 @container (max-width: 45rem) {
@@ -603,74 +626,21 @@ th[aria-sort]:not([aria-sort="none"]) button.sort {
     font-style: italic;
 }
 
-/* The connections table: two lines in each of the first two columns, and a
-   second row below each connection with everything else about it. */
-
-#connections td:first-child,
-#connections td:nth-child(2) {
-    white-space: normal;
-    overflow-wrap: anywhere;
-}
-#connections td:first-child {
-    width: 11rem;
-    min-width: 9rem;
-}
-/* An address is easier to read whole, so only the name below it breaks. */
-#connections td:first-child span,
-#connections td:nth-child(2) span {
-    overflow-wrap: normal;
-}
-#connections td:nth-child(2) {
-    width: 30%;
-    min-width: 0;
-}
-#connections td span,
-#connections td small {
-    display: block;
-}
-#connections td small {
-    font-size: 0.875rem;
-    color: var(--text-muted);
-}
-/* What happened needs room, now that a fold button shares the row, and the
-   addresses below From are narrower than the connections table's names. */
-#activity td:first-child {
-    width: 45%;
-    padding-right: 0.5rem;
-}
-#activity td:nth-child(2) {
-    min-width: 5.5rem; /* so that Anonymous fits */
-    padding-right: 0.5rem;
-    font-size: 0.875rem;
-}
-#activity td:nth-child(3) {
-    min-width: 8rem;
-}
-
 /* A user's row, with their connections indented under it. */
-#connections tr.group td,
-#activity tr.group td {
+tr.group td {
     font-weight: 600;
 }
-#activity tr.group td small {
-    display: block;
-}
-#connections tr.group td small,
-#activity tr.group td small {
+tr.group td small {
     font-weight: 400;
-    color: var(--text-muted);
 }
-#connections tbody tr:not(.group, .details) td:first-child,
-#activity tbody tr:not(.group) td:first-child {
+tbody:has(tr.group) tr:not(.group, .details) td.main {
     padding-left: 1.1rem;
 }
 @container (max-width: 45rem) {
-    #connections tbody tr:not(.group, .details),
-    #activity tbody tr:not(.group) {
+    tbody:has(tr.group) tr:not(.group, .details) {
         padding-left: 1.1rem;
     }
-    #connections tbody tr:not(.group, .details) td:first-child,
-    #activity tbody tr:not(.group) td:first-child {
+    tbody:has(tr.group) tr:not(.group, .details) td.main {
         padding-left: 0;
     }
 }
@@ -742,74 +712,56 @@ tr.details button {
         border: 0;
         color: var(--text-muted);
     }
-    tbody td:nth-child(n) {
+    tbody td {
         min-width: 0;
     }
     tbody td:empty {
         display: none;
     }
-    tbody td:first-child {
+    /* The wide column and the ones that may hold an address take a line of
+       their own; the figures sit side by side under them. */
+    tbody td.main,
+    tbody td.text {
         flex: 1 0 100%;
         width: auto;
+    }
+    tbody td.main {
         font-weight: 600;
     }
-    tbody td:first-child:not(.bad, .warn) {
+    tbody td.main:not(.bad, .warn) {
         color: var(--text);
     }
     tbody td[data-label]::before {
         content: attr(data-label) " ";
     }
-    #connections td {
-        padding-right: 0;
+    /* The first column is the row's own title, so it needs no column name. */
+    tbody td.main[data-label]::before {
+        content: none;
     }
-    #connections tbody tr:not(.details) {
-        padding-right: 7.5rem;
-    }
-    #connections tbody tr:not(.details) td:last-child {
-        position: absolute;
-        right: 0;
-        top: 50%;
-        translate: 0 -50%;
-        width: auto;
-    }
-    /* The fold button goes beside the group's lines, as Details does. */
-    #activity tbody tr.group {
-        padding-right: 5.5rem;
-    }
-    #activity tbody tr.group td:last-child {
-        position: absolute;
-        right: 0;
-        top: 50%;
-        translate: 0 -50%;
-        width: auto;
-    }
-    /* The program and the destination each take a line of their own. */
-    #connections tbody td:first-child,
-    #connections tbody td:nth-child(2) {
-        flex: 1 0 100%;
-        width: auto;
-    }
-    #connections tbody td:first-child {
-        font-weight: 400;
-        color: var(--text-muted);
-    }
-    #connections tbody td:first-child span,
-    #connections tbody td:first-child small {
+    tbody td.main span,
+    tbody td.main small,
+    tbody td.text span,
+    tbody td.text small {
         display: inline;
     }
     /* Side by side on one line, so they need a gap between them. */
-    #connections tbody td:first-child small {
+    tbody td.main small,
+    tbody td.text small {
         margin-left: 0.4rem;
     }
-    #connections tbody tr.group td:first-child {
-        color: var(--text);
-        font-weight: 600;
+    /* The button of a row, beside its lines rather than under them. */
+    tbody tr:not(.details):has(td.tools button) {
+        padding-right: 7.5rem;
     }
-    #connections tbody td:nth-child(2) span {
-        font-weight: 600;
-        color: var(--text);
+    tbody td.tools {
+        position: absolute;
+        right: 0;
+        top: 50%;
+        translate: 0 -50%;
+        width: auto;
+        padding-right: 0;
     }
-    #connections tbody tr.details {
+    tbody tr.details {
         display: block;
         padding: 0 0 0.8rem;
     }
