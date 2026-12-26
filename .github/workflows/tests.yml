@@ -44,6 +44,14 @@ jobs:
       - run: sed 's/^UI_PASSWORD=/&not-used-by-this-test/' .env.example >.env
       - run: sudo ./tests/wireguard.sh
 
+  update:
+    name: Update and roll back
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tests/update.sh
+
   scripts:
     name: Shell scripts
     runs-on: ubuntu-latest
