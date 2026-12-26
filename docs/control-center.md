@@ -48,7 +48,8 @@ computer, and what the box's log means if it does not show up.
    CONTROL_CENTER_JOIN_CODE=s4mb2-...
    ```
 
-   The control center listens on port 7443. Without that line, the box tries 443.
+   The control center listens on port 7443. Without that line, the box tries 443. Which
+   address goes in the first line depends on [the way the box takes](#ways-to-the-control-center).
 
 3. `docker compose logs proxy` now says `control center: joined`. The code is used up, so
    you can delete it from `.env`.
@@ -72,17 +73,22 @@ code.
 makes its own key and gets its own code. If several boxes shared one, whoever opened one
 box could pose as all of them. The key is in the volume `data`, in `control-center/`.
 
-## HTTPS or WireGuard
+## Ways to the control center
 
-| | HTTPS | WireGuard |
-| --- | --- | --- |
-| **The control center** | is open to the internet | can be reached through the tunnel only |
-| **On the box** | nothing more to install | a tunnel, set up once as root |
-| **`CONTROL_CENTER_HOST`** | its domain | its address in the tunnel |
+| | HTTPS | WireGuard | SSH |
+| --- | --- | --- | --- |
+| **Pick it if** | you want the least to set up | you can install it on the box | the box gets out no other way |
+| **Open on the control center** | TCP 7443, closed until you open it | UDP 51820, which does not answer strangers | TCP 2222, or nothing more with an SSH tunnel you already have |
+| **On the box** | nothing more to install | a tunnel, set up once as root | a service that keeps the login open, set up once as root |
+| **`CONTROL_CENTER_HOST`** | its domain or public address | its address in the tunnel, `10.77.0.1` | `172.17.0.1`, or `127.0.0.1` with plain Python |
 
-Mutual TLS is the same in both. WireGuard goes around it and does not replace it.
+These are the usual ports and addresses. If you changed them on the control center, the command
+from **Add box** has yours. Mutual TLS is the same in all of them. The tunnels go around it and
+do not replace it.
 
-For WireGuard, install it on the box (`apt install wireguard-tools nftables`), then:
+### WireGuard
+
+Install it on the box (`apt install wireguard-tools nftables`), then:
 
 ```sh
 sudo ./deploy/wireguard.sh    # shows the box's public key, for the control center
@@ -102,6 +108,32 @@ To remove the tunnel and its key, run `sudo ./deploy/wireguard.sh --remove`.
 With `PRIVATE_NETWORK=allow`, programs that use the proxy can reach the tunnel's other end
 too. They get no further than its login or certificate check, but `block`, the default, is
 better.
+
+### SSH
+
+**Add box** in the control center has the commands for this. `172.17.0.1` is the usual address of
+the box itself, as its containers see it. The box's end of the SSH login waits there, on port
+7443. If the box has `ufw` on, let the proxy's container reach it:
+
+```sh
+sudo ufw allow proto tcp from 172.16.0.0/12 to 172.17.0.1 port 7443
+```
+
+The control center's guide has more on
+[SSH](https://github.com/elpyxyz/socks4myboxes/blob/main/docs/connectivity.md#ssh) and on
+[a tunnel of your own](https://github.com/elpyxyz/socks4myboxes/blob/main/docs/connectivity.md#my-own-ssh-tunnel).
+
+## Update both sides
+
+**Update the control center first, then the boxes within a few days.** A box that has joined
+stays joined.
+
+| | What happens until you update the other one |
+| --- | --- |
+| **Older box**, last updated on December 26, 2026 or before | It cannot renew its certificate, or join with a new code. From 20 days after its last certificate it reports less often and takes no orders. After 30 days it needs a new join code. |
+| **Older control center** | The box refuses its orders and its join codes, and cannot renew its certificate either. |
+
+On a box in Docker, run [`./deploy/update.sh`](docker.md#update).
 
 ## Let the control center change things
 
@@ -133,8 +165,8 @@ The control center can then do these four things, and nothing else:
 - **It cannot change settings**, so it cannot open the proxy to more machines, let programs into
   your network, or allow itself more.
 - **The box takes only signed orders**, that are for this box and new. The part of the control
-  center that is open to the internet passes them on, but cannot make any up. Update the control
-  center before the box: from an older one, the box refuses every order.
+  center that is open to the internet passes them on, but cannot make any up. An older control
+  center does not sign them, so [update it first](#update-both-sides).
 - **The clocks have to be right.** If those of the box and the control center are more than 5
   minutes apart, the box refuses orders and says so.
 - **The box checks every order again**, and writes each one to its log:
