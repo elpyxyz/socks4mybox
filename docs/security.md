@@ -43,7 +43,8 @@ key. With `CONTROL_CENTER_REPORT=totals` it gets numbers for the whole box only.
 
 - **Both sides prove who they are** (mutual TLS 1.3). The box trusts only the authority from
   its join code, not those that browsers trust.
-- **Every box has a key of its own,** which it makes itself and replaces with each renewal.
+- **Every box has a key of its own,** which it makes itself and replaces with each renewal. Only
+  who has the old key can renew, and the join code never leaves the box.
 - **The control center can only watch, unless you allow more on the box,** on its settings page
   or with `CONTROL_CENTER_ORDERS=allow`. It can then end connections, and add, change and remove
   users. It can never change settings or run anything. The box checks every order itself, and

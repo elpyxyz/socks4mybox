@@ -9,6 +9,7 @@ website. To try it by hand, which prints a join code and then every report:
 import asyncio
 import contextlib
 import hashlib
+import hmac
 import ipaddress
 import json
 import secrets
@@ -85,6 +86,17 @@ class Authority:
         path.write_text(path.read_text() + certificate)
         return path
 
+    def check(self, signed):
+        """Which box signed this, and what it says."""
+        path = self.folder / "signer.pem"
+        said = openssl(
+            *("cms", "-verify", "-inform", "PEM", "-binary", "-purpose", "sslclient"),
+            *("-CAfile", self._pem, "-no-CApath", "-no-CAstore", "-signer", path),
+            given=signed,
+        )
+        name = openssl("x509", "-noout", "-subject", "-nameopt", "RFC2253", "-in", path)
+        return name.strip().removeprefix("subject=CN=").rpartition("-")[0], said
+
     def sign_order(self, box, order, usage="emailProtection", **more):
         """``more`` replaces what is signed, such as the time."""
         path = self.folder / "orders.pem"
@@ -107,7 +119,7 @@ class ControlCenter:
     def __init__(self, folder, host="127.0.0.1"):
         self.authority = Authority(folder)
         self.certificate = self.authority.server_certificate(host)
-        self.codes = {}  # which box a secret is for, and the request it was used with
+        self.codes = {}  # by box: its secret, and the request that was used with it
         self.removed = set()
         self.reports = []  # (box, report)
         self.asked = []  # every path
@@ -116,12 +128,10 @@ class ControlCenter:
         self.port = 0
 
     def add_box(self, name):
-        """Return its join code."""
-        secret = secrets.token_urlsafe(32)
-        if name.startswith("box-"):
-            secret = f"{name}-{secret}"  # so that the box knows, too
-        self.codes[secret] = (name, None)
-        return f"s4mb1-{self.authority.fingerprint}-{secret}"
+        """Return a new join code. ``name`` has to be like "box-1"."""
+        secret = f"{name}-{secrets.token_urlsafe(32)}"
+        self.codes[name] = (secret, None)
+        return f"s4mb2-{self.authority.fingerprint}-{secret}"
 
     async def start(self, host="127.0.0.1", port=0):
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -144,7 +154,7 @@ class ControlCenter:
             body = await reader.readexactly(length)
             certificate = writer.get_extra_info("peercert")
             subject = certificate["subject"] if certificate else ()
-            # Certificates are called "home-1": the box, and which of its certificates.
+            # Certificates are called "box-1-1": the box, and which of its certificates.
             box = dict(part[0] for part in subject).get("commonName", "").rpartition("-")[0]
             self.asked.append(path)
             status, answer = self._answer(method, path, box, body)
@@ -157,11 +167,14 @@ class ControlCenter:
         if (method, path) == ("GET", "/v1/ca"):
             return 200, self.authority.pem
         if (method, path) == ("POST", "/v1/join"):
-            name, used_with = self.codes.get(data["secret"], (None, None))
-            if not name or used_with not in (None, data["request"]):
+            name, request = data["box"], data["request"]
+            secret, used_with = self.codes.get(name, ("", None))
+            key = hashlib.sha256(secret.encode()).hexdigest().encode()
+            proof = hmac.new(key, request.encode(), hashlib.sha256).hexdigest()
+            if data["proof"] != proof or used_with not in (None, request):
                 return 403, ""
-            self.codes[data["secret"]] = name, data["request"]
-            return 200, self._sign(data["request"], name)
+            self.codes[name] = secret, request
+            return 200, self._sign(request, name)
         if not box:
             return 401, ""
         if box in self.removed:
@@ -173,7 +186,8 @@ class ControlCenter:
             orders, self.orders = self.orders, []
             return 200, json.dumps({"orders": orders})
         if (method, path) == ("POST", "/v1/renew"):
-            return 200, self._sign(data["request"], box)
+            signer, request = self.authority.check(data["signed"])
+            return (200, self._sign(request, box)) if signer == box else (403, "")
         return 404, ""
 
     def _sign(self, request, name):
@@ -186,7 +200,7 @@ class ControlCenter:
             }
         )
 
-    def order(self, number, box="home", **order):
+    def order(self, number, box="box-1", **order):
         """One for ``self.orders``."""
         return {"id": number, "signed": self.authority.sign_order(box, order)}
 

@@ -217,7 +217,8 @@ class Agent:
         if time.time() >= self._identity.renew_from:
             # With a new key, so that a stolen one stops working too.
             key = await asyncio.to_thread(NewKey.make)
-            answer = await _ask(address, tls, "POST", "/v1/renew", {"request": key.request})
+            signed = await asyncio.to_thread(self._identity.sign, key.request)
+            answer = await _ask(address, tls, "POST", "/v1/renew", {"signed": signed})
             self._identity = await asyncio.to_thread(
                 self._keys.renew, self._identity, key, _certificate(answer)
             )
@@ -230,13 +231,9 @@ class Agent:
             # Kept for the next try: if only the answer got lost, the control center can
             # tell by the key that it is the same box again.
             self._new_key = await asyncio.to_thread(NewKey.make)
-        answer = await _ask(
-            address,
-            trusting(authority),
-            "POST",
-            "/v1/join",
-            {"secret": code.secret, "request": self._new_key.request},
-        )
+        request = self._new_key.request
+        joining = {"box": code.box, "request": request, "proof": code.prove(request)}
+        answer = await _ask(address, trusting(authority), "POST", "/v1/join", joining)
         identity = await asyncio.to_thread(
             self._keys.save, code, authority, self._new_key, _certificate(answer)
         )
