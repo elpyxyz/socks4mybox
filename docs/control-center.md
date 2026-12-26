@@ -165,7 +165,7 @@ user by day.
 
 ```json
 {
-  "report": "all", "version": "0.1.0", "started": 1798223162, "needs_login": true, "local": false,
+  "report": "all", "version": "0.2.0", "started": 1798223162, "needs_login": true, "local": false,
   "opened": 340, "open": 1, "sent": 1048576, "received": 73400320, "user_count": 2,
   "orders": "allow", "done": [{"id": 7, "error": ""}],
 
