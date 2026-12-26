@@ -1,16 +1,20 @@
 """What a control center can change on a box, and what it cannot."""
 
 import asyncio
+import os
 import tempfile
+import time
 from unittest import mock
 
 from socks4mybox import agent
 from socks4mybox.agent import Agent
 from socks4mybox.control import ControlServer
 from socks4mybox.database import Database
+from socks4mybox.identity import IdentityError, NewKey
 from socks4mybox.orders import Orders
 from socks4mybox.passwords import hash_password
 from socks4mybox.settings import Settings
+from tests.control_center import DAY, Authority, openssl, sign
 from tests.test_agent import AgentTestCase
 from tests.test_server import ServerTestCase, ipv4_request
 
@@ -141,8 +145,8 @@ class AskingTests(AgentTestCase):
         with mock.patch.object(agent, "ASK_SECONDS", 0.05):
             await self.until(lambda: "/v1/orders" in self.center.asked)
             self.center.orders = [
-                {"id": 7, "action": "remove_user", "user": "alice"},
-                {"id": 8, "action": "remove_user", "user": "alice"},
+                self.center.order(7, action="remove_user", user="alice"),
+                self.center.order(8, action="remove_user", user="alice"),
             ]
             await self.until(lambda: len(self.center.reports) == 2)
             report = self.center.reports[1][1]
@@ -153,12 +157,30 @@ class AskingTests(AgentTestCase):
                 [{"id": 7, "error": ""}, {"id": 8, "error": "There is no user “alice”."}],
             )
             # Said once only.
-            self.center.orders = [{"id": 9, "action": "nothing"}]
+            self.center.orders = [self.center.order(9, action="nothing")]
             await self.until(lambda: len(self.center.reports) == 3)
             self.assertEqual([done["id"] for done in self.center.reports[2][1]["done"]], [9])
 
+    async def test_an_order_without_a_signature_is_refused(self):
+        await self.start("allow")
+        with (
+            mock.patch.object(agent, "ASK_SECONDS", 0.05),
+            self.assertLogs("socks4mybox.agent", "WARNING"),
+        ):
+            # Whoever took over the way in could add an order, or change a signed one.
+            changed = self.center.order(8, action="nothing") | {
+                "action": "remove_user",
+                "user": "alice",
+            }
+            self.center.orders = [{"id": 7, "action": "remove_user", "user": "alice"}, changed]
+            await self.until(lambda: len(self.center.reports) == 2)
+        done = self.center.reports[1][1]["done"]
+        self.assertIn("only signed orders", done[0]["error"])
+        self.assertEqual([one["id"] for one in done], [7, 8])
+        self.assertEqual(self.proxy.user_names, {"alice"})
+
     async def test_it_does_not_even_ask_unless_allowed(self):
-        self.center.orders = [{"id": 7, "action": "remove_user", "user": "alice"}]
+        self.center.orders = [self.center.order(7, action="remove_user", user="alice")]
         with mock.patch.object(agent, "NOTICE_SECONDS", 0.01):
             await self.start("refuse")
             await asyncio.sleep(0.2)
@@ -196,3 +218,138 @@ class AskingTests(AgentTestCase):
                 await self.until(lambda: len(self.center.reports) > before + 1)
         self.assertEqual(self.proxy.user_names, {"alice"})
 
+
+class SignatureTests(AgentTestCase):
+    """Which orders the box believes to be from the control center."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.identity = (await self.join())._identity
+        self.authority = self.center.authority
+
+    def refused(self, signed, why):
+        with self.assertRaisesRegex(IdentityError, why):
+            self.identity.open_order(signed)
+
+    def sign(self, box="home", **more):
+        return self.authority.sign_order(box, {"action": "nothing"}, **more)
+
+    async def test_an_order_from_the_control_center(self):
+        order = self.identity.open_order(self.sign(user="Žofie “x”"))
+        self.assertEqual((order["action"], order["user"]), ("nothing", "Žofie “x”"))
+
+    async def test_without_a_signature(self):
+        for nothing in (None, {"action": "nothing"}, 7):
+            self.refused(nothing, "only signed orders")
+        for nonsense in ("", "nonsense", self.sign().replace("M", "N", 3)):
+            with self.assertLogs("socks4mybox.identity", "WARNING"):
+                self.refused(nonsense, "signature of this order is wrong")
+
+    async def test_signed_by_somebody_else(self):
+        wrong = "signature of this order is wrong"
+        order = {"box": "home", "time": time.time(), "action": "nothing"}
+        (box,) = self.keys.glob("*/box.pem")
+        other = Authority(self.folder / "other")
+        with self.assertLogs("socks4mybox.identity", "WARNING"):
+            # What the way in has: the server's key, and what boxes have: their own.
+            self.refused(sign(self.authority.server_certificate("127.0.0.1"), order), wrong)
+            self.refused(sign(box, order), wrong)
+            self.refused(self.sign(usage="clientAuth"), wrong)
+            self.refused(other.sign_order("home", {"action": "nothing"}), wrong)
+
+    async def test_the_authorities_of_the_system_do_not_count(self):
+        other = Authority(self.folder / "other")
+        signed = other.sign_order("home", {"action": "nothing"})
+        folder = self.folder / "system"
+        folder.mkdir()
+        name = openssl("x509", "-noout", "-hash", "-in", other.folder / "ca.pem").strip()
+        (folder / f"{name}.0").write_text(other.pem)
+        trusted = {"SSL_CERT_DIR": str(folder), "SSL_CERT_FILE": str(other.folder / "ca.pem")}
+        with mock.patch.dict(os.environ, trusted):
+            # This is how openssl would take it.
+            message = self.folder / "message"
+            message.write_text(signed)
+            openssl("cms", "-verify", "-inform", "PEM", "-in", message)
+            with self.assertLogs("socks4mybox.identity", "WARNING"):
+                self.refused(signed, "signature of this order is wrong")
+
+    async def test_for_another_box(self):
+        self.refused(self.sign("office"), "for another box")
+
+    async def test_the_same_one_twice_or_after_a_newer_one(self):
+        first, second = self.sign(), self.sign()
+        self.identity.open_order(second)
+        for old in (second, first):
+            self.refused(old, "came twice, or after a newer one")
+        # After a restart too.
+        self.identity = self.agent()._keys.load("")
+        self.refused(second, "came twice")
+        self.identity.open_order(self.sign())
+
+    async def test_too_old_or_from_the_future(self):
+        for seconds in (-400, 400, float("nan"), float("inf")):
+            self.refused(self.sign(time=time.time() + seconds), "too old")
+        self.identity.open_order(self.sign(time=time.time() - 200))
+        self.identity.open_order(self.sign(time=time.time() + 200))
+
+    async def test_with_a_wrong_clock(self):
+        # The key is certified from now on, as in the real control center.
+        with mock.patch.object(self.authority, "sign", self.sign_from_now):
+            signed = self.sign()
+        now = time.time()
+        for seconds in (-(2 * DAY), -3600, -310, 310, 3600, 2 * DAY):
+            with mock.patch("socks4mybox.identity.time.time", return_value=now + seconds):
+                self.refused(signed, "clocks of the box")
+        self.identity.open_order(signed)
+
+    def sign_from_now(self, *arguments):
+        return Authority.sign(self.authority, *arguments, begins=0)
+
+    async def test_when_the_box_cannot_check_or_store_it(self):
+        signed = self.sign()
+        with mock.patch.dict(os.environ, {"PATH": ""}):
+            self.refused(signed, "openssl")
+        with self.assertLogs("socks4mybox.identity", "ERROR"):
+            with mock.patch("socks4mybox.identity._replace", side_effect=OSError("disk full")):
+                self.refused(self.sign(), "cannot store")
+            (self.identity.folder / "order").write_text("")
+            self.refused(self.sign(), "cannot store")
+
+    async def test_a_new_code_does_not_let_the_last_order_in_again(self):
+        signed = self.sign()
+        self.identity.open_order(signed)
+        self.identity = (await self.join())._identity
+        self.refused(signed, "came twice")
+
+    async def test_joining_makes_it_the_box_that_the_code_is_for(self):
+        # Whoever took over the way in can ask for a certificate for any box.
+        signs = self.center._sign
+        joining = self.agent(self.center.add_box("box-1"))
+        with mock.patch.object(
+            self.center, "_sign", lambda request, _name: signs(request, "box-2")
+        ):
+            with self.assertRaisesRegex(IdentityError, "another box"):
+                await joining._report(self.address)
+        await joining._report(self.address)
+        self.assertEqual(joining._identity.box, "box-1")
+
+    async def test_certificates_have_to_be_from_the_same_authority_and_for_a_box(self):
+        other, key = Authority(self.folder / "other"), NewKey.make()
+        for authority, usage in ((other, "clientAuth"), (self.authority, "serverAuth")):
+            certificate = authority.sign(key.request, "home-1", f"extendedKeyUsage={usage}\n")
+            with self.assertRaisesRegex(IdentityError, "does not work"):
+                self.agent()._keys.renew(self.identity, key, certificate)
+
+    async def test_without_the_box_or_the_time(self):
+        for box, given in (("home", "now"), ("home", None), (None, time.time()), (7, 7)):
+            self.refused(self.sign(box, time=given), "does not say")
+
+    async def test_it_never_becomes_another_box(self):
+        # Then it would take the orders for that one.
+        key = NewKey.make()
+        certificate = self.authority.sign(
+            key.request, "office-1", "extendedKeyUsage=clientAuth\n"
+        )
+        with self.assertRaisesRegex(IdentityError, "another box"):
+            self.agent()._keys.renew(self.identity, key, certificate)
+        self.assertEqual(self.agent()._keys.load("").box, "home")

@@ -61,7 +61,7 @@ SOCKS4MYBOX_JOIN_CODE=s4mb1-... ./deploy/run-python.sh \
     --control-center-keys ~/.socks4mybox
 ```
 
-It needs the `openssl` command, which the Docker image has.
+It needs the `openssl` command, version 3 or later, which the Docker image has.
 
 To stop reporting, empty `CONTROL_CENTER_HOST`. To make a box a new one, set another join
 code.
@@ -132,11 +132,16 @@ The control center can then do these four things, and nothing else:
 
 - **It cannot change settings**, so it cannot open the proxy to more machines, let programs into
   your network, or allow itself more.
+- **The box takes only signed orders**, that are for this box and new. The part of the control
+  center that is open to the internet passes them on, but cannot make any up. Update the control
+  center before the box: from an older one, the box refuses every order.
+- **The clocks have to be right.** If those of the box and the control center are more than 5
+  minutes apart, the box refuses orders and says so.
 - **The box checks every order again**, and writes each one to its log:
   `docker compose logs proxy | grep "control center"`.
 - **Passwords arrive as a hash**, the same as the box stores. The box never learns the password
   until that user logs in.
-- **Whoever took over the control center could give themselves a login** to the proxy. That is
+- **Whoever took over the whole control center could give themselves a login** to the proxy. That is
   the price of managing users there, so allow it only where you need it.
 
 With plain Python and a users file, only `disconnect` works.
@@ -230,7 +235,9 @@ redirects, and tries again after 2 minutes, then 4, up to 15.
 `request` is a certificate request (PKCS #10) and `certificate` the certificate, both PEM.
 
 The **join code** is `s4mb1-<fingerprint>-<secret>`: the SHA-256 of the CA certificate (DER)
-in lowercase hex, and 22 to 128 characters of `A-Za-z0-9_-`.
+in lowercase hex, and 22 to 128 characters of `A-Za-z0-9_-`. Start the secret with the name of
+the box, as in `box-12-<random>`. The box then takes no certificate for another box, whose
+orders it would follow. Without the name it cannot check that when it joins.
 
 **Orders.** A box asks for them only while its settings allow them, between two reports. Hold
 back the answer until there is an order, for up to 25 seconds, so that orders arrive at once.
@@ -238,18 +245,33 @@ After orders the box reports at once, with what came of each one in `done`.
 
 ```json
 {"orders": [
-  {"id": 7, "action": "disconnect", "connection": 340, "started": 1798223162},
-  {"id": 8, "action": "add_user", "user": "carol", "hash": "scrypt$16384$8$1$<salt>$<hash>"},
-  {"id": 9, "action": "change_password", "user": "bob", "hash": "scrypt$16384$8$1$<salt>$<hash>"},
-  {"id": 10, "action": "remove_user", "user": "bob"}
+  {"id": 7, "signed": "-----BEGIN CMS-----\n..."}
 ]}
 ```
 
-- `id` is a number of yours. `connection` and `started` are from the report, as the numbers of
+`signed` is a signed message (CMS, as PEM, with its content) that says one of these:
+
+```json
+{"box": "box-12", "time": 1798223162.25, "action": "disconnect", "connection": 340, "started": 1798223162}
+{"box": "box-12", "time": 1798223163.5, "action": "add_user", "user": "carol", "hash": "scrypt$16384$8$1$<salt>$<hash>"}
+{"box": "box-12", "time": 1798223164.75, "action": "change_password", "user": "bob", "hash": "scrypt$16384$8$1$<salt>$<hash>"}
+{"box": "box-12", "time": 1798223166.0, "action": "remove_user", "user": "bob"}
+```
+
+- `id` is a number of yours. The box counts nothing else outside of `signed`, and refuses an
+  order without it. Boxes from before signed orders look only at the same values beside `id`.
+- `box` is the name in the box's certificate, without the last number. `time` is when you
+  signed it, and has to be later than in the last order for that box. The box refuses what is
+  more than 5 minutes off.
+- Sign with a key that the authority certified for extended key usage `emailProtection` only,
+  which is what openssl wants for signed messages. Keep that key, and the way to get such a
+  certificate, away from the part that is open to the internet. `openssl cms -sign -binary
+  -nodetach -nosmimecap` makes the message.
+- `connection` and `started` are from the report, as the numbers of
   connections begin again when the proxy starts.
 - `hash` is scrypt with n 16384, r 8, p 1, a salt of 16 bytes and 64 bytes of output, in
   lowercase hex. A box takes no others.
-- At most 20 at once. Send each one **only once**, and none that is older than a minute: whoever
+- At most 20 at once, and 64 KB, which is enough for about 12. Send each one **only once**, and none that is older than a minute: whoever
   gave it has given up on it by then.
 - Boxes from before this do not ask, and their reports have no `orders`.
 
@@ -257,12 +279,14 @@ The control center must:
 
 1. **Have a certificate authority of its own**, used for nothing else. Its key signs every
    box in, so keep it away from the website if you can.
-2. **Keep box and server certificates apart.** Boxes get extended key usage `clientAuth`
-   only, the server `serverAuth` only. Otherwise a box could pose as the control center.
+2. **Keep the certificates apart.** Boxes get extended key usage `clientAuth` only, the server
+   `serverAuth` only, and keys for orders `emailProtection` only. Otherwise a box could pose as
+   the control center, or the server could give orders.
 3. **Name every address of the server** in its certificate (`subjectAltName`): the domain,
    and with WireGuard also the IP address in the tunnel.
 4. **Decide itself which box it is.** It puts its own id for the box in the certificate and
-   ignores the name in the request.
+   ignores the name in the request. The certificate's common name is the box and a number for
+   each of its certificates, such as `box-12-3`. A box takes no certificate for another box than the one in its join code, or than before.
 5. **Make secrets random (128 bits or more), short-lived and good for one key.** Store only
    their hash. The same secret with the same request again gets a certificate again, as the
    first answer may have got lost. With another request it is refused.

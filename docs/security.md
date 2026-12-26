@@ -46,9 +46,11 @@ key. With `CONTROL_CENTER_REPORT=totals` it gets numbers for the whole box only.
 - **Every box has a key of its own,** which it makes itself and replaces with each renewal.
 - **The control center can only watch, unless you allow more on the box,** on its settings page
   or with `CONTROL_CENTER_ORDERS=allow`. It can then end connections, and add, change and remove
-  users. It can never change settings or run anything. The box checks every order itself.
+  users. It can never change settings or run anything. The box checks every order itself, and
+  takes only those that are signed for it.
 - **Whoever took the control center over** would see what the users of every box do. On boxes
-  that allow orders, they could also give themselves a login to the proxy.
+  that allow orders, they could also give themselves a login to the proxy. For that they need
+  more than the part that is open to the internet, which cannot sign orders.
 - **A copy of the volume `data` is a copy of the key.** Remove the box in the control center
   if one gets lost. The web UI's export does not have the key.
 

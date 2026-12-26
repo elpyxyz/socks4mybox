@@ -10,27 +10,41 @@ The files are in a folder named after the join code they came from:
 
     <keys>/<part of the code's hash>/ca.pem    the control center's authority
     <keys>/<part of the code's hash>/box.pem   the private key, then its certificate
+    <keys>/<part of the code's hash>/order     when the last order was given
 """
 
 import hashlib
+import json
 import logging
 import os
 import re
 import shutil
 import ssl
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 log = logging.getLogger(__name__)
 
 OPENSSL_TIMEOUT = 10
+# How old an order can be, and how far the control center's clock can be from this one.
+ORDER_SECONDS = 5 * 60
 
 _JOIN_CODE = re.compile(r"s4mb1-([0-9a-f]{64})-([A-Za-z0-9_-]{22,128})")
+_BOX = re.compile(r"(box-[0-9]+)-")
+_CLOCKS = (
+    "This order is too old, or the clocks of the box and of the control center are more "
+    "than 5 minutes apart."
+)
 
 
 class IdentityError(Exception):
     """Something is wrong with a code, key or certificate."""
+
+
+class NoOpenssl(IdentityError):
+    """It is missing, or did not finish. That says nothing about what it was asked."""
 
 
 @dataclass(frozen=True, repr=False)  # no repr, so that no log shows the secret
@@ -44,6 +58,12 @@ class JoinCode:
         if not match:
             raise IdentityError("that is not a join code; copy all of it, from “s4mb1-” on")
         return cls(*match.groups())
+
+    @property
+    def box(self) -> str:
+        """Which box it is for, or "" in codes from an older control center."""
+        match = _BOX.match(self.secret)
+        return match[1] if match else ""
 
     def check_authority(self, pem: str) -> str:
         """Return the CA certificate if it is the one the code is for."""
@@ -84,6 +104,7 @@ class Identity:
     folder: Path
     begins: float
     ends: float
+    box: str  # what the control center calls this box, such as "box-12"
 
     @property
     def renew_from(self) -> float:
@@ -95,6 +116,57 @@ class Identity:
         context = trusting((self.folder / "ca.pem").read_text())
         context.load_cert_chain(self.folder / "box.pem")
         return context
+
+    def open_order(self, signed: object) -> dict:
+        """Return what an order says, or raise IdentityError, worded for the website.
+
+        The part of the control center that sends orders is open to the internet, and could
+        be taken over. So only the signature counts, which is made in another part. This
+        box takes an order only if it is signed for this box, new, and newer than the last.
+        """
+        if not isinstance(signed, str):
+            raise IdentityError("This box takes only signed orders. Update the control center.")
+        now = time.time()
+        try:
+            # The authority certifies only the key for orders for this purpose, and not those
+            # of boxes or of the server. No other authority counts, such as the system's.
+            order = json.loads(
+                _openssl(
+                    *("cms", "-verify", "-inform", "PEM", "-binary"),
+                    *("-CAfile", str(self.folder / "ca.pem"), "-no-CApath", "-no-CAstore"),
+                    *("-purpose", "smimesign", "-attime", str(int(now + ORDER_SECONDS))),
+                    given=signed,
+                )
+            )
+        except NoOpenssl:
+            raise
+        except (IdentityError, ValueError, RecursionError) as error:
+            # The key is certified for a day from the moment of the order.
+            if "certificate is not yet valid" in str(error) or "has expired" in str(error):
+                raise IdentityError(_CLOCKS) from None
+            log.warning("control center: an order with a wrong signature: %s", error)
+            raise IdentityError("The signature of this order is wrong.") from None
+        match order:
+            case {"box": str(box), "time": float(given) | int(given)}:
+                pass
+            case _:
+                raise IdentityError("This order does not say which box it is for, and when.")
+        if box != self.box:
+            raise IdentityError("This order is for another box.")
+        if not abs(now - given) <= ORDER_SECONDS:
+            raise IdentityError(_CLOCKS)
+        last = self.folder / "order"
+        try:
+            if last.exists() and given <= float(last.read_text()):
+                raise IdentityError("This order came twice, or after a newer one.")
+            # Before it is carried out: better never than twice.
+            _replace(last, repr(given))
+        except (OSError, ValueError) as error:
+            log.error("control center: %s: %s", last, error)
+            raise IdentityError(
+                "The box cannot store when the last order came. See its log."
+            ) from None
+        return order
 
 
 def trusting(authority: str) -> ssl.SSLContext:
@@ -131,52 +203,75 @@ class KeyFolder:
             folders = sorted(self._path.glob("*/"))
         for folder in folders:
             if (folder / "box.pem").exists():
-                return Identity(folder, *_dates(folder / "box.pem"))
+                return Identity(folder, *_read(folder / "box.pem"))
         return None
 
     def save(self, code: JoinCode, authority: str, key: NewKey, certificate: str) -> Identity:
-        """Keep what joining led to, and forget who this box was before."""
+        """Keep what joining led to, and forget who this box was before.
+
+        Raises IdentityError if the certificate is for another box than the code: it would
+        take the orders for that one.
+        """
         folder = self._path / _name(code)
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         _write(folder / "ca.pem", authority)
-        identity = self._save_key(folder, key, certificate)
+        identity = self._save_key(folder, key, certificate, code.box)
         for other in self._path.glob("*/"):
             if other != folder:
+                # Or it would take the last order again.
+                if (other / "order").exists():
+                    os.replace(other / "order", folder / "order")
                 shutil.rmtree(other)
         return identity
 
     def renew(self, identity: Identity, key: NewKey, certificate: str) -> Identity:
-        return self._save_key(identity.folder, key, certificate)
+        """Raises IdentityError if it is for another box, whose orders this one would take."""
+        return self._save_key(identity.folder, key, certificate, identity.box)
 
-    def _save_key(self, folder: Path, key: NewKey, certificate: str) -> Identity:
-        """Key and certificate share a file, so that they always change together."""
+    def _save_key(self, folder: Path, key: NewKey, certificate: str, box: str) -> Identity:
+        """Key and certificate share a file, so that they always change together.
+
+        ``box`` is which one it has to be for, or "" if that is not known.
+        """
         new = folder / "box.pem.new"
         _write(new, key.private + _block(certificate, "CERTIFICATE"))
         try:
             # Fails if the certificate is for another key.
             ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_cert_chain(new)
-            dates = _dates(new)
+            # From this authority, and for a box. Not its dates, as the clocks can differ.
+            _openssl(
+                *("verify", "-no-CApath", "-no-CAstore", "-no_check_time"),
+                *("-CAfile", str(folder / "ca.pem"), "-purpose", "sslclient", str(new)),
+            )
+            read = _read(new)
+            if box and read[2] != box:
+                raise IdentityError("it is for another box")
         except (ssl.SSLError, IdentityError) as error:
             new.unlink()
             raise IdentityError(
                 f"the control center sent a certificate that does not work: {error}"
             ) from error
         os.replace(new, folder / "box.pem")
-        return Identity(folder, *dates)
+        return Identity(folder, *read)
 
 
 def _name(code: JoinCode) -> str:
     return hashlib.sha256(f"{code.fingerprint}-{code.secret}".encode()).hexdigest()[:16]
 
 
-def _dates(path: Path) -> tuple[float, float]:
-    """From when until when the certificate in this file is valid."""
-    lines = _openssl("x509", "-noout", "-dates", "-in", str(path)).splitlines()
-    dates = dict(line.partition("=")[::2] for line in lines)
+def _read(path: Path) -> tuple[float, float, str]:
+    """From when until when the certificate in this file is valid, and for which box."""
+    lines = _openssl(
+        *("x509", "-noout", "-dates", "-subject", "-nameopt", "RFC2253", "-in", str(path))
+    ).splitlines()
+    says = dict(line.partition("=")[::2] for line in lines)
+    # Such as "CN=box-12-3" for the third certificate of box 12.
+    box = says.get("subject", "").strip().removeprefix("CN=").rpartition("-")[0]
     try:
-        return tuple(
-            float(ssl.cert_time_to_seconds(dates[name])) for name in ("notBefore", "notAfter")
+        begins, ends = (
+            float(ssl.cert_time_to_seconds(says[name])) for name in ("notBefore", "notAfter")
         )
+        return begins, ends, box
     except (KeyError, ValueError):
         raise IdentityError("the certificate has no dates") from None
 
@@ -190,6 +285,13 @@ def _write(path: Path, text: str) -> None:
         os.fsync(file.fileno())
 
 
+def _replace(path: Path, text: str) -> None:
+    """In one step, so that there is always the old or the new one."""
+    new = path.with_suffix(".new")
+    _write(new, text)
+    os.replace(new, path)
+
+
 def _block(text: str, label: str) -> str:
     """The first PEM block of this kind."""
     match = re.search(
@@ -201,20 +303,20 @@ def _block(text: str, label: str) -> str:
     return match[0] + "\n"
 
 
-def _openssl(*arguments: str) -> str:
+def _openssl(*arguments: str, given: str = "") -> str:
     """Python can use keys and certificates but not make or read them."""
     try:
         done = subprocess.run(
             ["openssl", *arguments],
-            stdin=subprocess.DEVNULL,
+            input=given,
             capture_output=True,
             text=True,
             timeout=OPENSSL_TIMEOUT,
         )
     except FileNotFoundError:
-        raise IdentityError("the “openssl” command is needed, but not installed") from None
+        raise NoOpenssl("the “openssl” command is needed, but not installed") from None
     except subprocess.TimeoutExpired:
-        raise IdentityError("the “openssl” command did not finish") from None
+        raise NoOpenssl("the “openssl” command did not finish") from None
     if done.returncode:
         raise IdentityError(f"openssl {arguments[0]} failed: {done.stderr.strip()}")
     return done.stdout

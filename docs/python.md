@@ -40,7 +40,7 @@ from outside, add it with `--udp-address` too.
 
 ## Report to a control center
 
-See [Control center](control-center.md#connect-a-box). It needs the `openssl` command.
+See [Control center](control-center.md#connect-a-box). It needs the `openssl` command, version 3 or later.
 
 ## Kerberos logins
 

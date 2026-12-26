@@ -22,9 +22,9 @@ from pathlib import Path
 DAY = 24 * 60 * 60
 
 
-def openssl(*arguments):
+def openssl(*arguments, given=""):
     done = subprocess.run(
-        ["openssl", *map(str, arguments)], capture_output=True, text=True
+        ["openssl", *map(str, arguments)], input=given, capture_output=True, text=True
     )
     if done.returncode:
         raise ValueError(done.stderr)
@@ -85,6 +85,23 @@ class Authority:
         path.write_text(path.read_text() + certificate)
         return path
 
+    def sign_order(self, box, order, usage="emailProtection", **more):
+        """``more`` replaces what is signed, such as the time."""
+        path = self.folder / "orders.pem"
+        request = new_key("orders", "-keyout", path)
+        certificate = self.sign(request, "orders", f"extendedKeyUsage={usage}\n")
+        path.write_text(path.read_text() + certificate)
+        return sign(path, {"box": box, "time": time.time()} | order | more)
+
+
+def sign(path, order):
+    """Sign with the key and the certificate in this file."""
+    return openssl(
+        *("cms", "-sign", "-binary", "-nodetach", "-md", "sha256", "-nosmimecap"),
+        *("-signer", path, "-outform", "PEM"),
+        given=json.dumps(order),
+    )
+
 
 class ControlCenter:
     def __init__(self, folder, host="127.0.0.1"):
@@ -101,6 +118,8 @@ class ControlCenter:
     def add_box(self, name):
         """Return its join code."""
         secret = secrets.token_urlsafe(32)
+        if name.startswith("box-"):
+            secret = f"{name}-{secret}"  # so that the box knows, too
         self.codes[secret] = (name, None)
         return f"s4mb1-{self.authority.fingerprint}-{secret}"
 
@@ -125,7 +144,8 @@ class ControlCenter:
             body = await reader.readexactly(length)
             certificate = writer.get_extra_info("peercert")
             subject = certificate["subject"] if certificate else ()
-            box = dict(part[0] for part in subject).get("commonName")
+            # Certificates are called "home-1": the box, and which of its certificates.
+            box = dict(part[0] for part in subject).get("commonName", "").rpartition("-")[0]
             self.asked.append(path)
             status, answer = self._answer(method, path, box, body)
             writer.write(f"HTTP/1.0 {status} -\r\n\r\n{answer}".encode())
@@ -142,7 +162,7 @@ class ControlCenter:
                 return 403, ""
             self.codes[data["secret"]] = name, data["request"]
             return 200, self._sign(data["request"], name)
-        if box is None:
+        if not box:
             return 401, ""
         if box in self.removed:
             return 403, ""
@@ -159,8 +179,16 @@ class ControlCenter:
     def _sign(self, request, name):
         extensions = "extendedKeyUsage=clientAuth\n"
         return json.dumps(
-            {"certificate": self.authority.sign(request, name, extensions, **self.lifetime)}
+            {
+                "certificate": self.authority.sign(
+                    request, f"{name}-1", extensions, **self.lifetime
+                )
+            }
         )
+
+    def order(self, number, box="home", **order):
+        """One for ``self.orders``."""
+        return {"id": number, "signed": self.authority.sign_order(box, order)}
 
 
 async def main(host, port):
