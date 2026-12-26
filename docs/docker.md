@@ -6,8 +6,8 @@
 
 This one script does everything. The first run creates `.env` with a random password for
 the web UI, and shows it. Open <http://localhost:8088> and log in with it. The proxy
-starts again by itself after a reboot. Run the script again to [update](#update) or after
-changing `.env`: it keeps your settings, users and data.
+starts again by itself after a reboot. Run the script again after changing `.env`: it
+keeps your settings, users and data. To get a newer version, see [Update](#update).
 
 It also starts a small helper container, so that the web UI can
 [change what needs a restart](#change-settings-from-the-web-ui).
@@ -20,7 +20,9 @@ the settings page.
 
 | Script in `deploy/` | What it does |
 | --- | --- |
-| `install.sh` | sets everything up, or updates it: runs `git pull`, builds and starts |
+| `install.sh` | sets everything up: runs `git pull`, builds and starts |
+| `update.sh` | gets the newest version, and goes back by itself if that does not start |
+| `rollback.sh` | goes back to the version before the last `update.sh` |
 | `build.sh` | builds the images, without touching what is running |
 | `run.sh` | starts everything, or restarts what a new build or `.env` changed |
 | `restart.sh` | restarts everything, which ends all open connections |
@@ -118,16 +120,45 @@ web UI only, not for the proxy.
 ## Update
 
 ```sh
-./deploy/install.sh
+./deploy/update.sh
 ```
 
-This gets the newest version with `git pull`, then builds and starts it. It keeps `.env`
-and all data.
+This gets the newest version with `git pull` and builds it while the old one keeps
+running. Then it starts the new one, which ends all open connections. It keeps `.env` and
+all data.
 
-If `git pull` fails, the script stops, and the proxy keeps running as it was. This happens
-without internet, or when you changed a file that the update changes too. Commit or undo
-your change and run the script again. To install the files as they are now, without
-updating, run `./deploy/install.sh --without-pull`.
+| If this fails | Then |
+| --- | --- |
+| `git pull` or the build | the old version keeps running, without a restart |
+| the start of the new version | the old version is started again |
+
+Either way the script ends with a status other than 0. `git pull` fails without internet,
+or when you changed a file that the update changes too. Then commit or undo your change
+and run the script again.
+
+`install.sh` updates too, but cannot go back. To install the files as they are now,
+without updating, run `./deploy/install.sh --without-pull`.
+
+### Go back
+
+If the new version starts but does not work for you:
+
+```sh
+./deploy/rollback.sh
+```
+
+This also ends all open connections. It goes back one update, not more, and only one made
+with `update.sh`. It needs no internet, unless you removed the old images, for example
+with `docker image prune -a`. `update.sh` then gets the newest version again.
+
+Users, settings and traffic stay as they are now, with one exception: if the update
+changed the format of the database, the old version cannot read it. The script then brings
+back the copy from before the update and tells you so. What changed since is then only in
+`/data/undone-update.db` in the proxy's container.
+
+Both copies, `before-update.db` and `undone-update.db`, are in the same volume as the
+database and hold the same private data, also about users you removed since. Each stays
+until the next one replaces it.
 
 ## Run it from CI
 
