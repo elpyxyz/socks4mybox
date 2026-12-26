@@ -96,6 +96,9 @@ connections in it. A firewall rule drops those from the control center, so whoev
 over could not get at the box's ports that way. If you set the tunnel up before there was
 this rule, run the second command again. Do so too after reloading a firewall of your own
 with `nft flush ruleset`, as that removes the rule.
+
+To remove the tunnel and its key, run `sudo ./deploy/wireguard.sh --remove`.
+
 With `PRIVATE_NETWORK=allow`, programs that use the proxy can reach the tunnel's other end
 too. They get no further than its login or certificate check, but `block`, the default, is
 better.

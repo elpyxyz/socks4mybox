@@ -7,6 +7,8 @@
 Options go to the proxy, such as `--port 1081`. To list them all, run
 `./deploy/run-python.sh --help`.
 
+To update, press Ctrl+C, run `git pull` and start it again.
+
 ## Users
 
 To require a login, make a file called `users.txt` in the main folder of the code, with
@@ -17,7 +19,9 @@ passwords with fewer than 12 characters:
 chmod 600 users.txt
 ```
 
-The script uses the file if it is there.
+The script uses the file if it is there. Every program then needs a login. While the
+proxy listens on this machine only, `--anonymous local` lets programs in without one too.
+After changing the file, start the proxy again.
 
 ## Let other machines use the proxy
 
@@ -28,10 +32,15 @@ firewall (1080 for TCP, the others for UDP), and run:
 ./deploy/run-python.sh --host 0.0.0.0 --udp-ports 20000-20099
 ```
 
-Without logins, the proxy refuses to listen beyond this machine.
+Without logins, the proxy refuses to listen beyond this machine. `--allow-anonymous` turns
+that off and makes it an open proxy: whoever finds it can use your internet connection.
 
 Behind a router, add its public IP address with `--block-networks`. If programs connect
 from outside, add it with `--udp-address` too.
+
+## Report to a control center
+
+See [Control center](control-center.md#connect-a-box). It needs the `openssl` command.
 
 ## Kerberos logins
 

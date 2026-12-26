@@ -55,10 +55,12 @@ key. With `CONTROL_CENTER_REPORT=totals` it gets numbers for the whole box only.
 ## Limits
 
 - After 10 wrong passwords in a minute from one address, that user is blocked from there
-  for up to a minute. If the password has 16 or more characters it takes 100, so it is
-  harder for others to lock you out.
+  for up to a minute. If the password tried has 16 or more characters, at least 10 of them
+  different, it takes 100, so it is harder for others to lock you out. The web UI's login
+  has the same limit.
 - A user can have 500 connections open, and all users together 750.
-- With Docker, each container may use up to 512 MB of memory.
+- With Docker, the proxy and the web server may each use up to 512 MB of memory, and the
+  helper 256 MB.
 
 With Docker, you can change these on the web UI's settings page, except the memory of
-the web server's container. More than 750 connections need more memory.
+the web server and the helper. More than 750 connections need more memory.

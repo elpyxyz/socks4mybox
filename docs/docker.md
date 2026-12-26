@@ -16,6 +16,16 @@ Programs on this machine need no login, also when there are users. A user is for
 programs apart. To have every program log in, choose that under **Use without a login** on
 the settings page.
 
+## What the web UI shows
+
+| Page | What is on it |
+| --- | --- |
+| Dashboard | traffic now and in the last 30 days, open connections, recent activity, users, and what to type into a program |
+| A user, by clicking the name | their connections, activity, addresses and traffic in the last year |
+| Settings | everything under [Settings](#settings) that the web UI can change, the limits, and [exports](#back-up) |
+
+On a phone, the dashboard is split into tabs. A login lasts 12 hours.
+
 ## Start, stop and restart
 
 | Script in `deploy/` | What it does |
@@ -95,10 +105,11 @@ or from elsewhere run `ssh -L 8088:localhost:8088 you@your-machine` first. If yo
 
 Read [Security](security.md) first.
 
-1. Add a user in the web UI. Every program then needs a login, also on this machine,
-   unless you choose **From any machine** under **Use without a login**. That makes it an
-   open proxy: whoever finds it can use your internet connection.
-2. On the settings page, set the proxy's address to `0.0.0.0` and restart.
+1. Add a user in the web UI.
+2. On the settings page, set the proxy's address to `0.0.0.0` and restart. Every program
+   then needs a login, also on this machine, unless you choose **From any machine** under
+   **Use without a login**. That makes it an open proxy: whoever finds it can use your
+   internet connection.
 3. Let `SOCKS_PORT` (TCP) and `UDP_PORTS` (UDP) through the firewall.
 4. If the machine or its router has a public IP address, put it in `BLOCK_NETWORKS`.
    Docker hides it from the proxy, so programs could otherwise use it to get behind your

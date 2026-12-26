@@ -1,0 +1,86 @@
+# Development
+
+## How the parts fit together
+
+```mermaid
+flowchart LR
+    P[Programs] -->|SOCKS5| S
+    B[Browser] -->|HTTP or HTTPS| C
+    subgraph Docker
+        C[caddy<br>serves the web UI] -->|Unix socket| S[proxy<br>Python]
+        S --- D[(volume data<br>users, traffic, key)]
+        H[helper<br>no network] -->|asks for changes| S
+    end
+    H -->|Docker's socket| E[Docker and .env]
+    S -->|TCP and UDP| I[Internet]
+    S -.->|mutual TLS, if set up| M[Control center]
+```
+
+With plain Python there is only the proxy.
+
+| In `socks4mybox/` | |
+| --- | --- |
+| `server.py`, `protocol.py` | the SOCKS5 server and its messages |
+| `udp.py`, `udp_ports.py` | UDP |
+| `resolver.py`, `local.py` | looking up names, and keeping programs out of your network |
+| `users.py`, `passwords.py`, `gssapi_login.py` | logins |
+| `limits.py`, `settings.py` | limits, and the settings that need no restart |
+| `control.py`, `database.py`, `export.py`, `public_address.py` | what the web UI needs |
+| `restart.py` | changes that need a restart, which `deploy/apply-settings.sh` makes in the helper |
+| `agent.py`, `identity.py`, `orders.py` | the [control center](control-center.md): reports, keys, and what it may change |
+
+## Tests
+
+```sh
+python3 -m unittest
+```
+
+Tests whose tools are missing are skipped:
+
+| Tests | Need |
+| --- | --- |
+| Kerberos | the `gssapi` package and a Kerberos server (`krb5-kdc`, `krb5-admin-server` and `krb5-user` on Debian) |
+| Control center | the `openssl` command |
+| Install script | `git` |
+
+Two more need Docker:
+
+- `./tests/update.sh` updates and rolls back real installations, next to one that you
+  already have.
+- `sudo ./tests/wireguard.sh` has a box join a control center through WireGuard. **Run it
+  only on a machine to spare:** it changes `.env` and the running proxy, and at the end
+  removes the machine's own tunnel to a control center.
+
+GitHub runs all of these for every pull request. It also checks the shell scripts with
+`shellcheck`, builds the web UI, and opens a real website through the proxy.
+
+To try a control center by hand, run `python3 -m tests.control_center 127.0.0.1 8443`. It
+prints a join code, then every report.
+
+## The web UI
+
+It is written in React and TypeScript, styled with Tailwind, and built with Vite. Docker
+builds it for you. To work on it you need Node 26 and a running proxy with its web UI:
+
+```sh
+cd webui
+npm ci
+npm run dev      # the web UI, updated as you type; it uses the proxy behind localhost:8088
+npm test
+npm run build    # checks the types, then builds into dist/
+```
+
+| In `webui/src/` | |
+| --- | --- |
+| `pages/` | one file for each page |
+| `dashboard/`, `settings/` | the parts of those two pages |
+| `components/` | what several pages use, such as buttons, tables and charts |
+| `useProxy.ts`, `api.ts` | the calls to the proxy, whose side is `socks4mybox/control.py` |
+| `styles/` | the colors and sizes |
+
+If you change what is on a page, change `webui/public/sitemap.xml` too. The web UI's site
+map is drawn from it.
+
+Only React itself reaches the browser; the other packages are for building and testing.
+Their versions are exact and checked by hash. No package may run its own code while it is
+installed, and versions younger than a week are left out (see `webui/.npmrc`).
