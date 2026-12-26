@@ -31,15 +31,24 @@ sequenceDiagram
     B->>C: Renew, in good time and with a new key
 ```
 
+**[How the control center and a box connect](https://github.com/elpyxyz/socks4myboxes/blob/main/docs/connectivity.md)**
+explains the whole way with diagrams: HTTPS, WireGuard and SSH, the ports, ufw, both on one
+computer, and what the box's log means if it does not show up.
+
 ## Connect a box
+
+**Add box** in the control center shows one command that does all of this. By hand it is:
 
 1. Add the box in the control center, and copy its join code.
 2. In the box's `.env`, set these and run `./deploy/run.sh`:
 
    ```sh
    CONTROL_CENTER_HOST=control.example.com
+   CONTROL_CENTER_PORT=7443
    CONTROL_CENTER_JOIN_CODE=s4mb1-...
    ```
+
+   The control center listens on port 7443. Without that line, the box tries 443.
 
 3. `docker compose logs proxy` now says `control center: joined`. The code is used up, so
    you can delete it from `.env`.
@@ -48,7 +57,8 @@ With plain Python, the code goes in the environment, where other users cannot se
 
 ```sh
 SOCKS4MYBOX_JOIN_CODE=s4mb1-... ./deploy/run-python.sh \
-    --control-center-host control.example.com --control-center-keys ~/.socks4mybox
+    --control-center-host control.example.com --control-center-port 7443 \
+    --control-center-keys ~/.socks4mybox
 ```
 
 It needs the `openssl` command, which the Docker image has.
@@ -80,12 +90,12 @@ sudo ./deploy/wireguard.sh --address 10.77.0.2 --center-address 10.77.0.1 \
     --center-key '<its public key>' --center-endpoint control.example.com:51820
 ```
 
-Set `CONTROL_CENTER_HOST=10.77.0.1`, and go on with the join code as above. Only traffic to
-that one address uses the tunnel, and only the box can open connections in it. A firewall
-rule drops those from the control center, so whoever took it over could not get at the box's
-ports that way. If you set the tunnel up before there was this rule, run the second command
-again. Do so too after reloading a firewall of your own with `nft flush ruleset`, as that
-removes the rule.
+Set `CONTROL_CENTER_HOST=10.77.0.1` and `CONTROL_CENTER_PORT=7443`, and go on with the join
+code as above. Only traffic to that one address uses the tunnel, and only the box can open
+connections in it. A firewall rule drops those from the control center, so whoever took it
+over could not get at the box's ports that way. If you set the tunnel up before there was
+this rule, run the second command again. Do so too after reloading a firewall of your own
+with `nft flush ruleset`, as that removes the rule.
 
 To remove the tunnel and its key, run `sudo ./deploy/wireguard.sh --remove`.
 
