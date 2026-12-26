@@ -5,7 +5,9 @@ packages needed, the web UI in React.
 
 - TCP and UDP, over IPv4 and IPv6
 - Logins with a username and password, or Kerberos
-- A web UI to add users, watch traffic and end connections
+- A web UI to add users, watch traffic, end connections and change settings
+- Scripts to install, update and go back to the version before
+- Can report to a control center, a separate website for many proxies; off by default
 - Safe defaults: only this machine can use the proxy, and programs using it cannot
   reach your own network
 
@@ -32,12 +34,13 @@ curl --proxy socks5h://127.0.0.1:1080 https://example.com
 ```
 
 With Docker, the web UI is at <http://localhost:8088>. The first start shows its
-password and saves it in `.env`.
+password and saves it in `.env`. Later, `./deploy/update.sh` gets the newest version, and
+`./deploy/rollback.sh` goes back if you do not like it.
 
 ## Guides
 
-- [Docker](docs/docker.md): settings, access from other machines, HTTPS, updates and
-  backups
+- [Docker](docs/docker.md): the web UI, settings, access from other machines, HTTPS,
+  updates and backups
 - [Plain Python](docs/python.md): options, users and Kerberos
 - [Control center](docs/control-center.md): have many proxies report to one website
 - [Security](docs/security.md): **read this before you let other machines in.** SOCKS5
@@ -55,36 +58,9 @@ password and saves it in `.env`.
 
 ## Development
 
-Run the tests with `python3 -m unittest`. The Kerberos tests are skipped unless the
-`gssapi` package and a Kerberos server are installed (`krb5-kdc`, `krb5-admin-server`
-and `krb5-user` on Debian).
-
-The proxy is in `socks4mybox/` and the web UI in `webui/`.
-
-### The web UI
-
-It is written in React and TypeScript, styled with Tailwind, and built with Vite. Docker
-builds it for you. To work on it you need Node 26 and a running proxy with its web UI:
-
-```sh
-cd webui
-npm ci
-npm run dev      # the web UI, updated as you type; it uses the proxy behind localhost:8088
-npm test
-npm run build    # checks the types, then builds into dist/
-```
-
-| In `webui/src/` | |
-| --- | --- |
-| `pages/` | one file for each page |
-| `dashboard/`, `settings/` | the parts of those two pages |
-| `components/` | what several pages use, such as buttons, tables and charts |
-| `useProxy.ts`, `api.ts` | the calls to the proxy, whose side is `socks4mybox/control.py` |
-| `styles/` | the colors and sizes |
-
-Only React itself reaches the browser; the other packages are for building and testing.
-Their versions are exact and checked by hash. No package may run its own code while it is
-installed, and versions younger than a week are left out (see `webui/.npmrc`).
+The proxy is in `socks4mybox/`, the web UI in `webui/` and the scripts in `deploy/`. Run
+the tests with `python3 -m unittest`. [Development](docs/development.md) shows how the parts
+fit together, and how to work on the web UI.
 
 ## License
 
