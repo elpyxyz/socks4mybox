@@ -168,9 +168,18 @@ class Agent:
         for order in orders[:MOST_ORDERS]:
             if not isinstance(order, dict) or not isinstance(order.get("id"), int):
                 raise Refused("it sent an order without a number")
-            error = await self._orders.carry_out(order)
+            error = await self._carry_out(order.get("signed"))
             self._done.append({"id": order["id"], "error": error})
         return bool(orders)
+
+    async def _carry_out(self, signed: object) -> str:
+        """Return what went wrong, or ""."""
+        try:
+            order = await asyncio.to_thread(self._identity.open_order, signed)
+        except IdentityError as error:
+            log.warning("control center: refused an order: %s", error)
+            return str(error)
+        return await self._orders.carry_out(order)
 
     def _say(self, level: int, message: str, about: str = "reports") -> None:
         """Log it, unless it is what was said last about the same."""

@@ -2,6 +2,7 @@
 
 This file is the whole list. An order is one of a few fixed actions, never a command, and
 every value in it is checked here again: the control center could have been taken over.
+Whether it is from the control center at all is checked before, in identity.py.
 The settings themselves are not on the list, so it cannot allow itself more.
 """
 

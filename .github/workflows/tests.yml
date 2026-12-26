@@ -103,6 +103,8 @@ jobs:
           chmod -R go= .
           ./deploy/build.sh
           test ! -e .env
+      - name: The image's openssl checks the control center's orders
+        run: docker run --rm --user root -v "$PWD:/app:ro" --entrypoint python socks4mybox-proxy -m unittest tests.test_orders
       - name: Docker, with the service that older versions had
         run: |
           units=~/.config/systemd/user
