@@ -116,7 +116,7 @@ if [ ! -e .env ]; then
     echo "Created .env from .env.example."
 fi
 
-check_password
+need_env
 take_environment
 
 # Fill in the password only if .env has none. The last line counts, as in Compose.

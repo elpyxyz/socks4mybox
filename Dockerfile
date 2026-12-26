@@ -8,5 +8,7 @@ RUN apk add --no-cache openssl \
     && install -d -o socks -m 700 /data \
     && install -d -o socks -m 755 /run/socks4mybox
 COPY socks4mybox ./socks4mybox
+# With a strict umask, only the owner may read the files of the checkout.
+RUN chmod -R a+rX socks4mybox
 USER socks
 ENTRYPOINT ["python", "-m", "socks4mybox"]

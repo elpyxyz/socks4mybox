@@ -149,7 +149,7 @@ apply() {
 
     ask start "$request" || true
     say "restarting with${changes:- the same settings}"
-    if ! { { [ "$action" = wait ] || echo $$ >.applying; } && keep_old; }; then
+    if ! { { [ "$action" = wait ] || { rm -f .applying && echo $$ >.applying; }; } && keep_old; }; then
         say "cannot save a copy of .env, so nothing changes" >&2
         ask finish "$request" "The helper could not save a copy of .env, so nothing changed." || true
         return 1

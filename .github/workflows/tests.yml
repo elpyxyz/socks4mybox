@@ -90,8 +90,9 @@ jobs:
           sleep 2
           $FETCH socks5h://127.0.0.1:1081 https://example.com
           kill $!
-      - name: Build without a .env
+      - name: Build without a .env, from files that only their owner may read
         run: |
+          chmod -R go= .
           ./deploy/build.sh
           test ! -e .env
       - name: Docker, with the service that older versions had
@@ -174,6 +175,7 @@ jobs:
           test -n "$(docker compose ps -q helper)"
       - name: Stop, build, run and restart
         run: |
+          sudo ./deploy/stop.sh
           ./deploy/stop.sh
           test -z "$(docker compose ps -q)"
           ./deploy/build.sh
