@@ -84,10 +84,10 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("new script: --without-pull --without-helper", output)
 
     def test_keeps_changes_that_are_not_in_the_way(self):
-        (self.checkout / ".env.example").write_text("UI_PASSWORD=mine\n")
+        (self.checkout / ".env.example").write_text("UI_PASSWORD=mine-and-long\n")
         self.release("new")
         self.assertIn("building new", self.install()[1])
-        self.assertEqual((self.checkout / ".env.example").read_text(), "UI_PASSWORD=mine\n")
+        self.assertEqual((self.checkout / ".env.example").read_text(), "UI_PASSWORD=mine-and-long\n")
 
     def test_stops_when_it_cannot_update(self):
         build = self.checkout / "deploy" / "run.sh"
@@ -127,23 +127,37 @@ class UpdateTests(unittest.TestCase):
 
     def test_takes_settings_from_the_environment(self):
         env = self.checkout / ".env"
-        status, output = self.install(UI_PASSWORD="a$b\\c& #d", UI_DOMAIN="x.example")
+        status, output = self.install(UI_PASSWORD="a$b\\c& #d and more", UI_DOMAIN="x.example")
         self.assertEqual(status, 3, output)
-        self.assertEqual(env.read_text(), "UI_PASSWORD='a$b\\c& #d'\n")
+        self.assertEqual(env.read_text(), "UI_PASSWORD='a$b\\c& #d and more'\n")
         self.assertNotIn("a$b", output)
         self.assertEqual(env.stat().st_mode & 0o777, 0o600)
 
         self.install(UI_PASSWORD="")  # what a missing secret is in many CI systems
-        self.assertEqual(env.read_text(), "UI_PASSWORD='a$b\\c& #d'\n")
-        self.install(UI_PASSWORD="new")
-        self.assertEqual(env.read_text(), "UI_PASSWORD=new\n")
+        self.assertEqual(env.read_text(), "UI_PASSWORD='a$b\\c& #d and more'\n")
+        self.install(UI_PASSWORD="a-new-password")
+        self.assertEqual(env.read_text(), "UI_PASSWORD=a-new-password\n")
 
-        for bad in ("a'b", "a\nSOCKS_BIND=0.0.0.0"):
+        for bad in ("a'b", "a\nSOCKS_BIND=0.0.0.0", "eleven-long"):
             with self.subTest(bad):
                 status, output = self.install(UI_PASSWORD=bad)
                 self.assertEqual(status, 1, output)
                 self.assertNotIn(bad, output)
-                self.assertEqual(env.read_text(), "UI_PASSWORD=new\n")
+                self.assertEqual(env.read_text(), "UI_PASSWORD=a-new-password\n")
+
+    def test_stops_at_a_short_password(self):
+        env = self.checkout / ".env"
+        for line in ("UI_PASSWORD=eleven-long", "UI_PASSWORD='eleven-long' # mine"):
+            with self.subTest(line):
+                env.write_text(line + "\n")
+                status, output = self.install()
+                self.assertEqual(status, 1, output)
+                self.assertIn("at least 12", output)
+                self.assertNotIn("eleven-long", output)
+                self.assertNotIn("building", output)
+        # What this stands for, only Compose knows.
+        env.write_text("UI_PASSWORD=${PW}\n")
+        self.assertEqual(self.install()[0], 3)
 
     def test_removes_the_old_helper(self):
         jobs = self.folder / "jobs"

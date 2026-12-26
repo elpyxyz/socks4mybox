@@ -77,6 +77,7 @@ function SaveDialog({ name, onClosed }: { name: string | null; onClosed: () => v
         label="Password"
         name="password"
         ref={password}
+        minLength={12}
         maxLength={255}
         required
         {...LITERAL}
@@ -88,7 +89,7 @@ function SaveDialog({ name, onClosed }: { name: string | null; onClosed: () => v
         <CopyButton text={() => password.current?.value ?? ""}>Copy password</CopyButton>
       </div>
       <Note>
-        Copy the password before you save.{" "}
+        At least 12 characters. Copy the password before you save.{" "}
         {adding ? "It is not shown again." : "This user’s open connections end."}
       </Note>
     </Dialog>

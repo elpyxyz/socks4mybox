@@ -32,7 +32,7 @@ Change them on the web UI's settings page, or in `.env`, then run `./deploy/run.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `UI_PASSWORD` * | random | the web UI's password |
+| `UI_PASSWORD` * | random | the web UI's password, at least 12 characters |
 | `UI_DOMAIN` ** | none | a domain for the web UI, with HTTPS |
 | `UI_BIND`, `UI_PORT` ** | `127.0.0.1`, `8088` | where the web UI listens |
 | `SOCKS_BIND`, `SOCKS_PORT` ** | `127.0.0.1`, `1080` | where the proxy listens |

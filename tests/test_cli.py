@@ -91,7 +91,9 @@ class ArgumentTests(unittest.TestCase):
         web_ui = ["--control-socket", "x.sock", "--database", "x.db", "--host", "0.0.0.0"]
         with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: ""}):
             self.assert_rejected(*web_ui)
-        with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: "pw"}):
+        with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: "eleven-long"}):
+            self.assert_rejected(*web_ui)
+        with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: "long-enough!"}):
             self.assert_rejected("--control-socket", "x.sock", "--users-file", "x")
             self.assert_rejected("--database", "x.db")
             parse_args(web_ui)
@@ -116,7 +118,7 @@ class ArgumentTests(unittest.TestCase):
         self.assert_rejected("--anonymous", "never")
         self.assert_rejected("--anonymous", "yes")
         web_ui = ["--control-socket", "x.sock", "--database", "x.db"]
-        with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: "pw"}):
+        with mock.patch.dict(os.environ, {PASSWORD_VARIABLE: "long-enough!"}):
             self.assertEqual(parse_args(web_ui).settings.anonymous, "local")
             args = parse_args([*web_ui, "--anonymous", "never"])
             self.assertEqual(args.settings.anonymous, "never")

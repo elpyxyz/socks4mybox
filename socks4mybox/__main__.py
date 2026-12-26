@@ -8,7 +8,7 @@ import logging
 import os
 import signal
 import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from .agent import Agent
 from .control import ControlServer
@@ -16,6 +16,7 @@ from .database import Database, DatabaseError
 from .gssapi_login import GssapiLogin
 from .local import Network
 from .orders import Orders
+from .passwords import SHORTEST_PASSWORD
 from .restart import RestartRequests
 from .server import Socks5Server
 from .settings import (
@@ -231,6 +232,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         )
     if args.control_socket and not os.environ.get(PASSWORD_VARIABLE):
         parser.error(f"--control-socket needs a password in {PASSWORD_VARIABLE}")
+    if args.control_socket and len(os.environ[PASSWORD_VARIABLE]) < SHORTEST_PASSWORD:
+        parser.error(
+            f"the web UI's password needs at least {SHORTEST_PASSWORD} characters; with "
+            "Docker, it is UI_PASSWORD in .env"
+        )
 
     if args.control_center_host and not args.control_center_keys:
         parser.error("--control-center-host needs --control-center-keys")
@@ -272,12 +278,24 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     return args
 
 
+def _warn_of_short_passwords(users: Mapping[str, str]) -> None:
+    """Only a warning, so that programs that use such a login go on working."""
+    for name, password in users.items():
+        if len(password) < SHORTEST_PASSWORD:
+            logging.warning(
+                "the password of %r is easy to guess, as it has fewer than %d characters",
+                name,
+                SHORTEST_PASSWORD,
+            )
+
+
 def open_database(path: str, users_file: str | None) -> Database:
     """Open it, or create it with the users of the file, if there is one."""
 
     def first_users() -> dict[str, str]:
         users = read_users(users_file, missing_ok=True) if users_file else {}
         logging.info("creating %s with %d users", path, len(users))
+        _warn_of_short_passwords(users)
         return users
 
     database = Database(path, first_users)
@@ -376,6 +394,7 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(message)s",
     )
     logging.getLogger("asyncio").setLevel(logging.WARNING)
+    _warn_of_short_passwords(args.users or {})
     database = None
     try:
         if args.database:

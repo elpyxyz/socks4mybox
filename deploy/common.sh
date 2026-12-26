@@ -28,6 +28,29 @@ need_env() {
     [ -r .env ] && [ -w .env ] || fail "your user may not change .env. Run this script with sudo."
 }
 
+# The value of $1 in .env as Compose reads it: the last one, without quotes or comment.
+value_now() {
+    value=$(sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*//p" .env |
+        tail -n 1 | tr -d '\r')
+    case $value in
+    \"*\"*) value=${value#\"} && echo "${value%%\"*}" ;;
+    \'*\'*) value=${value#\'} && echo "${value%%\'*}" ;;
+    *) printf '%s\n' "$value" | sed -E 's/(^|[[:space:]]+)#.*//; s/[[:space:]]+$//' ;;
+    esac
+}
+
+# End if the web UI's password is too short. The proxy would refuse to start with it, so
+# say so while the old one still runs. One with a $ may stand for something else, which
+# only Compose knows.
+check_password() {
+    password=${UI_PASSWORD:-$(value_now UI_PASSWORD)}
+    case $password in
+    '' | *'$'*) return ;;
+    esac
+    [ "${#password}" -ge 12 ] || fail "UI_PASSWORD, the web UI's password, needs at least 12
+characters. Nothing was started or stopped. Make one with: openssl rand -hex 16"
+}
+
 # Write $1 to .env, in place, so that it keeps its owner and permissions.
 write_env() {
     printf '%s\n' "$1" >.env && [ "$(cat .env)" = "$1" ]
