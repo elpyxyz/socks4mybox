@@ -25,15 +25,16 @@ sequenceDiagram
     end
     opt If you allow orders on the box
         B->>C: Any orders?
-        C-->>B: Such as: remove user bob
+        C-->>B: Such as: remove user bob, signed
+        B->>B: Check the signature
         B->>C: Report, and what came of the order
     end
-    B->>C: Renew, in good time and with a new key
+    B->>C: After 20 days: renew, with a new key, signed with the old one
 ```
 
 **[How the control center and a box connect](https://github.com/elpyxyz/socks4myboxes/blob/main/docs/connectivity.md)**
-explains the whole way with diagrams: HTTPS, WireGuard and SSH, the ports, ufw, both on one
-computer, and what the box's log means if it does not show up.
+explains the whole way with diagrams: HTTPS, WireGuard and SSH, the ports, ufw, Cloudflare, both on
+one computer, and what the box's log means if it does not show up.
 
 ## Connect a box
 
@@ -278,12 +279,12 @@ After orders the box reports at once, with what came of each one in `done`.
   which is what openssl wants for signed messages. Keep that key, and the way to get such a
   certificate, away from the part that is open to the internet. `openssl cms -sign -binary
   -nodetach -nosmimecap` makes the message.
-- `connection` and `started` are from the report, as the numbers of
-  connections begin again when the proxy starts.
+- `connection` and `started` are from the report, as the numbers of connections begin again when the
+  proxy starts.
 - `hash` is scrypt with n 16384, r 8, p 1, a salt of 16 bytes and 64 bytes of output, in
   lowercase hex. A box takes no others.
-- At most 20 at once, and 64 KB, which is enough for about 12. Send each one **only once**, and none that is older than a minute: whoever
-  gave it has given up on it by then.
+- At most 20 at once, and 64 KB, which is enough for about 12. Send each one **only once**, and none
+  that is older than a minute: whoever gave it has given up on it by then.
 - Boxes from before this do not ask, and their reports have no `orders`.
 
 The control center must:
@@ -307,7 +308,8 @@ The control center must:
 7. **Keep certificates short**, such as 30 days. A box renews after two thirds of the time.
    One that was off for longer needs a new join code.
 8. **Treat reports as claims.** A box that was taken over can send anything. Even an honest
-   one passes on names that others chose, such as `host` and `target`. Show them as text, never as HTML.
+   one passes on names that others chose, such as `host` and `target`. Show them as text, never
+   as HTML.
 9. **Guard the reports.** They show who visited what. Ask for a second factor to log in,
    encrypt the database's disk and backups, delete `events` and `connections` after a set
    time, such as 30 days, and write none of it to the website's logs.
@@ -315,8 +317,10 @@ The control center must:
     check that. Hash one at once, and never store or log it. Delete the hash once the box
     has it. Keep a log of who ordered what.
 
-If a reverse proxy ends TLS in front of the control center, it must check the client
-certificate, and remove any header of the same name that a client sends.
+**Nothing in front of the control center may end TLS,** unless it has the control center's own
+certificate and checks those of the boxes. Such a proxy must also remove any header of the same name
+that a client sends. Cloudflare's normal proxy cannot do this, so boxes refuse it. See
+[the pros and cons](https://github.com/elpyxyz/socks4myboxes/blob/main/docs/connectivity.md#cloudflare-in-front-of-port-7443).
 
 Changing the authority means that every box has to join again.
 
