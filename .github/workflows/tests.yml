@@ -146,11 +146,11 @@ jobs:
           password=$(sed -n 's/^UI_PASSWORD=//p' .env)
           post() { curl -sS --fail -b jar -c jar --json "$2" "http://127.0.0.1:8088/api/$1"; }
           post login "{\"password\":\"$password\"}"
-          post users/save '{"name":"alice","password":"s3cret"}'
+          post users/save '{"name":"alice","password":"s3cret-s3cret"}'
           $FETCH socks5h://127.0.0.1:1090 https://example.com
-          $FETCH socks5h://alice:s3cret@127.0.0.1:1090 https://example.com
+          $FETCH socks5h://alice:s3cret-s3cret@127.0.0.1:1090 https://example.com
           post settings/save '{"anonymous":"never"}'
-          $FETCH socks5h://alice:s3cret@127.0.0.1:1090 https://example.com
+          $FETCH socks5h://alice:s3cret-s3cret@127.0.0.1:1090 https://example.com
           if curl -sS --max-time 20 -o /dev/null --proxy socks5h://127.0.0.1:1090 https://example.com; then
             echo "The proxy let in a program without a login."
             exit 1
