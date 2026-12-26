@@ -84,7 +84,7 @@ class AgentTests(AgentTestCase):
             report,
             {
                 "report": "all",
-                "version": "0.1.0",
+                "version": "0.2.0",
                 "open": 0,
                 "user_count": 1,
                 "opened": 3,
