@@ -19,11 +19,13 @@ need_docker() {
     docker compose version >/dev/null 2>&1 ||
         fail "Docker Compose is missing. See https://docs.docker.com/compose/install/"
     docker info >/dev/null 2>&1 ||
-        fail "cannot reach Docker. Start it, or run this script with sudo if your user may not use it."
+        fail "cannot reach Docker. Start it. Or, if your user may not use it, put sudo in front of
+the whole command, also before any settings: sudo UI_PORT=8089 ./deploy/install.sh"
 }
 
 need_env() {
     [ -e .env ] || fail "there is no .env. Run ./deploy/install.sh first."
+    [ -r .env ] && [ -w .env ] || fail "your user may not change .env. Run this script with sudo."
 }
 
 # Write $1 to .env, in place, so that it keeps its owner and permissions.
@@ -82,6 +84,7 @@ start() {
 # Stop the helper. If it is just applying a change, .stopped has it undo that and not
 # start anything.
 stop_helper() {
+    rm -f .stopped # it may be root's, from a run with sudo
     touch .stopped
     docker compose stop helper
 }
