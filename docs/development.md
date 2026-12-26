@@ -13,7 +13,7 @@ flowchart LR
     end
     H -->|Docker's socket| E[Docker and .env]
     S -->|TCP and UDP| I[Internet]
-    S -.->|mutual TLS, if set up| M[Control center]
+    S -.->|reports, mutual TLS, if set up| M[Control center]
 ```
 
 With plain Python there is only the proxy.
