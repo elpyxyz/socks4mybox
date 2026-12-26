@@ -103,17 +103,6 @@ recover() {
         say "the old settings did not start. See: docker compose logs" >&2
 }
 
-# The value of $1 in .env as Compose reads it: the last one, without quotes or comment.
-value_now() {
-    value=$(sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$1[[:space:]]*=[[:space:]]*//p" .env |
-        tail -n 1 | tr -d '\r')
-    case $value in
-    \"*\"*) value=${value#\"} && echo "${value%%\"*}" ;;
-    \'*\'*) value=${value#\'} && echo "${value%%\'*}" ;;
-    *) printf '%s\n' "$value" | sed -E 's/(^|[[:space:]]+)#.*//; s/[[:space:]]+$//' ;;
-    esac
-}
-
 is_port() {
     matches "$1" '[1-9][0-9]{0,4}' && [ "$1" -le 65535 ]
 }

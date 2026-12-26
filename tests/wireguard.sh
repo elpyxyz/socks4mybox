@@ -13,6 +13,7 @@ clean_up() {
     ip netns pids center | xargs -r kill
     ./deploy/wireguard.sh --remove
     ip netns delete center
+    [ -z "${server:-}" ] || kill "$server"
     rm -f "$output" "$center_key"
 }
 
@@ -49,8 +50,9 @@ for _ in $(seq 50); do
     [ -s "$output" ] && break
     sleep 0.2
 done
-sed -i '/^CONTROL_CENTER_/d' .env
+sed -i '/^CONTROL_CENTER_/d; /^SOCKS_BIND=/d' .env
 cat >>.env <<END
+SOCKS_BIND=0.0.0.0
 CONTROL_CENTER_HOST=10.77.0.1
 CONTROL_CENTER_PORT=8443
 CONTROL_CENTER_JOIN_CODE=$(head -n 1 "$output")
@@ -72,3 +74,20 @@ docker compose rm -sf proxy
 wait_for_reports 2
 grep '^box-1 ' "$output"
 wg show socks4mybox transfer
+
+# The control center cannot open connections to the box, neither to Docker's ports nor to
+# others. That they are open shows on the other network between the two.
+reaches() {
+    inside python3 -c 'import socket, sys
+socket.create_connection((sys.argv[1], int(sys.argv[2])), 2)' "$1" "$2" 2>/dev/null
+}
+python3 -m http.server 8765 >/dev/null 2>&1 &
+server=$!
+sleep 1
+for port in 1080 8765; do
+    reaches 198.51.100.1 "$port" || { echo "Port $port is not open, so this tests nothing."; exit 1; }
+    if reaches 10.77.0.2 "$port"; then
+        echo "The control center reached port $port of the box through the tunnel."
+        exit 1
+    fi
+done

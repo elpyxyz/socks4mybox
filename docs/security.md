@@ -4,7 +4,8 @@
 
 - **SOCKS5 encrypts nothing, not even the login.** Across a network you do not trust,
   use the proxy through a VPN or an SSH tunnel.
-- **Use long random passwords,** such as those the web UI suggests.
+- **Use long random passwords,** such as those the web UI suggests. New ones need at least
+  12 characters. Logins from before that rule go on working, so change short ones.
 - **UDP carries no login.** The proxy tells your program from others by its address, so
   do not open the UDP ports to people who share an address with you.
 

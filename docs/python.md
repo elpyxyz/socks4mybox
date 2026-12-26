@@ -10,7 +10,8 @@ Options go to the proxy, such as `--port 1081`. To list them all, run
 ## Users
 
 To require a login, make a file called `users.txt` in the main folder of the code, with
-one `username:password` per line, and let only yourself read it:
+one `username:password` per line, and let only yourself read it. The proxy warns you of
+passwords with fewer than 12 characters:
 
 ```sh
 chmod 600 users.txt

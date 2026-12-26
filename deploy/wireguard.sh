@@ -7,7 +7,9 @@
 #       --center-endpoint control.example.com:51820
 #
 # The control center gives you the four values of the second one. Then use its address in
-# the tunnel as CONTROL_CENTER_HOST. Only traffic to that address goes through the tunnel.
+# the tunnel as CONTROL_CENTER_HOST. Only traffic to that address goes through the tunnel,
+# and only the box can open connections in it: a firewall rule drops those that the control
+# center opens, in case somebody takes it over.
 # To remove it: sudo ./deploy/wireguard.sh --remove
 set -eu
 
@@ -17,6 +19,11 @@ name=socks4mybox
 folder=/etc/wireguard
 key=$folder/$name.key
 config=$folder/$name.conf
+# The firewall rule has a table of its own, so it gets along with other firewalls. It comes
+# before Docker's rules, which would let connections to its ports through.
+table="inet ${name}_tunnel"
+rule="table $table { chain incoming { type filter hook prerouting priority -150; \
+iifname \"%i\" ct state != { established, related } drop; }; }"
 
 # These end up in a file that root runs commands from, so nothing else may get in.
 check() {
@@ -59,6 +66,8 @@ done
 [ "$(id -u)" = 0 ] || fail "run it with sudo"
 command -v wg-quick >/dev/null ||
     fail "WireGuard is not installed. On Debian and Ubuntu: apt install wireguard-tools"
+[ "$remove" ] || command -v nft >/dev/null ||
+    fail "nftables is not installed. On Debian and Ubuntu: apt install nftables"
 
 if [ "$remove" ]; then
     stop
@@ -92,6 +101,10 @@ cat >"$config" <<END
 [Interface]
 PrivateKey = $(cat "$key")
 Address = $address
+# In place before the tunnel is up. If it fails, there is no tunnel. It first removes what
+# a crash may have left.
+PreUp = nft 'table $table {}; delete table $table; $rule'
+PostDown = nft delete table $table
 
 [Peer]
 PublicKey = $center_key

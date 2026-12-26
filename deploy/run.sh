@@ -7,5 +7,6 @@ cd "$(dirname "$0")/.."
 
 need_docker
 need_env
+check_password
 docker compose build
 start_all || start_failed start

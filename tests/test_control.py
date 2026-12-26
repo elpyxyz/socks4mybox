@@ -171,7 +171,7 @@ class ControlTests(ControlTestCase):
 
     async def test_changes_sent_at_once_are_made_one_after_the_other(self):
         await self.log_in()
-        new = {"name": "bob", "password": "pw"}
+        new = {"name": "bob", "password": "bob-password"}
         answers = await asyncio.gather(*(self.call("users/save", new) for _ in range(5)))
         self.assertEqual(sorted(status for status, _, _ in answers), [200] + [409] * 4)
 
@@ -287,10 +287,10 @@ class ControlTests(ControlTestCase):
 
     async def test_added_user_works_at_once_and_is_saved(self):
         await self.log_in()
-        user = {"name": "bob", "password": "a:b c"}
+        user = {"name": "bob", "password": "a:b c d e f g"}
         self.assertEqual((await self.call("users/save", user))[0], 200)
-        self.assertTrue((await self.socks_login(self.proxy, "bob", "a:b c"))[1])
-        self.assertTrue(self.database.users()["bob"].matches(b"a:b c"))
+        self.assertTrue((await self.socks_login(self.proxy, "bob", "a:b c d e f g"))[1])
+        self.assertTrue(self.database.users()["bob"].matches(b"a:b c d e f g"))
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
         # Adding is not changing, so an existing user is safe from a typo.
         self.assertEqual((await self.call("users/save", user))[0], 409)
@@ -298,11 +298,11 @@ class ControlTests(ControlTestCase):
     async def test_new_password_ends_old_connections(self):
         await self.log_in()
         stream = await self.open_connection(await self.start_echo())
-        user = {"name": "alice", "password": "new", "replace": True}
+        user = {"name": "alice", "password": "new-password", "replace": True}
         self.assertEqual((await self.call("users/save", user))[0], 200)
         await self.assert_closed(stream)
         self.assertFalse((await self.socks_login(self.proxy, "alice", "s3cret"))[1])
-        self.assertTrue((await self.socks_login(self.proxy, "alice", "new"))[1])
+        self.assertTrue((await self.socks_login(self.proxy, "alice", "new-password"))[1])
 
     async def test_removed_user_is_out(self):
         await self.log_in()
@@ -332,7 +332,7 @@ class ControlTests(ControlTestCase):
         waiting = await self.dial(self.proxy)
         self.assertEqual(await self.exchange(waiting, NO_AUTH_HELLO, 2), b"\x05\x00")
         # Another user changes nothing for those without a login.
-        user = {"name": "bob", "password": "pw"}
+        user = {"name": "bob", "password": "bob-password"}
         self.assertEqual((await self.call("users/save", user))[0], 200)
         users = [connection["user"] for connection in (await self.state())["connections"]]
         self.assertEqual(sorted(users, key=str), sorted([None, "alice"], key=str))
@@ -347,7 +347,7 @@ class ControlTests(ControlTestCase):
         named[1].close()
         stream = await self.dial(self.proxy)
         self.assertEqual(await self.exchange(stream, NO_AUTH_HELLO, 2), b"\x05\xff")
-        self.assertTrue((await self.socks_login(self.proxy, "bob", "pw"))[1])
+        self.assertTrue((await self.socks_login(self.proxy, "bob", "bob-password"))[1])
 
     async def test_other_machines_need_a_login_unless_told_otherwise(self):
         await self.log_in()
@@ -369,7 +369,7 @@ class ControlTests(ControlTestCase):
         self.database._db.execute("PRAGMA query_only = ON")
         for path, data in (
             ("users/remove", {"name": "alice"}),
-            ("users/save", {"name": "bob", "password": "x"}),
+            ("users/save", {"name": "bob", "password": "bob-password"}),
         ):
             status, _, answer = await self.call(path, data)
             self.assertEqual(status, 500)
@@ -387,7 +387,7 @@ class ControlTests(ControlTestCase):
             await self.assert_closed(stream)
             await asyncio.sleep(0.05)
             await self.control.save()
-        await self.call("users/save", {"name": "bob", "password": "x"})
+        await self.call("users/save", {"name": "bob", "password": "bob-password"})
         before = await self.state()
         self.assertEqual(before["usage"], {"alice": {"opened": 2, "sent": 10, "received": 10}})
 
@@ -423,17 +423,20 @@ class ControlTests(ControlTestCase):
         await self.control.save()
         self.assertEqual(self.database.usage()["alice"]["opened"], 1)
 
-    async def test_names_a_login_cannot_have(self):
+    async def test_what_a_new_login_cannot_have(self):
+        good = "twelve-chars"
+        check_user("a", good)
         for name, password in (
-            ("", "x"),
+            ("", good),
             ("x", ""),
-            ("a:b", "x"),
-            ("#a", "x"),
-            (" a", "x"),
-            ("a", "x\nroot:pw"),
-            ("a", "x\ry"),
-            ("a", "\ud800"),
-            ("ž" * 128, "x"),
+            ("x", "eleven-long"),
+            ("a:b", good),
+            ("#a", good),
+            (" a", good),
+            ("a", good + "\nroot:pw"),
+            ("a", good + "\ry"),
+            ("a", good + "\ud800"),
+            ("ž" * 128, good),
         ):
             with self.subTest(name=name, password=password), self.assertRaises(ValueError):
                 check_user(name, password)

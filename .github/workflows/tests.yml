@@ -40,7 +40,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y wireguard-tools
+      - run: sudo apt-get update && sudo apt-get install -y wireguard-tools nftables
       - run: sed 's/^UI_PASSWORD=/&not-used-by-this-test/' .env.example >.env
       - run: sudo ./tests/wireguard.sh
 
@@ -185,10 +185,10 @@ jobs:
           $FETCH socks5h://127.0.0.1:1080 https://example.com
       - name: Settings from the environment, which later runs keep
         run: |
-          UI_PASSWORD='from $CI #1' SOCKS_PORT=1091 ./deploy/install.sh --without-pull
+          UI_PASSWORD='from $CI, #12' SOCKS_PORT=1091 ./deploy/install.sh --without-pull
           ./deploy/run.sh
           $FETCH socks5h://127.0.0.1:1091 https://example.com
-          curl -sS --fail --json '{"password":"from $CI #1"}' http://127.0.0.1:8088/api/login
+          curl -sS --fail --json '{"password":"from $CI, #12"}' http://127.0.0.1:8088/api/login
           SOCKS_PORT=1080 ./deploy/install.sh --without-pull
       - name: A failed start fails the job
         run: |

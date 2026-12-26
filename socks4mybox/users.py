@@ -1,5 +1,7 @@
 """The users file: one ``username:password`` per line."""
 
+from .passwords import SHORTEST_PASSWORD
+
 MAX_CREDENTIAL_BYTES = 255
 
 
@@ -37,10 +39,12 @@ def load_users(path: str) -> dict[str, str]:
 
 
 def check_user(name: str, password: str) -> None:
-    """Raise ValueError, worded for the web UI, for what a login cannot have."""
+    """Raise ValueError, worded for the web UI, for what a new login cannot have."""
     if not name or not password:
         raise ValueError("Enter both a username and a password.")
     check_name(name)
+    if len(password) < SHORTEST_PASSWORD:
+        raise ValueError(f"The password needs at least {SHORTEST_PASSWORD} characters.")
     if not password.isprintable():
         raise ValueError("Usernames and passwords cannot contain control characters.")
     if len(password.encode()) > MAX_CREDENTIAL_BYTES:

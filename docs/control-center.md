@@ -72,7 +72,7 @@ box could pose as all of them. The key is in the volume `data`, in `control-cent
 
 Mutual TLS is the same in both. WireGuard goes around it and does not replace it.
 
-For WireGuard, install it on the box (`apt install wireguard-tools`), then:
+For WireGuard, install it on the box (`apt install wireguard-tools nftables`), then:
 
 ```sh
 sudo ./deploy/wireguard.sh    # shows the box's public key, for the control center
@@ -81,8 +81,11 @@ sudo ./deploy/wireguard.sh --address 10.77.0.2 --center-address 10.77.0.1 \
 ```
 
 Set `CONTROL_CENTER_HOST=10.77.0.1`, and go on with the join code as above. Only traffic to
-that one address uses the tunnel. The control center can also reach the box through it, so
-do not open more ports there than you mean to.
+that one address uses the tunnel, and only the box can open connections in it. A firewall
+rule drops those from the control center, so whoever took it over could not get at the box's
+ports that way. If you set the tunnel up before there was this rule, run the second command
+again. Do so too after reloading a firewall of your own with `nft flush ruleset`, as that
+removes the rule.
 With `PRIVATE_NETWORK=allow`, programs that use the proxy can reach the tunnel's other end
 too. They get no further than its login or certificate check, but `block`, the default, is
 better.
@@ -259,7 +262,8 @@ The control center must:
 9. **Guard the reports.** They show who visited what. Ask for a second factor to log in,
    encrypt the database's disk and backups, delete `events` and `connections` after a set
    time, such as 30 days, and write none of it to the website's logs.
-10. **Hash a new password at once**, and never store or log it. Delete the hash once the box
+10. **Refuse new passwords under 12 characters.** The box gets only the hash, so it cannot
+    check that. Hash one at once, and never store or log it. Delete the hash once the box
     has it. Keep a log of who ordered what.
 
 If a reverse proxy ends TLS in front of the control center, it must check the client
