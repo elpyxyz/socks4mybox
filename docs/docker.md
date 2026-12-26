@@ -53,7 +53,7 @@ Change them on the web UI's settings page, or in `.env`, then run `./deploy/run.
 | `ANONYMOUS` * | `local` | who needs no login: `local` is programs on this machine while `SOCKS_BIND` is `127.0.0.1`, `anyone` is every machine, `never` is nobody |
 | `PRIVATE_NETWORK` * | `block` | `allow` lets programs reach this machine and its network too |
 | `BLOCK_NETWORKS` * | none | more addresses programs cannot reach, separated by commas |
-| `CONTROL_CENTER_HOST`, `CONTROL_CENTER_PORT` * | none, `443` | the IP address or domain, and the port, of the [control center](control-center.md) this proxy reports to |
+| `CONTROL_CENTER_HOST`, `CONTROL_CENTER_PORT` * | none, `443` | the IP address or domain, and the port, of the [control center](control-center.md) this proxy reports to; it listens on `7443`, so set that |
 | `CONTROL_CENTER_REPORT` * | `all` | what it is sent: `all`, or `totals` without names, addresses and sites |
 | `CONTROL_CENTER_ORDERS` * | `refuse` | `allow` lets the control center [change users and end connections](control-center.md#let-the-control-center-change-things) here |
 | `CONTROL_CENTER_JOIN_CODE` | none | the code from the control center that lets this proxy join, once |
