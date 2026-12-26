@@ -18,7 +18,7 @@ sequenceDiagram
     B->>C: Who are you?
     C-->>B: Its certificate authority, checked against the code
     B->>B: Make a private key, which never leaves the box
-    B->>C: Join: the code's secret and a certificate request
+    B->>C: Join: a certificate request, and proof of having the code
     C-->>B: Certificate for this box only
     loop Every minute, over mutual TLS
         B->>C: Users, connections, activity, traffic
@@ -45,7 +45,7 @@ computer, and what the box's log means if it does not show up.
    ```sh
    CONTROL_CENTER_HOST=control.example.com
    CONTROL_CENTER_PORT=7443
-   CONTROL_CENTER_JOIN_CODE=s4mb1-...
+   CONTROL_CENTER_JOIN_CODE=s4mb2-...
    ```
 
    The control center listens on port 7443. Without that line, the box tries 443.
@@ -56,7 +56,7 @@ computer, and what the box's log means if it does not show up.
 With plain Python, the code goes in the environment, where other users cannot see it:
 
 ```sh
-SOCKS4MYBOX_JOIN_CODE=s4mb1-... ./deploy/run-python.sh \
+SOCKS4MYBOX_JOIN_CODE=s4mb2-... ./deploy/run-python.sh \
     --control-center-host control.example.com --control-center-port 7443 \
     --control-center-keys ~/.socks4mybox
 ```
@@ -227,17 +227,28 @@ redirects, and tries again after 2 minutes, then 4, up to 15.
 | Request | Client certificate | Body | Answer |
 | --- | --- | --- | --- |
 | `GET /v1/ca` | no | | the CA certificate, as PEM |
-| `POST /v1/join` | no | `{"secret", "request"}` | `{"certificate"}` |
+| `POST /v1/join` | no | `{"box", "request", "proof"}` | `{"certificate"}` |
 | `POST /v1/report` | **required** | the report above | anything, ignored |
 | `POST /v1/orders` | **required** | `{}` | `{"orders": [...]}`, see below |
-| `POST /v1/renew` | **required** | `{"request"}` | `{"certificate"}` |
+| `POST /v1/renew` | **required** | `{"signed"}` | `{"certificate"}` |
 
-`request` is a certificate request (PKCS #10) and `certificate` the certificate, both PEM.
+`request` is a certificate request (PKCS #10) and `certificate` the certificate, both PEM. No
+part that is open to the internet has to be trusted with either:
 
-The **join code** is `s4mb1-<fingerprint>-<secret>`: the SHA-256 of the CA certificate (DER)
-in lowercase hex, and 22 to 128 characters of `A-Za-z0-9_-`. Start the secret with the name of
-the box, as in `box-12-<random>`. The box then takes no certificate for another box, whose
-orders it would follow. Without the name it cannot check that when it joins.
+- **Joining:** `box` is the name in the join code. `proof` is HMAC-SHA256 of `request`, in
+  lowercase hex. Its key is the SHA-256 of the code's secret, as lowercase hex, which is what
+  the control center stores. The secret itself is never sent, so whoever is in between cannot
+  use it for a key of their own.
+- **Renewing:** `signed` is the request in a signed message (CMS, as PEM, with its content),
+  signed with the box's old key and certificate. Check that before you sign:
+  `openssl cms -verify -purpose sslclient -no-CApath -no-CAstore -CAfile ca.pem -signer signer.pem`.
+  There must be exactly one certificate in `signer.pem`, and it must be this box's last one.
+
+The **join code** is `s4mb2-<fingerprint>-<secret>`: the SHA-256 of the CA certificate (DER)
+in lowercase hex, and 22 to 128 characters of `A-Za-z0-9_-`. The secret starts with the name of
+the box, as in `box-12-<random>`, and the box takes no certificate for another one, whose
+orders it would follow. Codes with `s4mb1-` are from before the proof. Boxes from then would send
+the secret, so give out no such codes any more.
 
 **Orders.** A box asks for them only while its settings allow them, between two reports. Hold
 back the answer until there is an order, for up to 25 seconds, so that orders arrive at once.
@@ -286,9 +297,10 @@ The control center must:
    and with WireGuard also the IP address in the tunnel.
 4. **Decide itself which box it is.** It puts its own id for the box in the certificate and
    ignores the name in the request. The certificate's common name is the box and a number for
-   each of its certificates, such as `box-12-3`. A box takes no certificate for another box than the one in its join code, or than before.
+   each of its certificates, such as `box-12-3`. A box takes no certificate for another box
+   than the one in its join code, or than before.
 5. **Make secrets random (128 bits or more), short-lived and good for one key.** Store only
-   their hash. The same secret with the same request again gets a certificate again, as the
+   their hash. The same code with the same request again gets a certificate again, as the
    first answer may have got lost. With another request it is refused.
 6. **Answer 401 without a client certificate, and 403 for a removed box**, on every request.
    A removed box stays out that way, with no revocation list.

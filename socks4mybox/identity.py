@@ -14,6 +14,7 @@ The files are in a folder named after the join code they came from:
 """
 
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -31,7 +32,7 @@ OPENSSL_TIMEOUT = 10
 # How old an order can be, and how far the control center's clock can be from this one.
 ORDER_SECONDS = 5 * 60
 
-_JOIN_CODE = re.compile(r"s4mb1-([0-9a-f]{64})-([A-Za-z0-9_-]{22,128})")
+_JOIN_CODE = re.compile(r"s4mb([12])-([0-9a-f]{64})-([A-Za-z0-9_-]{22,128})")
 _BOX = re.compile(r"(box-[0-9]+)-")
 _CLOCKS = (
     "This order is too old, or the clocks of the box and of the control center are more "
@@ -49,21 +50,35 @@ class NoOpenssl(IdentityError):
 
 @dataclass(frozen=True, repr=False)  # no repr, so that no log shows the secret
 class JoinCode:
+    version: str  # "1" is only for boxes that have joined already
     fingerprint: str  # SHA-256 of the control center's CA certificate
-    secret: str  # proves that this box was invited; works once
+    secret: str  # proves that this box was invited; works once, and is never sent
 
     @classmethod
     def parse(cls, text: str) -> "JoinCode":
         match = _JOIN_CODE.fullmatch(text.strip())
         if not match:
-            raise IdentityError("that is not a join code; copy all of it, from “s4mb1-” on")
+            raise IdentityError("that is not a join code; copy all of it, from “s4mb2-” on")
         return cls(*match.groups())
 
     @property
     def box(self) -> str:
-        """Which box it is for, or "" in codes from an older control center."""
+        """Which box it is for."""
         match = _BOX.match(self.secret)
-        return match[1] if match else ""
+        if self.version == "1" or not match:
+            raise IdentityError(
+                "this join code is from an older control center; update that first"
+            )
+        return match[1]
+
+    def prove(self, request: str) -> str:
+        """Show that this box has the code, and wants this certificate and no other.
+
+        Whoever is in between can only pass that on. With the code itself, they could get a
+        certificate for a key of their own.
+        """
+        key = hashlib.sha256(self.secret.encode()).hexdigest()  # what the other side has
+        return hmac.new(key.encode(), request.encode(), hashlib.sha256).hexdigest()
 
     def check_authority(self, pem: str) -> str:
         """Return the CA certificate if it is the one the code is for."""
@@ -116,6 +131,14 @@ class Identity:
         context = trusting((self.folder / "ca.pem").read_text())
         context.load_cert_chain(self.folder / "box.pem")
         return context
+
+    def sign(self, request: str) -> str:
+        """For a new certificate: only this box can ask for one, as it has the old key."""
+        return _openssl(
+            *("cms", "-sign", "-binary", "-nodetach", "-md", "sha256", "-nosmimecap"),
+            *("-signer", str(self.folder / "box.pem"), "-outform", "PEM"),
+            given=request,
+        )
 
     def open_order(self, signed: object) -> dict:
         """Return what an order says, or raise IdentityError, worded for the website.
@@ -231,7 +254,7 @@ class KeyFolder:
     def _save_key(self, folder: Path, key: NewKey, certificate: str, box: str) -> Identity:
         """Key and certificate share a file, so that they always change together.
 
-        ``box`` is which one it has to be for, or "" if that is not known.
+        ``box`` is which one it has to be for.
         """
         new = folder / "box.pem.new"
         _write(new, key.private + _block(certificate, "CERTIFICATE"))
@@ -244,7 +267,7 @@ class KeyFolder:
                 *("-CAfile", str(folder / "ca.pem"), "-purpose", "sslclient", str(new)),
             )
             read = _read(new)
-            if box and read[2] != box:
+            if read[2] != box:
                 raise IdentityError("it is for another box")
         except (ssl.SSLError, IdentityError) as error:
             new.unlink()

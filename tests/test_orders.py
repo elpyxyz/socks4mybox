@@ -123,7 +123,7 @@ class AskingTests(AgentTestCase):
         self.joined = Agent(
             self.proxy,
             str(self.keys),
-            self.center.add_box("home"),
+            self.center.add_box("box-1"),
             self.database,
             Orders(self.proxy, control),
         )
@@ -231,7 +231,7 @@ class SignatureTests(AgentTestCase):
         with self.assertRaisesRegex(IdentityError, why):
             self.identity.open_order(signed)
 
-    def sign(self, box="home", **more):
+    def sign(self, box="box-1", **more):
         return self.authority.sign_order(box, {"action": "nothing"}, **more)
 
     async def test_an_order_from_the_control_center(self):
@@ -247,7 +247,7 @@ class SignatureTests(AgentTestCase):
 
     async def test_signed_by_somebody_else(self):
         wrong = "signature of this order is wrong"
-        order = {"box": "home", "time": time.time(), "action": "nothing"}
+        order = {"box": "box-1", "time": time.time(), "action": "nothing"}
         (box,) = self.keys.glob("*/box.pem")
         other = Authority(self.folder / "other")
         with self.assertLogs("socks4mybox.identity", "WARNING"):
@@ -255,11 +255,11 @@ class SignatureTests(AgentTestCase):
             self.refused(sign(self.authority.server_certificate("127.0.0.1"), order), wrong)
             self.refused(sign(box, order), wrong)
             self.refused(self.sign(usage="clientAuth"), wrong)
-            self.refused(other.sign_order("home", {"action": "nothing"}), wrong)
+            self.refused(other.sign_order("box-1", {"action": "nothing"}), wrong)
 
     async def test_the_authorities_of_the_system_do_not_count(self):
         other = Authority(self.folder / "other")
-        signed = other.sign_order("home", {"action": "nothing"})
+        signed = other.sign_order("box-1", {"action": "nothing"})
         folder = self.folder / "system"
         folder.mkdir()
         name = openssl("x509", "-noout", "-hash", "-in", other.folder / "ca.pem").strip()
@@ -274,7 +274,7 @@ class SignatureTests(AgentTestCase):
                 self.refused(signed, "signature of this order is wrong")
 
     async def test_for_another_box(self):
-        self.refused(self.sign("office"), "for another box")
+        self.refused(self.sign("box-2"), "for another box")
 
     async def test_the_same_one_twice_or_after_a_newer_one(self):
         first, second = self.sign(), self.sign()
@@ -336,20 +336,20 @@ class SignatureTests(AgentTestCase):
     async def test_certificates_have_to_be_from_the_same_authority_and_for_a_box(self):
         other, key = Authority(self.folder / "other"), NewKey.make()
         for authority, usage in ((other, "clientAuth"), (self.authority, "serverAuth")):
-            certificate = authority.sign(key.request, "home-1", f"extendedKeyUsage={usage}\n")
+            certificate = authority.sign(key.request, "box-1-1", f"extendedKeyUsage={usage}\n")
             with self.assertRaisesRegex(IdentityError, "does not work"):
                 self.agent()._keys.renew(self.identity, key, certificate)
 
     async def test_without_the_box_or_the_time(self):
-        for box, given in (("home", "now"), ("home", None), (None, time.time()), (7, 7)):
+        for box, given in (("box-1", "now"), ("box-1", None), (None, time.time()), (7, 7)):
             self.refused(self.sign(box, time=given), "does not say")
 
     async def test_it_never_becomes_another_box(self):
         # Then it would take the orders for that one.
         key = NewKey.make()
         certificate = self.authority.sign(
-            key.request, "office-1", "extendedKeyUsage=clientAuth\n"
+            key.request, "box-2-1", "extendedKeyUsage=clientAuth\n"
         )
         with self.assertRaisesRegex(IdentityError, "another box"):
             self.agent()._keys.renew(self.identity, key, certificate)
-        self.assertEqual(self.agent()._keys.load("").box, "home")
+        self.assertEqual(self.agent()._keys.load("").box, "box-1")

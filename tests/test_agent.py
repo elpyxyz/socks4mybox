@@ -47,7 +47,7 @@ class AgentTestCase(ServerTestCase):
 
     async def join(self):
         """Return an agent that has joined and reported once."""
-        joined = self.agent(self.center.add_box("home"))
+        joined = self.agent(self.center.add_box("box-1"))
         self.codes = [joined._join_code]
         await joined._report(self.address)
         return joined
@@ -67,7 +67,7 @@ class AgentTests(AgentTestCase):
         await self.join()
         self.assertEqual(self.center.asked, ["/v1/ca", "/v1/join", "/v1/report"])
         ((box, report),) = self.center.reports
-        self.assertEqual(box, "home")
+        self.assertEqual(box, "box-1")
         self.assertGreater(report.pop("started"), 0)
         # Anything new, also in the settings, is something more that leaves the box. It
         # must be no secret, and be in docs/control-center.md.
@@ -143,7 +143,7 @@ class AgentTests(AgentTestCase):
         database = Database(str(self.folder / "proxy.db"))
         self.addCleanup(database.close)
         database.record(day_of(time.time()), {"alice": Usage(1, 2, 3)}, None)
-        joined = self.agent(self.center.add_box("home"), database)
+        joined = self.agent(self.center.add_box("box-1"), database)
         everything = self.proxy.settings
         self.proxy._add(Event("failed", "192.0.2.1", "alice", "before.example:443"))
         self.proxy.configure(everything.changed({"control_center_report": "totals"}))
@@ -167,7 +167,7 @@ class AgentTests(AgentTestCase):
     async def test_events_of_a_failed_report_come_again(self):
         joined = await self.join()
         self.proxy._add(Event("failed", "192.0.2.1", target="a"))
-        self.center.removed.add("home")
+        self.center.removed.add("box-1")
         with self.assertRaises(agent.Refused):
             await joined._report(self.address)
         self.center.removed.clear()
@@ -207,7 +207,7 @@ class AgentTests(AgentTestCase):
         old, yesterday, today = (day_of(now - days * DAY) for days in (40, 1, 0))
         for day in (old, yesterday, today):
             database.record(day, {"alice": Usage(1, 2, 3), None: Usage(4, 5, 6)}, None)
-        joined = self.agent(self.center.add_box("home"), database)
+        joined = self.agent(self.center.add_box("box-1"), database)
         await joined._report(self.address)
         await joined._report(self.address)
         first, second = (report["traffic"] for _, report in self.center.reports)
@@ -237,7 +237,7 @@ class AgentTests(AgentTestCase):
             self.assertEqual(stat.S_IMODE(path.stat().st_mode) & 0o077, 0, path)
 
     async def test_after_a_restart_it_does_not_join_again(self):
-        code = self.center.add_box("home")
+        code = self.center.add_box("box-1")
         for text in (code, code, ""):  # the code may stay in .env, or be deleted
             await self.agent(text)._report(self.address)
         self.assertEqual(self.center.asked.count("/v1/join"), 1)
@@ -245,19 +245,49 @@ class AgentTests(AgentTestCase):
 
     async def test_another_code_makes_it_another_box(self):
         await self.join()
-        await self.agent(self.center.add_box("office"))._report(self.address)
-        self.assertEqual([box for box, _ in self.center.reports], ["home", "office"])
+        await self.agent(self.center.add_box("box-2"))._report(self.address)
+        self.assertEqual([box for box, _ in self.center.reports], ["box-1", "box-2"])
         self.assertEqual(self.files(), ["box.pem", "ca.pem"])
 
     async def test_a_code_works_for_one_box_only(self):
-        code = self.center.add_box("home")
+        code = self.center.add_box("box-1")
         await self.agent(code)._report(self.address)
         shutil.rmtree(self.keys)  # a second box, with the same image and code
         with self.assertRaisesRegex(agent.Refused, "refused /v1/join with status 403"):
             await self.agent(code)._report(self.address)
 
+    async def test_whoever_is_in_between_cannot_use_the_code(self):
+        code, seen = self.center.add_box("box-1"), []
+        answer = self.center._answer
+
+        def watch(method, path, box, body):
+            seen.append(body.decode())
+            return answer(method, path, box, body)
+
+        with mock.patch.object(self.center, "_answer", watch):
+            await self.agent(code)._report(self.address)
+        joining = JoinCode.parse(code)
+        self.assertNotIn(joining.secret, "".join(seen))
+        self.assertNotIn(joining.secret.removeprefix("box-1-"), "".join(seen))
+        # What they saw is good for the box's own key only.
+        (sent,) = (json.loads(body) for body in seen if "proof" in body)
+        self.assertNotEqual(joining.prove(NewKey.make().request), sent["proof"])
+
+    async def test_a_code_from_an_older_control_center(self):
+        # The last one has the name of the box already, but nobody there to check the proof.
+        for secret in ("d" * 43, "box-1-" + "d" * 43):
+            code = f"s4mb1-{self.center.authority.fingerprint}-{secret}"
+            with self.assertRaisesRegex(IdentityError, "update that first"):
+                await self.agent(code)._report(self.address)
+        self.assertNotIn("/v1/join", self.center.asked)
+        # But one that has joined with such a code goes on, also with the code in .env.
+        new = self.center.add_box("box-1")
+        await self.agent(new)._report(self.address)
+        await self.agent(new.replace("s4mb2", "s4mb1"))._report(self.address)
+        self.assertEqual(self.center.asked.count("/v1/join"), 1)
+
     async def test_joining_goes_on_after_a_lost_answer(self):
-        joining = self.agent(self.center.add_box("home"))
+        joining = self.agent(self.center.add_box("box-1"))
         with (
             mock.patch.object(joining._keys, "save", side_effect=OSError("disk full")),
             self.assertRaises(OSError),
@@ -273,7 +303,7 @@ class AgentTests(AgentTestCase):
         self.assertIn("waiting for a join code", logs.output[0])
 
     async def test_an_impostor_gets_no_secret(self):
-        code = self.center.add_box("home")
+        code = self.center.add_box("box-1")
         impostor = await self.start_center("impostor")
         with self.assertRaisesRegex(IdentityError, "nothing was sent"):
             await self.agent(code)._report(("127.0.0.1", impostor.port))
@@ -282,7 +312,7 @@ class AgentTests(AgentTestCase):
 
     async def test_an_impostor_with_the_real_authority_gets_no_secret(self):
         # What /v1/ca answers is no secret, so an impostor can pass it on.
-        code = self.center.add_box("home")
+        code = self.center.add_box("box-1")
         impostor = await self.start_center("impostor")
         impostor.authority.pem = self.center.authority.pem
         with self.assertRaises(ssl.SSLCertVerificationError):
@@ -327,7 +357,7 @@ class AgentTests(AgentTestCase):
         other = Authority(self.folder / "other")
         key = NewKey.make()
         box.write_text(
-            key.private + other.sign(key.request, "home", "extendedKeyUsage=clientAuth\n")
+            key.private + other.sign(key.request, "box-1", "extendedKeyUsage=clientAuth\n")
         )
         with self.assertRaisesRegex(agent.Refused, "hung up"):
             await self.agent()._report(self.address)
@@ -335,13 +365,13 @@ class AgentTests(AgentTestCase):
 
     async def test_a_removed_box_is_refused(self):
         joined = await self.join()
-        self.center.removed.add("home")
+        self.center.removed.add("box-1")
         with self.assertRaisesRegex(agent.Refused, "403"):
             await joined._report(self.address)
 
     async def test_a_certificate_is_renewed_in_time_with_a_new_key(self):
         self.center.lifetime = {"begins": -3 * DAY, "ends": DAY}
-        code = self.center.add_box("home")
+        code = self.center.add_box("box-1")
         joining = self.agent(code)
         real = joining._keys.renew
         old = []
@@ -393,7 +423,7 @@ class AgentTests(AgentTestCase):
 
     async def test_it_follows_the_address_in_the_settings(self):
         with mock.patch.object(agent, "NOTICE_SECONDS", 0.02):
-            following = self.agent(self.center.add_box("home"))
+            following = self.agent(self.center.add_box("box-1"))
             self.proxy.configure(Settings())
             task = await self.run_agent(following)
             await asyncio.sleep(0.1)
@@ -407,7 +437,7 @@ class AgentTests(AgentTestCase):
         self.assertFalse(task.done())
 
     async def test_no_failure_ends_it_or_shows_the_secret(self):
-        code = self.center.add_box("home")
+        code = self.center.add_box("box-1")
         running = self.agent(code)
         self.proxy.configure(
             Settings(control_center_host=self.address[0], control_center_port=self.address[1])
