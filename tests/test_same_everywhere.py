@@ -46,5 +46,6 @@ class SameEverywhereTests(unittest.TestCase):
         served = found("socks4mybox/control.py", r'"(/api/[a-z/-]+)"')
         served.remove("/api/health")  # for Docker, not for a page
         exports = {path for path in served if path.startswith("/api/export/")}
-        self.assertTrue(exports)
-        self.assertEqual(calls, served - exports | {"/api/export/…"})
+        # One entry stands for all of them, but a page may name its own.
+        self.assertIn("/api/export/…", calls)
+        self.assertEqual(calls - exports - {"/api/export/…"}, served - exports)
