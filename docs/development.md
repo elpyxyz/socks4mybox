@@ -56,8 +56,9 @@ Two more need Docker:
   only on a machine to spare:** it changes `.env` and the running proxy, and at the end
   removes the machine's own tunnel to a control center.
 
-GitHub runs all of these for every pull request. It also checks the shell scripts with
-`shellcheck`, builds the web UI, and opens a real website through the proxy.
+GitHub runs all of these for every pull request. It also checks the types with `mypy`,
+looks for mistakes with `ruff check` and, in the shell scripts, with `shellcheck`, builds
+the web UI, and opens a real website through the proxy.
 
 **To release a version,** set it in `socks4mybox/__init__.py`, wait until the tests on the main
 branch have passed, and publish a release on GitHub with a new tag such as `v0.3.0`. Machines
