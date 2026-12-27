@@ -9,10 +9,10 @@ The settings themselves are not on the list, so it cannot allow itself more.
 import logging
 
 from .accounts import USERS_CHANGED, Accounts
+from .database import NotSavedError
 from .passwords import check_hash
 from .server import Socks5Server
 from .users import check_name
-from .web import HTTPError
 
 log = logging.getLogger(__name__)
 
@@ -34,7 +34,7 @@ class Orders:
             return "This box does not allow it."
         try:
             await self._carry_out(order)
-        except (ValueError, HTTPError) as error:
+        except (ValueError, NotSavedError) as error:
             log.warning("control center: did not carry out an order: %s", error)
             return str(error)
         return ""

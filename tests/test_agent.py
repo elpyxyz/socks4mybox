@@ -144,7 +144,7 @@ class AgentTests(AgentTestCase):
 
     async def test_a_preview_of_the_logs_without_names_nobody_has(self):
         logs = LogBook()
-        logger = logging.getLogger("socks4mybox.server")
+        logger = logging.getLogger("socks4mybox.logins")
         logger.addHandler(logs)
         self.addCleanup(logger.removeHandler, logs)
         self.proxy.configure(Settings(control_center_host="127.0.0.1"))

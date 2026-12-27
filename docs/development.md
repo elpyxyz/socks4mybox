@@ -24,10 +24,11 @@ With plain Python there is only the proxy.
 | `streams.py`, `records.py` | connecting and copying, and what is counted on the way |
 | `udp.py`, `udp_ports.py` | UDP |
 | `resolver.py`, `local.py` | looking up names, and keeping programs out of your network |
-| `users.py`, `passwords.py`, `gssapi_login.py` | logins |
+| `logins.py`, `users.py`, `passwords.py`, `gssapi_login.py` | logins |
 | `limits.py`, `settings.py` | limits, and the settings that need no restart |
 | `control.py`, `web.py`, `sessions.py` | the web UI's API, reading its requests, and its login |
-| `accounts.py`, `recorder.py`, `database.py` | changing users, and saving them and the traffic |
+| `accounts.py`, `saved_settings.py` | changing users and settings |
+| `recorder.py`, `database.py` | saving them, the traffic and the logs |
 | `export.py`, `public_address.py` | what else the web UI needs |
 | `logs.py` | what the logs page shows |
 | `restart.py` | changes that need a restart, which `deploy/apply-settings.sh` makes in the helper |

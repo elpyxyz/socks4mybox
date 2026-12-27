@@ -1,14 +1,22 @@
 """Adding and removing users, for the web UI and the control center."""
 
 import asyncio
-from http import HTTPStatus
 
-from .database import Database
+from .database import Database, store
 from .passwords import Secret
 from .server import Socks5Server
-from .web import HTTPError, store
 
 USERS_CHANGED = {"event": "Users changed"}  # on the logs page; see logs.py
+
+
+class UserExistsError(ValueError):
+    def __init__(self, name: str) -> None:
+        super().__init__(f"There is already a user “{name}”.")
+
+
+class NoSuchUserError(ValueError):
+    def __init__(self, name: str) -> None:
+        super().__init__(f"There is no user “{name}”.")
 
 
 class Accounts:
@@ -29,15 +37,15 @@ class Accounts:
     ) -> None:
         """Add a user, or ``replace`` the password of one. Takes checked values only.
 
-        Raises HTTPError if there is one already, or none. The control center sends
-        only the hash; see orders.py.
+        Raises UserExistsError or NoSuchUserError, or NotSavedError. The control center
+        sends only the hash; see orders.py.
         """
         async with self._changing:
             exists = name in self._proxy.user_names
             if exists and not replace:
-                raise HTTPError(HTTPStatus.CONFLICT, f"There is already a user “{name}”.")
+                raise UserExistsError(name)
             if replace and not exists:
-                raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
+                raise NoSuchUserError(name)
             if hashed:
                 await store(self._database.save_hashed_user, name, hashed)
                 self._proxy.set_user(name, Secret(hashed=hashed))
@@ -48,6 +56,6 @@ class Accounts:
     async def remove(self, name: str) -> None:
         async with self._changing:
             if name not in self._proxy.user_names:
-                raise HTTPError(HTTPStatus.NOT_FOUND, f"There is no user “{name}”.")
+                raise NoSuchUserError(name)
             await store(self._database.remove_user, name)
             self._proxy.remove_user(name)
