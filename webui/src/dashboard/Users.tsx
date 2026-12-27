@@ -3,23 +3,11 @@ import { Icon } from "../components/Icon";
 import { Card } from "../components/layout";
 import { UserLink } from "../components/people";
 import { Monogram, Note } from "../components/text";
-import { bytes, counted } from "../format";
+import { bytes } from "../format";
 import type { ProxyState } from "../types";
+import { inUse, usageOf } from "../usage";
 import { useProxyStateNow } from "../useProxy";
 import type { UserDialogs } from "../useUserDialogs";
-
-/** What a user has open now. */
-export function inUse({ connections }: ProxyState, name: string): string {
-  const open = connections.filter(({ user }) => user === name);
-  const moved = open.reduce((sum, { sent, received }) => sum + sent + received, 0);
-  return open.length
-    ? `${counted(open.length, "connection")} open, ${bytes(moved)} so far`
-    : "Not connected";
-}
-
-export function usageOf({ usage }: ProxyState, name: string) {
-  return Object.hasOwn(usage, name) ? usage[name] : undefined; // one may be called "toString"
-}
 
 /** Who may use the proxy. */
 export function Users({ dialogs, onPhone }: { dialogs: UserDialogs; onPhone: boolean }) {
