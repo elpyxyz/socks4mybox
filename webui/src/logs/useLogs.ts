@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { get, isLoggedOut } from "./api";
-import type { LogEntry } from "./types";
-import { useProxy } from "./useProxy";
+import { get, isLoggedOut } from "../api";
+import type { LogEntry } from "../types";
+import { useProxy } from "../useProxy";
 
 const EVERY = 5000;
 
