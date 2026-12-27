@@ -7,6 +7,7 @@ import { Toasts, useToast } from "./components/Toast";
 import { duration } from "./format";
 import { DashboardPage } from "./pages/DashboardPage";
 import { LogInPage } from "./pages/LogInPage";
+import { LogsPage } from "./pages/LogsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SiteMapPage } from "./pages/SiteMapPage";
 import { UserPage } from "./pages/UserPage";
@@ -49,7 +50,7 @@ function Pages({ view }: { view: View }) {
   const [dialogs, dialog] = useUserDialogs((name) => {
     if (name === user) open("users", { replace: true });
   });
-  const away = page === "settings" || user !== null;
+  const away = page === "settings" || page === "logs" || user !== null;
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -61,7 +62,16 @@ function Pages({ view }: { view: View }) {
         <a className={`${buttonClasses({ look: "quiet" })} ${NARROW}`} href="#sitemap">
           <Label icon="dashboard">Site map</Label>
         </a>
-        {/* On a phone the tabs do the same. */}
+        {/* On a phone, Logs is with the recent activity, and the tabs do the rest. */}
+        {page !== "logs" && (
+          <Button
+            look="quiet"
+            className={`${NARROW} max-sm:hidden`}
+            onClick={() => open("logs")}
+          >
+            <Label icon="logs">Logs</Label>
+          </Button>
+        )}
         <Button
           look="quiet"
           className={`${NARROW} max-sm:hidden`}
@@ -90,6 +100,11 @@ function Pages({ view }: { view: View }) {
       <Kept shown={page === "settings"}>
         <SettingsPage shown={page === "settings"} />
       </Kept>
+      {page === "logs" && (
+        <main className="flex grow flex-col">
+          <LogsPage />
+        </main>
+      )}
       {user !== null && (
         <main className="flex grow flex-col">
           <UserPage key={user} name={user} followed={view.followed} dialogs={dialogs} />
@@ -127,13 +142,13 @@ function LogOut() {
 }
 
 /** A button of the header, which keeps only its icon where there is no room for words. */
-const NARROW = "max-[760px]:w-(--control) max-[760px]:px-0";
+const NARROW = "max-[960px]:w-(--control) max-[960px]:px-0";
 
 function Label({ icon, children }: { icon: IconName; children: string }) {
   return (
     <>
       <Icon name={icon} />
-      <span className="max-[760px]:sr-only">{children}</span>
+      <span className="max-[960px]:sr-only">{children}</span>
     </>
   );
 }

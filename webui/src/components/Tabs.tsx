@@ -11,7 +11,9 @@ const TABS: { page: Page; icon: IconName; name: string }[] = [
 
 /** On a phone: one view at a time, with tabs in reach of the thumb. */
 export function Tabs({ view }: { view: View }) {
-  const current = view.page === "user" ? "users" : view.page;
+  // These two are reached from another one.
+  const within: Partial<Record<Page, Page>> = { user: "users", logs: "activity" };
+  const current = within[view.page] ?? view.page;
   return (
     <nav
       aria-label="Views"

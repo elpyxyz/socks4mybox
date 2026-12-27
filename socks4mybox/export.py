@@ -1,4 +1,4 @@
-"""What the web UI's settings page offers to download."""
+"""What the web UI offers to download."""
 
 import csv
 import io
@@ -7,6 +7,7 @@ import time
 from collections.abc import Iterable
 
 from .database import Database
+from .logs import LogEntry
 from .server import Event
 
 
@@ -17,7 +18,7 @@ def activity(events: Iterable[Event]) -> bytes:
         + ("sent (bytes)", "received (bytes)", "seconds"),
         (
             (
-                time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(event.time)),
+                _utc(event.time),
                 event.kind,
                 event.user or "",
                 event.client,
@@ -30,6 +31,18 @@ def activity(events: Iterable[Event]) -> bytes:
             for event in events
         ),
     )
+
+
+def logs(entries: Iterable[LogEntry]) -> bytes:
+    """The entries in the order given."""
+    return _csv(
+        ("time (UTC)", "severity", "event", "what happened"),
+        ((_utc(e.time), e.severity, e.event, e.message) for e in entries),
+    )
+
+
+def _utc(when: float) -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(when))
 
 
 def traffic(database: Database) -> bytes:

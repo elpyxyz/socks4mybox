@@ -9,6 +9,7 @@ from unittest import mock
 
 from socks4mybox.__main__ import open_database
 from socks4mybox.database import Database, DatabaseError
+from socks4mybox.logs import KEPT_PER_EVENT, LogEntry
 from socks4mybox.passwords import NOBODY, Secret, hash_password
 from socks4mybox.server import Event, Usage
 from tests.test_server import ServerTestCase
@@ -72,10 +73,30 @@ class DatabaseTests(DatabaseTestCase):
         usage = database.usage()
         self.assertEqual((usage["alice"]["sent"], usage[""]["sent"]), (31, 100))
 
+    def test_logs_keep_the_latest_of_each_event(self):
+        database = self.open()
+        rare = LogEntry(1, "error", "Rare", 1.5, "ž", private=True)
+        many = [
+            LogEntry(number, "info", "Often", float(number), "")
+            for number in range(2, KEPT_PER_EVENT + 5)
+        ]
+        database.add_logs([rare, *many[:50]])
+        database.add_logs(many[50:])
+        self.assertEqual(database.logs(), [rare, *many[-KEPT_PER_EVENT:]])
+
+    def test_a_file_of_version_2_gets_logs(self):
+        self.open(lambda: {"alice": "s3cret"}).close()
+        with contextlib.closing(sqlite3.connect(self.path)) as old:
+            old.execute("DROP TABLE logs")
+            old.execute("PRAGMA user_version = 2")
+        new = self.open(lambda: self.fail("not new"))
+        self.assertEqual((list(new.users()), new.logs()), (["alice"], []))
+
     def test_a_file_of_version_1_keeps_its_users(self):
         self.open(lambda: {"alice": "s3cret"}).close()
         with contextlib.closing(sqlite3.connect(self.path)) as old:
             old.execute("DROP TABLE settings")
+            old.execute("DROP TABLE logs")
             old.execute("PRAGMA user_version = 1")
         new = self.open(lambda: self.fail("not new"))
         self.assertEqual(list(new.users()), ["alice"])

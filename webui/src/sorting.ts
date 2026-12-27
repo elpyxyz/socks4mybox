@@ -10,7 +10,7 @@ export type Order<T> =
 export interface Column<T> {
   name: string;
   /** How it is laid out, see styles/table.css. */
-  kind: "main" | "text" | "number";
+  kind: "main" | "text" | "number" | "word" | "line";
   order: Order<T>;
 }
 

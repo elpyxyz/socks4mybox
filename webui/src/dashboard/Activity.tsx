@@ -1,5 +1,7 @@
 import { Fragment, memo, useState } from "react";
+import { buttonClasses } from "../components/Button";
 import { EVENTS, FigureCells, WhatCell } from "../components/events";
+import { Icon } from "../components/Icon";
 import { Card } from "../components/layout";
 import { Anonymous, ANONYMOUS, ownerOf, OwnerRow } from "../components/people";
 import { Cell, Row, Table } from "../components/Table";
@@ -30,7 +32,19 @@ export const Activity = memo(function Activity({ events, users, today, onPhone }
   const [folded, fold] = useSwitched(groups.map(({ key }) => key));
 
   return (
-    <Card icon="activity" title="Recent activity" measured onPhone={onPhone}>
+    <Card
+      icon="activity"
+      title="Recent activity"
+      // Elsewhere the page's header has this button.
+      action={
+        <a className={`${buttonClasses({ look: "quiet" })} sm:hidden`} href="#logs">
+          <Icon name="logs" />
+          Logs
+        </a>
+      }
+      measured
+      onPhone={onPhone}
+    >
       {events.length === 0 ? (
         <Note className="max-w-136">
           Finished connections, failed requests and wrong logins show up here.

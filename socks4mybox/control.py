@@ -22,6 +22,7 @@ from http.cookies import CookieError, SimpleCookie
 from . import export, restart
 from .database import Database, day_of
 from .limits import LoginThrottle
+from .logs import LogBook
 from .passwords import Secret, check_new_password, hash_password
 from .public_address import PublicAddress
 from .restart import DEFAULT_MEMORY, RestartRequests
@@ -30,6 +31,11 @@ from .settings import Settings, most_connections
 from .users import check_user
 
 log = logging.getLogger(__name__)
+# What the logs page calls these; see logs.py.
+DATABASE_ERROR = {"event": "Database error"}
+SETTINGS_CHANGED = {"event": "Settings changed"}
+USERS_CHANGED = {"event": "Users changed"}
+WEB_UI_LOGIN = {"event": "Web UI login"}
 
 COOKIE = "socks4mybox"
 # Marks a browser that has logged in before; see _log_in.
@@ -61,7 +67,7 @@ class ControlServer:
     proxy was started with, including ``password``. If one it is started with is
     another one than when it was changed, that is the later change, and counts.
     ``docker`` holds settings only Docker can change, by their name in .env. The web
-    UI can ask for others through ``restarts``.
+    UI can ask for others through ``restarts``. ``logs`` holds what the logs page shows.
     """
 
     def __init__(
@@ -72,9 +78,14 @@ class ControlServer:
         docker: Mapping[str, str] = {},
         public_address: PublicAddress | None = None,
         restarts: RestartRequests | None = None,
+        logs: LogBook | None = None,
     ) -> None:
         self._proxy = proxy
         self._database = database
+        saved_logs = database.logs()
+        self._logs = logs or LogBook()
+        self._logs.restore(saved_logs)
+        self._saved_log = saved_logs[-1].id if saved_logs else 0
         proxy.events.extend(database.events())
         self._saved_event = proxy.events[-1] if proxy.events else None
         self._days = database.days()
@@ -123,7 +134,7 @@ class ControlServer:
             hashed, instead_of = change
             if Secret(hashed=instead_of).matches(self._default_password.encode()):
                 self._password = Secret(hashed=hashed)
-                log.info("using the web UI password set in the web UI")
+                log.info("using the web UI password set in the web UI", extra=SETTINGS_CHANGED)
             else:
                 outdated.append(PASSWORD_SETTING)
         # Not the defaults that fit in the memory: another memory limit is no change
@@ -147,14 +158,24 @@ class ControlServer:
             self._configure(self._defaults.changed(changes, self._most_connections))
         except ValueError as error:
             # Such as two limits that no longer go together.
-            log.warning("not using the settings made in the web UI: %s", error)
+            log.warning(
+                "not using the settings made in the web UI: %s", error, extra=SETTINGS_CHANGED
+            )
             self._configure(self._defaults)
             outdated += changes
         else:
             if changes:
-                log.info("using settings made in the web UI: %s", ", ".join(changes))
+                log.info(
+                    "using settings made in the web UI: %s",
+                    ", ".join(changes),
+                    extra=SETTINGS_CHANGED,
+                )
         if outdated:
-            log.info("changed outside the web UI since: %s", ", ".join(outdated))
+            log.info(
+                "changed outside the web UI since: %s",
+                ", ".join(outdated),
+                extra=SETTINGS_CHANGED,
+            )
             self._database.save_settings(dict.fromkeys(outdated))
 
     async def start(self, path: str, mode: int = 0o600) -> None:
@@ -185,7 +206,22 @@ class ControlServer:
                 raise
 
     async def save(self) -> None:
-        """Save events and traffic. If that fails, the next call tries again."""
+        """Save logs, events and traffic. If that fails, the next call tries again."""
+        await self._save_logs()
+        await self._save_activity()
+
+    async def _save_logs(self) -> None:
+        entries = self._logs.entries(after=self._saved_log)
+        if not entries:
+            return
+        try:
+            await asyncio.to_thread(self._database.add_logs, entries)
+        except sqlite3.Error as error:
+            log.error("cannot save the logs: %s", error, extra=DATABASE_ERROR)
+        else:
+            self._saved_log = entries[-1].id
+
+    async def _save_activity(self) -> None:
         proxy = self._proxy
         events = list(proxy.events)
         latest = events[-1] if events else None
@@ -200,7 +236,7 @@ class ControlServer:
             # In a thread, so that a slow disk does not hold up the traffic.
             await asyncio.to_thread(self._database.record, day, usage, events)
         except sqlite3.Error as error:
-            log.error("cannot save traffic and events: %s", error)
+            log.error("cannot save traffic and events: %s", error, extra=DATABASE_ERROR)
             for user, used in usage.items():
                 total = proxy.usage[user]
                 total.opened += used.opened
@@ -236,7 +272,7 @@ class ControlServer:
             writer.close()
             return
         except Exception:
-            log.exception("web UI request failed")
+            log.exception("web UI request failed", extra={"event": "Unexpected error"})
             status = HTTPStatus.INTERNAL_SERVER_ERROR
             answer = {"error": "The proxy hit an unexpected error. See its log."}
 
@@ -291,9 +327,18 @@ class ControlServer:
         match method, path:
             case "GET", "/api/state":
                 return HTTPStatus.OK, self._state(), []
+            case "GET", "/api/logs":
+                entries = [dataclasses.asdict(entry) for entry in self._logs.entries()]
+                return HTTPStatus.OK, {"logs": entries[::-1]}, []
             case "GET", "/api/settings":
                 return HTTPStatus.OK, self._settings(), []
-            case "GET", "/api/export/database" | "/api/export/activity" | "/api/export/traffic":
+            case (
+                "GET",
+                "/api/export/database"
+                | "/api/export/activity"
+                | "/api/export/traffic"
+                | "/api/export/logs",
+            ):
                 return HTTPStatus.OK, await self._export(path.rpartition("/")[2]), []
             case "POST", "/api/settings/save":
                 async with self._changing:
@@ -317,7 +362,9 @@ class ControlServer:
             case "POST", "/api/users/save":
                 await self._save_user(data)
             case "POST", "/api/users/remove":
-                await self.remove_user(_text(data, "name"))
+                name = _text(data, "name")
+                await self.remove_user(name)
+                log.info("web UI: removed user %r", name, extra=USERS_CHANGED)
             case "POST", "/api/users/days":
                 name = _text(data, "name")
                 days = await asyncio.to_thread(self._database.user_days, name)
@@ -326,7 +373,8 @@ class ControlServer:
                 connection_id = data.get("id")
                 if not isinstance(connection_id, int):
                     raise HTTPError(HTTPStatus.BAD_REQUEST, "“id” must be a number.")
-                self._proxy.disconnect(connection_id)
+                if self._proxy.disconnect(connection_id):
+                    log.info("web UI: disconnected connection %d", connection_id)
             case _:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
         return HTTPStatus.OK, {}, []
@@ -341,6 +389,7 @@ class ControlServer:
         if not known:
             known = secrets.token_urlsafe(32)
             self._known.append(known)
+        log.info("web UI: login from %r", _visitor(headers), extra=WEB_UI_LOGIN)
         return token, known
 
     async def _check_password(self, password: str, headers: dict[str, str]) -> str:
@@ -357,7 +406,7 @@ class ControlServer:
         known = _read_cookie(headers, KNOWN_COOKIE)
         if known not in self._known:
             known = ""
-        visitor = known or headers.get("x-real-ip", "")
+        visitor = known or _visitor(headers)
         given = password.encode(errors="replace")
         # One at a time, so that guesses sent all at once are all counted.
         async with self._checking:
@@ -373,7 +422,9 @@ class ControlServer:
                 # Only until the first login after a start.
                 right = await asyncio.to_thread(self._password.matches, given)
             if not right:
-                log.warning("web UI: wrong password")
+                log.warning(
+                    "web UI: wrong password from %r", _visitor(headers), extra=WEB_UI_LOGIN
+                )
                 self._wrong_logins.failed(visitor, None, given)
                 if not known:
                     self._wrong_in_total.failed("", None, given)
@@ -399,7 +450,7 @@ class ControlServer:
         )
         self._password = Secret(password=new)
         self._sessions = {t: end for t, end in self._sessions.items() if t == token}
-        log.info("web UI: password changed")
+        log.info("web UI: password changed", extra=SETTINGS_CHANGED)
 
     def _settings(self) -> dict:
         settings = self._proxy.settings
@@ -425,10 +476,14 @@ class ControlServer:
                         )
                     case "traffic":
                         return await asyncio.to_thread(export.traffic, self._database)
+                    case "logs":
+                        return export.logs(reversed(self._logs.entries()))
                     case _:
                         return export.activity(reversed(self._proxy.events))
             except sqlite3.Error as error:
-                log.error("cannot export the %s: %s", what, error)
+                log.error(
+                    "cannot export the %s: %s", what, error, extra=DATABASE_ERROR
+                )
                 raise HTTPError(
                     HTTPStatus.INTERNAL_SERVER_ERROR,
                     f"The database could not be read ({error}).",
@@ -457,11 +512,13 @@ class ControlServer:
         try:
             self._restarts.ask(values)
         except OSError as error:
-            log.error("cannot save the request to restart: %s", error)
+            log.error(
+                "cannot save the request to restart: %s", error, extra={"event": "Restart"}
+            )
             raise HTTPError(
                 HTTPStatus.INTERNAL_SERVER_ERROR, f"Nothing changed: {error}."
             ) from error
-        log.info("web UI: restart with %s", values)
+        log.info("web UI: restart with %s", values, extra={"event": "Restart"})
 
     async def _save_settings(self, data: dict) -> None:
         """Change the settings in ``data`` and leave the others."""
@@ -487,7 +544,13 @@ class ControlServer:
             },
         )
         self._configure(settings)
-        log.info("web UI: settings are now %s", settings.to_json())
+        for name, value in settings.to_json().items():
+            if value != before[name]:
+                log.info(
+                    "web UI: changed %s from %r to %r",
+                    *(name, before[name], value),
+                    extra=SETTINGS_CHANGED,
+                )
 
     def _state(self) -> dict:
         proxy = self._proxy
@@ -531,7 +594,10 @@ class ControlServer:
             check_user(name, password)
         except ValueError as error:
             raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
-        await self.save_user(name, password, replace=data.get("replace") is True)
+        replace = data.get("replace") is True
+        await self.save_user(name, password, replace=replace)
+        done = "changed the password of" if replace else "added"
+        log.info("web UI: %s user %r", done, name, extra=USERS_CHANGED)
 
     async def save_user(
         self, name: str, password: str = "", *, hashed: str = "", replace: bool
@@ -570,7 +636,7 @@ class ControlServer:
         try:
             await asyncio.to_thread(change, *values)
         except sqlite3.Error as error:
-            log.error("cannot save to the database: %s", error)
+            log.error("cannot save to the database: %s", error, extra=DATABASE_ERROR)
             raise HTTPError(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 f"Nothing changed: the database could not be written ({error}).",
@@ -603,6 +669,11 @@ def _text(data: dict, name: str) -> str:
     if not isinstance(value, str):
         raise HTTPError(HTTPStatus.BAD_REQUEST, f"“{name}” must be text.")
     return value
+
+
+def _visitor(headers: dict[str, str]) -> str:
+    """The browser's address, as Caddy says."""
+    return headers.get("x-real-ip", "")
 
 
 def _read_cookie(headers: dict[str, str], name: str) -> str:

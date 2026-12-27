@@ -55,6 +55,13 @@ key. With `CONTROL_CENTER_REPORT=totals` it gets numbers for the whole box only.
 - **A copy of the volume `data` is a copy of the key.** Remove the box in the control center
   if one gets lost. The web UI's export does not have the key.
 
+## Logs
+
+The logs page and the proxy's own log show who connected to what, who failed to log in and
+from where, and what was changed in the web UI. They never show passwords. But the name of a
+refused login can be anything, such as a password typed in the wrong place, so keep downloads
+and database exports safe.
+
 ## Limits
 
 - After 10 wrong passwords in a minute from one address, that user is blocked from there

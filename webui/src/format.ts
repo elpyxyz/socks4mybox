@@ -34,6 +34,10 @@ export function clock(time: number, now: number): string {
     : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 }
 
+/** The date and the time to the second. */
+export const dateTime = (time: number) =>
+  new Date(time * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "medium" });
+
 /** A day of the proxy's, which counts them in UTC. */
 export const dayName = (day: string, more: Intl.DateTimeFormatOptions) =>
   new Date(day).toLocaleDateString([], { timeZone: "UTC", ...more });

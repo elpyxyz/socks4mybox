@@ -29,6 +29,7 @@ from .identity import (
     trusting,
     trusting_nobody_yet,
 )
+from .logs import LogBook
 from .orders import Orders
 from .server import Event, Socks5Server, format_address
 
@@ -46,6 +47,8 @@ LAST_TIMEOUT = 5
 # Events wait here until the control center has them. At most about 10 MB.
 EVENTS_WAITING = 10_000
 EVENTS_PER_REPORT = 2000
+# How much of the logs it shows the control center: a preview, not all of them.
+LOGS_PER_REPORT = 20
 MAX_ANSWER = 64 * 1024
 # The control center holds back its answer until there is an order, for about 25 seconds.
 # This is the least time between two questions, in case it does not.
@@ -67,6 +70,7 @@ class Agent:
         join_code: str = "",
         database: Database | None = None,
         orders: Orders | None = None,
+        logs: LogBook | None = None,
     ) -> None:
         self._proxy = proxy
         self._orders = orders or Orders(proxy)
@@ -74,6 +78,7 @@ class Agent:
         self._done: list[dict] = []
         proxy.on_event = self._keep
         self._database = database
+        self._logs = logs or LogBook()
         self._keys = KeyFolder(keys)
         self._join_code = join_code
         self._new_key: NewKey | None = None
@@ -277,6 +282,15 @@ class Agent:
                 for number, event in itertools.islice(self._waiting, EVENTS_PER_REPORT)
             ],
             "dropped": self._dropped,
+            "logs": [
+                {
+                    "severity": entry.severity,
+                    "event": entry.event,
+                    "time": entry.time,
+                    "message": entry.message,
+                }
+                for entry in self._logs.preview(LOGS_PER_REPORT)
+            ],
             "traffic": [
                 {
                     "day": day,

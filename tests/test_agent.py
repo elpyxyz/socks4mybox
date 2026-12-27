@@ -3,6 +3,7 @@
 import asyncio
 import contextlib
 import json
+import logging
 import shutil
 import ssl
 import stat
@@ -15,6 +16,7 @@ from unittest import mock
 from socks4mybox import agent, identity
 from socks4mybox.agent import Agent
 from socks4mybox.database import Database, day_of
+from socks4mybox.logs import PRIVATE, LogBook
 from socks4mybox.identity import IdentityError, JoinCode, KeyFolder, NewKey
 from socks4mybox.server import Event, Usage
 from socks4mybox.settings import Settings
@@ -96,6 +98,7 @@ class AgentTests(AgentTestCase):
                 "connections": [],
                 "events": [],
                 "dropped": 0,
+                "logs": [],
                 "traffic": [],
                 "orders": "refuse",
                 "done": [],
@@ -138,6 +141,23 @@ class AgentTests(AgentTestCase):
         await joined._report(self.address)
         events = self.center.reports[-1][1]["events"]
         self.assertEqual([event["user"] for event in events], ["alice", None, None])
+
+    async def test_a_preview_of_the_logs_without_names_nobody_has(self):
+        logs = LogBook()
+        logger = logging.getLogger("socks4mybox.server")
+        logger.addHandler(logs)
+        self.addCleanup(logger.removeHandler, logs)
+        self.proxy.configure(Settings(control_center_host="127.0.0.1"))
+        reporting = Agent(self.proxy, str(self.keys), logs=logs)
+        for _ in range(agent.LOGS_PER_REPORT):
+            await self.socks_login(self.proxy, "alice", "wrong")
+        await self.socks_login(self.proxy, "hunter2", "wrong")
+        sent = (await reporting.report())["logs"]
+        self.assertEqual(len(sent), agent.LOGS_PER_REPORT)
+        self.assertEqual(sorted(sent[0]), ["event", "message", "severity", "time"])
+        self.assertIn("'alice'", sent[0]["message"])
+        self.assertEqual((sent[-1]["event"], sent[-1]["message"]), ("Login refused", PRIVATE))
+        self.assertIn("hunter2", logs.entries()[-1].message)
 
     async def test_only_totals(self):
         database = Database(str(self.folder / "proxy.db"))

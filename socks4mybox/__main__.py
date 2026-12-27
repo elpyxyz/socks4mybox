@@ -15,6 +15,7 @@ from .control import ControlServer
 from .database import Database, DatabaseError
 from .gssapi_login import GssapiLogin
 from .local import Network
+from .logs import LogBook
 from .orders import Orders
 from .passwords import SHORTEST_PASSWORD
 from .restart import RestartRequests
@@ -32,6 +33,8 @@ from .users import load_users, read_users
 PASSWORD_VARIABLE = "SOCKS4MYBOX_UI_PASSWORD"
 JOIN_CODE_VARIABLE = "SOCKS4MYBOX_JOIN_CODE"
 DOCKER_PREFIX = "SOCKS4MYBOX_SHOW_"
+# What the logs page calls the start; see logs.py.
+STARTED = {"event": "Proxy started"}
 
 
 def _is_loopback(host: str) -> bool:
@@ -318,7 +321,9 @@ def _docker_settings() -> dict[str, str]:
     }
 
 
-async def _run(args: argparse.Namespace, database: Database | None) -> None:
+async def _run(
+    args: argparse.Namespace, database: Database | None, logs: LogBook
+) -> None:
     server = Socks5Server(
         args.host,
         args.port,
@@ -339,20 +344,21 @@ async def _run(args: argparse.Namespace, database: Database | None) -> None:
             os.environ[PASSWORD_VARIABLE],
             docker=docker,
             restarts=RestartRequests(os.path.dirname(args.database)) if docker else None,
+            logs=logs,
         )
     await server.start()
     for address in server.addresses:
-        logging.info("listening on %s port %d", *address[:2])
+        logging.info("listening on %s port %d", *address[:2], extra=STARTED)
 
     if control:
         await control.start(args.control_socket, args.control_socket_mode)
-        logging.info("web UI API on %s", args.control_socket)
+        logging.info("web UI API on %s", args.control_socket, extra=STARTED)
 
     agent = None
     if args.control_center_keys:
         code = os.environ.get(JOIN_CODE_VARIABLE, "")
         orders = Orders(server, control)
-        agent = Agent(server, args.control_center_keys, code, database, orders)
+        agent = Agent(server, args.control_center_keys, code, database, orders, logs)
         reporting = asyncio.create_task(agent.run())
 
     stop = asyncio.Event()
@@ -394,12 +400,14 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(message)s",
     )
     logging.getLogger("asyncio").setLevel(logging.WARNING)
+    logs = LogBook()
+    logging.getLogger().addHandler(logs)
     _warn_of_short_passwords(args.users or {})
     database = None
     try:
         if args.database:
             database = open_database(args.database, args.users_file)
-        asyncio.run(_run(args, database))
+        asyncio.run(_run(args, database, logs))
     except KeyboardInterrupt:
         pass
     except DatabaseError as error:

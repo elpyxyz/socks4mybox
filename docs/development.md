@@ -26,6 +26,7 @@ With plain Python there is only the proxy.
 | `users.py`, `passwords.py`, `gssapi_login.py` | logins |
 | `limits.py`, `settings.py` | limits, and the settings that need no restart |
 | `control.py`, `database.py`, `export.py`, `public_address.py` | what the web UI needs |
+| `logs.py` | what the logs page shows |
 | `restart.py` | changes that need a restart, which `deploy/apply-settings.sh` makes in the helper |
 | `agent.py`, `identity.py`, `orders.py` | the [control center](control-center.md): reports, keys, and what it may change |
 
@@ -77,6 +78,10 @@ npm run build    # checks the types, then builds into dist/
 | `components/` | what several pages use, such as buttons, tables and charts |
 | `useProxy.ts`, `api.ts` | the calls to the proxy, whose side is `socks4mybox/control.py` |
 | `styles/` | the colors and sizes |
+
+Whatever Python code logs also shows on the logs page. Name the kind of event with
+`extra={"event": "Login refused"}`, and add `"private": True` if the text may hold something
+that the control center must not get.
 
 If you change what is on a page, change `webui/public/sitemap.xml` too. The web UI's site
 map is drawn from it.

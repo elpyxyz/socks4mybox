@@ -1,18 +1,14 @@
 import { useState } from "react";
-import { explain, getFile, isLoggedOut } from "../api";
-import { Button } from "../components/Button";
-import { Icon } from "../components/Icon";
+import { ExportButton } from "../components/ExportButton";
 import { Card } from "../components/layout";
 import { ErrorText, Note } from "../components/text";
-import { useBusy } from "../useBusy";
-import { useProxy } from "../useProxy";
 
 const EXPORTS = [
   {
     what: "database",
     file: "db",
     title: "Database",
-    note: "A backup in one SQLite file: users with scrambled passwords, settings, activity and traffic. The web UI’s password is left out.",
+    note: "A backup in one SQLite file: users with scrambled passwords, settings, activity, logs and traffic. The web UI’s password is left out.",
   },
   {
     what: "activity",
@@ -28,18 +24,6 @@ const EXPORTS = [
   },
 ];
 
-/** Have the browser save what the proxy exports. */
-async function download(what: string, file: string) {
-  const url = URL.createObjectURL(await getFile(`export/${what}`));
-  const day = new Date().toLocaleDateString("sv"); // as in 2026-12-24
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `socks4mybox-${what}-${day}.${file}`;
-  link.click();
-  // Not at once, as some browsers only start reading it later.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
 export function ExportCard() {
   const [error, setError] = useState("");
   return (
@@ -54,45 +38,19 @@ export function ExportCard() {
               <h3 className="leading-[1.4] font-semibold">{title}</h3>
               <Note>{note}</Note>
             </div>
-            <ExportButton what={what} file={file} title={title} onError={setError} />
+            <ExportButton
+              what={what}
+              file={file}
+              label={`Export: ${title}`}
+              size="small"
+              onError={setError}
+            >
+              Export
+            </ExportButton>
           </li>
         ))}
       </ul>
       <ErrorText>{error}</ErrorText>
     </Card>
-  );
-}
-
-interface ButtonProps {
-  what: string;
-  file: string;
-  title: string;
-  onError: (error: string) => void;
-}
-
-function ExportButton({ what, file, title, onError }: ButtonProps) {
-  const { leave } = useProxy();
-  const [busy, run] = useBusy();
-  const start = () =>
-    run(async () => {
-      onError("");
-      try {
-        await download(what, file);
-      } catch (error) {
-        if (isLoggedOut(error)) leave();
-        else onError(explain(error));
-      }
-    });
-  return (
-    <Button
-      look="quiet"
-      size="small"
-      busy={busy}
-      aria-label={`Export: ${title}`}
-      onClick={() => void start()}
-    >
-      <Icon name="export" />
-      Export
-    </Button>
   );
 }
