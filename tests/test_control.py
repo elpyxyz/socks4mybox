@@ -477,6 +477,15 @@ class ControlTests(ControlTestCase):
         await self.control.save()
         self.assertEqual(self.database.usage()["alice"]["opened"], 1)
 
+    async def test_saving_twice_at_once(self):
+        # As when somebody downloads a file while the regular saving is under way.
+        self.control._logs.handle(
+            logging.makeLogRecord({"msg": "listening", "levelno": logging.INFO})
+        )
+        with self.assertNoLogs("socks4mybox.recorder", "ERROR"):
+            await asyncio.gather(self.control.save(), self.control.save())
+        self.assertEqual([entry.message for entry in self.database.logs()], ["listening"])
+
     async def test_saving_goes_on_after_the_totals_could_not_be_read(self):
         broken = mock.patch.object(
             self.database, "usage", side_effect=sqlite3.OperationalError("disk I/O error")
@@ -485,13 +494,12 @@ class ControlTests(ControlTestCase):
             await self.control.close()
             await self.control.start(self.socket)
             await self.log_in()
-            with broken, self.assertLogs("socks4mybox.recorder", "ERROR"):
+            with broken, self.assertLogs("socks4mybox.recorder", "ERROR") as logged:
                 await self.open_connection(await self.start_echo())
+                # The second time, there is nothing new to save.
                 async with asyncio.timeout(5):
-                    while self.proxy.usage:
+                    while len(logged.records) < 2:
                         await asyncio.sleep(0.01)
-                # Another round, in which there is nothing new to save.
-                await asyncio.sleep(0.1)
             async with asyncio.timeout(5):
                 while not (usage := (await self.state())["usage"]):
                     await asyncio.sleep(0.01)

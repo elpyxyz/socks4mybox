@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from http import HTTPStatus
 
 from . import export, restart
-from .accounts import Accounts
+from .accounts import USERS_CHANGED, Accounts
 from .database import DATABASE_ERROR, Database
 from .logs import LogBook
 from .passwords import Secret, check_new_password, hash_password
@@ -31,9 +31,7 @@ from .users import check_user
 from .web import HTTPError, make_cookie, read_cookie, read_request, store, text
 
 log = logging.getLogger(__name__)
-# What the logs page calls these; see logs.py.
-SETTINGS_CHANGED = {"event": "Settings changed"}
-USERS_CHANGED = {"event": "Users changed"}
+SETTINGS_CHANGED = {"event": "Settings changed"}  # on the logs page; see logs.py
 
 COOKIE = "socks4mybox"
 KNOWN_SECONDS = 365 * 24 * 60 * 60

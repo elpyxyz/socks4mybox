@@ -92,8 +92,8 @@ export function Row({ className, children }: { className?: string; children: Rea
 
 interface CellProps {
   /** How it is laid out: "main" for the first and widest column, "text" for one that may
-      hold a long address, "number" for figures, "word" for something short, "line" for a long text that takes
-      the rest of the width, "tools" for a button. */
+      hold a long address, "number" for figures, "word" for something short, "line" for a
+      long text that takes the rest of the width, "tools" for a button. */
   kind: Column<unknown>["kind"] | "tools";
   /** Names its column where the rows become blocks. */
   label?: string;
