@@ -393,14 +393,14 @@ class Socks5Server:
             )
 
     async def _serve_connect(self, session: Session, host: str, port: int) -> None:
-        writer = session.writer
+        writer, peer = session.writer, session.peer
         upstream_reader, upstream_writer = await self._connect(host, port, session.owner)
         _limit_buffers(upstream_writer)
         try:
             session.check_login()
             connection = Connection(
                 next(self._ids),
-                session.peer,
+                peer,
                 session.username,
                 host,
                 port,
@@ -409,7 +409,7 @@ class Socks5Server:
             )
             with self._track(connection):
                 # %r keeps control characters in a client-supplied name out of the log.
-                log.info("%s: connected to %r port %d", session.peer, host, port)
+                log.info("%s: connected to %r port %d", peer, host, port)
                 bound = upstream_writer.get_extra_info("sockname")
                 writer.write(protocol.encode_reply(Reply.SUCCEEDED, *bound[:2]))
                 _enable_keepalive(writer)

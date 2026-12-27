@@ -6,11 +6,11 @@ import type { Connection, ProxyState } from "./types";
 
 // Stands in for the proxy, with one password and a login that is on or off.
 let loggedIn: boolean;
+let usage: ProxyState["usage"];
+let daysError: string;
 let down: boolean;
 let users: string[];
 let connections: Connection[];
-let usage: ProxyState["usage"];
-let daysError: string;
 let posted: { path: string; type: string | null; body: unknown }[];
 
 const SITE_MAP = readFileSync("public/sitemap.xml", "utf8");
@@ -113,11 +113,11 @@ async function fakeProxy(address: string, options: RequestInit = {}) {
 
 beforeEach(() => {
   loggedIn = true;
+  usage = {};
+  daysError = "";
   down = false;
   users = ["alice"];
   connections = [];
-  usage = {};
-  daysError = "";
   posted = [];
   location.hash = "";
   vi.stubGlobal("fetch", vi.fn(fakeProxy));
