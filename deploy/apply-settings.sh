@@ -17,6 +17,7 @@ set -euf
 scripts=$(cd "$(dirname "$0")" && pwd)
 cd "${PROJECT_FOLDER:-$scripts/..}"
 . "$scripts/common.sh"
+. "$scripts/project.sh"
 
 say() { echo "apply-settings.sh: $*"; }
 
@@ -83,6 +84,7 @@ busy() {
 
 # Start the proxy and Caddy again. Not the helper, which may be running this.
 start_again() {
+    rm -f .stopped
     start --no-build --force-recreate proxy caddy
 }
 

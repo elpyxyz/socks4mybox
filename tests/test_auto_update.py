@@ -40,7 +40,7 @@ echo "{{ \\"total_count\\": $count, \\"workflow_runs\\": [] }}\"""",
 
         self.origin = self.folder / "origin"
         (self.origin / "deploy").mkdir(parents=True)
-        for name in ("auto-update.sh", "common.sh"):
+        for name in ("auto-update.sh", "common.sh", "project.sh"):
             shutil.copy(DEPLOY / name, self.origin / "deploy")
         update = self.origin / "deploy" / "update.sh"
         update.write_text('#!/bin/sh\necho "installing $*"\n')

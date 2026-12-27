@@ -1,21 +1,22 @@
 #!/bin/sh
-# Gets a fresh Linux machine ready for the proxy, and for its WireGuard connection to a
-# control center. Run it once, before install.sh:
+# Gets a fresh Linux machine ready for install.sh. Run it once, before that:
 #
 #   sudo ./deploy/setup.sh
 #
-# It installs only what is missing: git, curl, the WireGuard tools, nftables and Docker with
-# Compose. A Docker that is there already stays as it is. At the end it tries whether the
-# kernel can do WireGuard.
+# It installs only what is missing: git, curl, Docker with Compose, and what project.sh adds.
+# A Docker that is there already stays as it is. At the end it tries whether the kernel can
+# do WireGuard.
 #
 # It works on Debian, Ubuntu, Fedora, RHEL and systems made from them. Docker comes from
 # Docker's own packages, and only if their key is the one below. Running it again is safe.
 set -eu
 
 . "$(dirname "$0")/common.sh"
+. "$(dirname "$0")/project.sh"
 
 # What has to be there, as program:package.
-programs="git:git curl:curl wg:wireguard-tools nft:nftables"
+# shellcheck disable=SC2154 # from project.sh
+programs="git:git curl:curl $more_programs"
 oldest_docker=25
 
 # The keys that Docker signs its packages with, from https://docs.docker.com/engine/install/
@@ -158,8 +159,8 @@ can_do_wireguard() {
     ip link add s4mb-try type wireguard && ip link delete s4mb-try
 }
 
-by_hand="Install these yourself: git, curl,
-the WireGuard tools, nftables, and Docker: https://docs.docker.com/engine/install/"
+by_hand="Install these yourself: $(for pair in $programs; do printf '%s, ' "${pair#*:}"; done)and
+Docker: https://docs.docker.com/engine/install/"
 
 [ $# = 0 ] || fail "it takes no options"
 [ "$(id -u)" = 0 ] || fail "put sudo in front."
@@ -170,12 +171,14 @@ docker_is_here=
 install_missing $programs "ip:$ip_package"
 [ -n "$docker_is_here" ] || install_docker
 start_docker
+# shellcheck disable=SC2154 # from project.sh
 can_do_wireguard ||
     fail "all is installed, but this machine cannot do WireGuard. Its kernel has to be 5.6 or
 newer. If the system was just updated, reboot and run this again. On a rented server that is
 a container and not a machine of its own, only the provider can switch WireGuard on.
-The proxy works without it, and can report to a control center over HTTPS or SSH."
+$without_wireguard"
 
 echo
 echo "This machine is ready. Next: ./deploy/install.sh"
 echo "If your user may not use Docker, put sudo in front of that too."
+[ -z "$setup_note" ] || echo "$setup_note"

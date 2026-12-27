@@ -1,6 +1,6 @@
 #!/bin/sh
-# Installs the proxy and its web UI with Docker Compose, from this checkout. Run it
-# again after changing .env. To update, update.sh is better, as it can be undone:
+# Installs what is in this checkout with Docker Compose. Run it again after changing .env.
+# To update, update.sh is better, as it can be undone:
 #
 #   ./deploy/install.sh
 #
@@ -9,36 +9,38 @@
 #
 #   ./deploy/install.sh --without-pull
 #
-# The first run creates .env with a random UI_PASSWORD. Later runs keep .env, the
-# users and the rest of the data, and rebuild and restart what has changed.
+# The first run creates .env. Later runs keep it, the password and the rest of the data, and
+# rebuild and restart what has changed.
 #
 # In a CI job, or another script, give the settings in the environment, by their names in
 # .env.example. They go into .env, and replace what is there:
 #
-#   UI_PASSWORD=... SOCKS_PORT=1081 ./deploy/install.sh --without-pull
+#   UI_PORT=9000 ./deploy/install.sh --without-pull
 #
-# It asks nothing, ends with a status other than 0 if anything fails, and shows the
-# password only in a terminal, not in a log.
+# There it asks nothing, ends with a status other than 0 if anything fails, and shows no
+# password, as somebody may read the log.
 #
-# It also starts a helper container, which lets the web UI change its domain, the
-# addresses, the ports and the memory limit. That container controls Docker, and so the
-# whole machine; the web UI's does not. To do without the helper, now and later:
+# A new installation also installs new releases by itself, every night. That takes root,
+# systemd and a git checkout from GitHub; without them, the last lines say what to do. Whoever
+# can publish a release then controls this machine. To do without, now and later:
 #
-#   ./deploy/install.sh --without-helper
+#   ./deploy/install.sh --without-auto-update
 #
-# To have it back, set RESTART_HELPER=1 in .env and run this again.
+# project.sh may add options.
 set -eu
 
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
+. ./deploy/project.sh
 
-helper=yes
 pull=yes
+auto_update=yes
 for option in "$@"; do
     case $option in
-    --without-helper) helper=no ;;
     --without-pull) pull=no ;;
-    *) fail "the only options are --without-helper and --without-pull" ;;
+    --without-auto-update) auto_update=no ;;
+    *) take_option "$option" ||
+        fail "the only options are --without-pull --without-auto-update$more_options" ;;
     esac
 done
 
@@ -58,36 +60,40 @@ update() {
     as_owner git pull --ff-only
 }
 
-# Older versions ran the helper on the machine, as a systemd service or from the crontab.
-remove_old_helper() {
-    rm -f .helper # which ends it
-    unit=socks4mybox-helper.service
+# Switch automatic updates $1, on or off, if that can be done from here. It asks for a sudo
+# password on the first run only: Ctrl+C there would have update.sh undo an update.
+switch_updates() {
     if [ "$(id -u)" = 0 ]; then
-        folder=/etc/systemd/system
-        systemd() { systemctl "$@"; }
-    else
-        folder=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
-        systemd() { systemctl --user "$@"; }
-    fi
-    if [ -e "$folder/$unit" ]; then
-        systemd disable --now "$unit" >/dev/null 2>&1 || true
-        rm -f "${folder:?}/${unit:?}"
-        systemd daemon-reload >/dev/null 2>&1 || true
-        echo "Removed the systemd service of the old helper: $folder/$unit"
-        [ "$(id -u)" = 0 ] ||
-            echo "If nothing else of yours needs to run while you are logged out: loginctl disable-linger"
-    fi
-    mark="# socks4mybox helper"
-    if command -v crontab >/dev/null && jobs=$(crontab -l 2>/dev/null); then
-        case $jobs in
-        *"$mark"*)
-            { printf '%s\n' "$jobs" | grep -vF "$mark" || true; } | crontab - &&
-                echo "Removed the old helper from your crontab."
-            ;;
-        esac
+        output=$(./deploy/auto-update.sh "$1" 2>&1) || printf '%s\n' "$output" >&2
+    elif [ -n "$new" ] && can_ask && [ -d /run/systemd/system ] && command -v sudo >/dev/null; then
+        echo "Switching automatic updates $1 takes root, so sudo may ask for your own password."
+        sudo ./deploy/auto-update.sh "$1" >/dev/null || true
     fi
 }
 
+# Do what AUTO_UPDATE in .env says, and say how it is now. An .env from before there was that
+# setting has no such line, and then nothing changes.
+set_updates() {
+    wanted=$(value_now AUTO_UPDATE)
+    if [ "$wanted" = 1 ] && ! updates_on; then
+        switch_updates on
+    elif [ "$wanted" = 0 ] && updates_on; then
+        switch_updates off
+    fi
+
+    if ! updates_on; then
+        echo "Updates:  by hand, with ./deploy/update.sh"
+        [ "$wanted" = 0 ] ||
+            echo "          To have new releases installed every night: sudo ./deploy/auto-update.sh on"
+    elif [ "$wanted" = 0 ]; then
+        echo "Updates:  still by itself. To switch that off: sudo ./deploy/auto-update.sh off"
+    else
+        echo "Updates:  by itself. It looks for a new release every night after $updates_at."
+        echo "          To switch that off: sudo ./deploy/auto-update.sh off"
+    fi
+}
+
+before_install
 need_docker
 
 if [ "$pull" = yes ]; then
@@ -97,8 +103,10 @@ install the version that is already here: ./deploy/install.sh --without-pull"
     exec ./deploy/install.sh --without-pull "$@"
 fi
 
+new=
 if [ ! -e .env ]; then
-    # Only the owner may read it, because of the password.
+    new=yes
+    # Only the owner may read it, because of what may be in it.
     (umask 077 && cp .env.example .env)
     # With sudo, let the person who ran it still edit the file.
     [ -z "${SUDO_UID:-}" ] || chown "$SUDO_UID:$SUDO_GID" .env
@@ -106,57 +114,15 @@ if [ ! -e .env ]; then
 fi
 
 need_env
-check_password
+check_settings
 take_environment
-
-# Fill in the password only if .env has none. The last line counts, as in Compose.
-new_password=
-line=$(grep -E '^[[:space:]]*(export[[:space:]]+)?UI_PASSWORD[[:space:]]*=' .env | tail -n 1 || true)
-case $(printf %s "$line" | tr -d '[:space:]') in
-'' | UI_PASSWORD= | exportUI_PASSWORD=)
-    new_password=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-    set_value UI_PASSWORD "$new_password" || fail "could not write .env"
-    echo "Put a random UI_PASSWORD in .env."
-    ;;
-esac
-
-if [ "$helper" = no ]; then
-    unset RESTART_HELPER # which would count more than .env
-    set_value RESTART_HELPER 0 || fail "could not write .env"
+if [ "$auto_update" = no ]; then
+    set_value AUTO_UPDATE 0 || fail "could not write .env"
 fi
+before_start
 
-remove_old_helper
 ./deploy/run.sh
 
-proxy=$(docker compose exec -T proxy sh -c \
-    'echo "$SOCKS4MYBOX_SHOW_SOCKS_BIND:$SOCKS4MYBOX_SHOW_SOCKS_PORT"')
-address=$(docker compose port caddy 8088 | head -n 1)
-domain=$(docker compose exec -T caddy printenv UI_DOMAIN || true)
-
-if [ -z "$(docker compose ps -q --status running helper)" ]; then
-    helper_note="none. The web UI shows a command to run instead."
-elif docker compose exec -T helper docker info >/dev/null 2>&1; then
-    helper_note="running. It lets the web UI change what needs a restart."
-else
-    helper_note="cannot reach Docker. The web UI shows a command to run instead."
-fi
-
-echo
-echo "The proxy is running."
-echo "Proxy:    SOCKS5 at $proxy"
-echo "Web UI:   http://$(printf %s "$address" | sed 's/^0\.0\.0\.0:/localhost:/')"
-[ -z "$domain" ] || echo "          https://$domain"
-echo "Helper:   $helper_note"
+after_start
 [ "$(id -u)" != 0 ] || warn_of_other_owners
-if [ -n "$new_password" ] && [ -t 1 ]; then
-    echo "Password: $new_password (also in .env)"
-elif [ -n "$new_password" ]; then
-    echo "Password: new and random. It is UI_PASSWORD in .env, and not shown here because this"
-    echo "          may be a log."
-else
-    echo "Password: unchanged. It is UI_PASSWORD in .env, or the one you last set in the web UI."
-fi
-case $proxy in
-127.*) echo "Programs on this machine need no login, unless you chose otherwise in the web UI." ;;
-*) echo "Programs need a login, unless you chose otherwise in the web UI. Add users there." ;;
-esac
+set_updates

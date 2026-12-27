@@ -92,6 +92,17 @@ jobs:
       - uses: actions/checkout@v7
       # Not SC1111, curly quotes, which are meant, and SC2209, which takes "wait" for a command.
       - run: shellcheck --severity=warning --exclude=SC1111,SC2209 deploy/*.sh tests/*.sh
+      # Only a warning: a change comes to one of the two first, and a failure on main would
+      # stop automatic updates.
+      - name: The control center has the same scripts, but for project.sh
+        run: |
+          git clone -q --depth 1 https://github.com/elpyxyz/socks4myboxes "$RUNNER_TEMP/other"
+          for script in deploy/*.sh; do
+            other=$RUNNER_TEMP/other/$script
+            if [ "$script" != deploy/project.sh ] && [ -e "$other" ] && ! cmp -s "$script" "$other"; then
+              echo "::warning file=$script::This is not the same in socks4myboxes."
+            fi
+          done
 
   webui:
     name: Web UI
@@ -245,13 +256,20 @@ jobs:
         run: |
           git fetch -q --unshallow origin main
           git checkout -q -B test && git branch -q -u origin/main
-          sudo ./deploy/auto-update.sh on
+          sudo ./deploy/install.sh --without-pull | tee install.log
+          grep 'Updates:  by itself' install.log
           systemctl is-active socks4mybox-update.timer
           sudo systemctl start socks4mybox-update
           sudo journalctl -u socks4mybox-update | tee update.log
           grep 'Nothing to do' update.log
           test "$(systemctl show -P User socks4mybox-update)" = "$USER"
+          AUTO_UPDATE=0 ./deploy/install.sh --without-pull | grep 'still by itself'
+          sudo ./deploy/install.sh --without-pull | grep 'Updates:  by hand'
+          if systemctl cat socks4mybox-update.timer; then exit 1; fi
+          sudo ./deploy/auto-update.sh on
+          grep -x AUTO_UPDATE=1 .env
           sudo ./deploy/auto-update.sh off
+          grep -x AUTO_UPDATE=0 .env
           if systemctl cat socks4mybox-update.timer; then exit 1; fi
       - name: Docker again, open to other machines but without users
         run: |
