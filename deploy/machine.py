@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 import re
+import select
 import ssl
 import subprocess
 import sys
@@ -176,7 +177,9 @@ class Runner:
     this service, Docker or the proxy.
     """
 
-    def __init__(self):
+    def __init__(self, joined):
+        self._joined = joined  # since which join code; results are for nobody else
+        self._results = []  # those that the proxy does not have yet
         self._lock = threading.Lock()  # for the next one
         self._running = None  # the number of the order
         self._stopped = False
@@ -186,10 +189,13 @@ class Runner:
     def clean_up(self):
         """After a restart: end what an earlier run of this left, and say so."""
         end_command()
+        for path in (STATE / "results").iterdir():
+            if not path.suffix:
+                self._results.append(json.loads(path.read_text()))
         running = STATE / "running"
         if running.exists():
             number = int(running.read_text())
-            if not (STATE / "results" / str(number)).exists():
+            if number not in (came["id"] for came in self._results):
                 self.keep({"id": number, **result(_INTERRUPTED)})
             running.unlink()
 
@@ -211,7 +217,7 @@ class Runner:
 
     def stop(self):
         with self._lock:
-            if self._running is None:
+            if self._running is None or self._ended.is_set():
                 raise Refused("No command is running on this box.")
         self._stopped = True
         end = time.monotonic() + MOST_STOPPING_SECONDS
@@ -231,8 +237,8 @@ class Runner:
         say(f"order {number} ended, exit status {came['exit']}. {came['error']}".rstrip())
         self.keep({"id": number, **came})
         with self._lock:
-            (STATE / "running").unlink()
-            (STATE / "command").unlink()
+            for name in ("running", "command"):
+                (STATE / name).unlink(missing_ok=True)
             self._running = None
         self.deliver()
 
@@ -250,8 +256,7 @@ class Runner:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         )
-        with process.stdout as printed:
-            output, cut = last_of(printed)
+        output, cut = last_of(process)
         status = process.wait()
         if self._stopped:
             return result("It was stopped.", None, output, cut)
@@ -261,16 +266,21 @@ class Runner:
         return result("", status if 0 <= status <= 255 else None, output, cut)
 
     def keep(self, came):
-        write(STATE / "results" / str(came["id"]), json.dumps(came))
+        came = {"joined": self._joined, **came}
+        try:
+            write(STATE / "results" / str(came["id"]), json.dumps(came))
+        except OSError as error:  # the command may have filled the disk
+            say(f"cannot store what came of order {came['id']}: {error}")
+        self._results.append(came)
 
     def deliver(self):
         """Bring the proxy all results. Return whether it has them now."""
         with self._delivering:
-            for path in sorted((STATE / "results").iterdir()):
-                if not path.suffix:
-                    if ask_proxy("finish", json.loads(path.read_text())) is None:
-                        return False
-                    path.unlink()
+            while self._results:
+                if ask_proxy("finish", self._results[0]) is None:
+                    return False
+                came = self._results.pop(0)
+                (STATE / "results" / str(came["id"])).unlink(missing_ok=True)
         return True
 
 
@@ -282,16 +292,25 @@ def end_command():
     subprocess.run(["systemctl", "stop", f"{UNIT}.service"], stderr=subprocess.DEVNULL)
 
 
-def last_of(stream):
-    """The last of what comes out of the stream, as text, and whether there was more."""
-    kept, cut = b"", False
+def last_of(process):
+    """The last of what it prints until it ends, as text, and whether there was more."""
+    kept, cut, ended = b"", False, None
     while True:
-        more = stream.read1(MOST_OUTPUT)
-        if not more:
+        if ended is None and process.poll() is not None:
+            ended = time.monotonic()
+        # What the command started elsewhere, such as with systemd-run, can still hold the
+        # other end, so do not wait for that.
+        if not select.select([process.stdout], [], [], 0.2)[0]:
+            if ended is not None:
+                break
+            continue
+        more = os.read(process.stdout.fileno(), MOST_OUTPUT)
+        if not more or (ended is not None and time.monotonic() - ended > 5):
             break
         kept += more
         cut = cut or len(kept) > MOST_OUTPUT
         kept = kept[-MOST_OUTPUT:]
+    process.stdout.close()
     # What is no text gets longer when it is replaced.
     text = kept.decode(errors="replace").encode()
     cut = cut or len(text) > MOST_OUTPUT
@@ -318,7 +337,7 @@ def carry_out(runner, number, signed, box):
 
 def serve():
     service = json.loads((STATE / "box.json").read_text())
-    runner = Runner()
+    runner = Runner(service["joined"])
     runner.clean_up()
     say(f"taking commands for {service['box']}")
     while True:
@@ -329,8 +348,8 @@ def serve():
         elif answer:
             try:
                 order = json.loads(answer)
-                number, signed = int(order["id"]), str(order["signed"])
-                if not 0 <= number < 2**53:
+                number, signed = order["id"], str(order["signed"])
+                if type(number) is not int or not 0 <= number < 2**53:
                     raise ValueError
             except (ValueError, TypeError, KeyError, RecursionError):
                 say("the proxy brought something that is no order")

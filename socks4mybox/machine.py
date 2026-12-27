@@ -23,8 +23,9 @@ from .identity import Identity, KeyFolder, replace_file
 ACTIONS = ("run_command", "stop_command")
 # How long the service waits for an order before it asks anew.
 WAIT_SECONDS = 50
-# It says every second that it is there, but takes a moment to ask anew.
-THERE_SECONDS = 10
+# It says every second that it is there, but not while it stops a command, which can take
+# half a minute.
+THERE_SECONDS = 45
 
 
 class Machine:
@@ -48,8 +49,16 @@ class Machine:
         self._orders.mkdir(mode=0o700, parents=True, exist_ok=True)
         replace_file(self._orders / str(number), signed)
 
-    def results(self) -> list[dict]:
-        return [json.loads(path.read_text()) for path in _files(self._results)]
+    def results(self, identity: Identity) -> list[dict]:
+        """Not those from before this box joined anew, maybe another control center."""
+        results = []
+        for path in _files(self._results):
+            result = json.loads(path.read_text())
+            if result.pop("joined") == identity.folder.name:
+                results.append(result)
+            else:
+                path.unlink()
+        return results
 
     def forget(self, results: list[dict]) -> None:
         for result in results:

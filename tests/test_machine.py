@@ -93,7 +93,7 @@ class ServiceTests(StandIns, unittest.TestCase):
         (self.state / "results").mkdir(parents=True)
         self.authority = Authority(self.folder / "center")
         (self.state / "authority.pem").write_text(self.authority.pem)
-        self.runner = service.Runner()
+        self.runner = service.Runner("code")
 
     def order(self, number, signed):
         return service.carry_out(self.runner, number, signed, "box-1")
@@ -107,7 +107,9 @@ class ServiceTests(StandIns, unittest.TestCase):
         while not path.exists() or self.runner._running is not None:
             self.assertLess(time.monotonic(), end, "there is no result")
             time.sleep(0.01)
-        return json.loads(path.read_text())
+        came = json.loads(path.read_text())
+        self.assertEqual(came.pop("joined"), "code")
+        return came
 
     def run_command(self, command, number=1):
         self.assertIsNone(self.order(number, self.sign(command=command)))
@@ -172,7 +174,7 @@ class ServiceTests(StandIns, unittest.TestCase):
         self.assertIsNone(self.order(1, signed))
         self.result(1)
         # After a restart, too.
-        self.runner = service.Runner()
+        self.runner = service.Runner("code")
         self.refused(signed, "came twice")
         self.refused(older, "after a newer one")
 
@@ -197,15 +199,42 @@ class ServiceTests(StandIns, unittest.TestCase):
 
     def test_after_a_restart_in_the_middle(self):
         (self.state / "running").write_text("5")
-        service.Runner().clean_up()
+        service.Runner("code").clean_up()
         came = json.loads((self.state / "results" / "5").read_text())
         self.assertIn("restarted while this ran", came["error"])
         self.assertIsNone(came["exit"])
         # But what it said before counts.
         (self.state / "running").write_text("5")
-        (self.state / "results" / "5").write_text("{}")
-        service.Runner().clean_up()
-        self.assertEqual((self.state / "results" / "5").read_text(), "{}")
+        before = '{"id": 5}'
+        (self.state / "results" / "5").write_text(before)
+        service.Runner("code").clean_up()
+        self.assertEqual((self.state / "results" / "5").read_text(), before)
+
+    def test_a_command_that_fills_the_disk(self):
+        with mock.patch.object(self.runner, "deliver"):
+            written = service.write
+
+            def write(path, text):
+                if path.parent.name == "results":
+                    raise OSError("disk full")
+                written(path, text)
+
+            with mock.patch.object(service, "write", write):
+                self.assertIsNone(self.order(1, self.sign(command="echo full")))
+                while self.runner._running is not None:
+                    time.sleep(0.01)
+        self.assertEqual(self.runner._results[0]["output"], "full\n")
+        self.assertEqual(self.run_command("echo next", 2)["output"], "next\n")
+        self.away.unlink()
+        self.assertTrue(self.runner.deliver())
+        self.assertEqual(len(list((self.data / "machine" / "results").iterdir())), 2)
+
+    def test_what_it_started_elsewhere_does_not_hold_it_up(self):
+        started = time.monotonic()
+        # As if systemd-run had put it in a unit of its own.
+        came = self.run_command("setsid sleep 6 & echo ended")
+        self.assertEqual((came["output"], came["exit"]), ("ended\n", 0))
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_a_proxy_that_sends_without_end(self):
         self.away.unlink()
@@ -305,14 +334,19 @@ class CommandsTests(StandIns, MovingTestCase):
     async def test_a_result_waits_until_the_control_center_has_it(self):
         joined = await self.start()
         result = {"id": 7, "error": "", "exit": 0, "output": "x", "cut": False}
+        now = who(joined._identity)["joined"]
         self.tunnel.broken = True
         with self.assertLogs("socks4mybox", "WARNING"):
-            joined._machine.finish(result)
+            joined._machine.finish({"joined": now, **result})
             await self.until(lambda: not joined._said["reports"].startswith("reporting"))
-        self.assertEqual(joined._machine.results(), [result])
+        self.assertEqual(joined._results(), [result])
         self.tunnel.broken = False
         await joined._report(self.address)
-        self.assertEqual((self.done(), joined._machine.results()), ([result], []))
+        self.assertEqual((self.done(), joined._results()), ([result], []))
+        # What is from before a new join code is for nobody.
+        joined._machine.finish({"joined": "another", **result})
+        self.assertEqual(joined._results(), [])
+        self.assertEqual(list(joined._machine._results.iterdir()), [])
 
     async def test_only_through_wireguard(self):
         self.center.way = None
@@ -326,8 +360,27 @@ class CommandsTests(StandIns, MovingTestCase):
             error = await joined._carry_out(7, signed, joined._identity)
         self.assertIn("does not take commands", error)
         self.assertFalse((self.data / "machine" / "orders").exists())
-        joined._joined_in_wireguard = True
+        # Nor does any output go another way.
+        result = {"id": 7, "error": "", "exit": 0, "output": "x", "cut": False}
+        joined._machine.finish({"joined": who(joined._identity)["joined"], **result})
+        self.assertEqual((await joined.report())["done"], [])
+        # An address in the machine's own WireGuard counts, until it changes.
+        joined._address_in_wireguard = "127.0.0.1"
         self.assertTrue(joined._takes_commands)
+        self.assertEqual((await joined.report())["done"], [result])
+        self.proxy.configure(self.proxy.settings.changed({"control_center_host": "example.com"}))
+        self.assertFalse(joined._takes_commands)
+
+    async def test_an_address_on_the_internet_is_not_in_wireguard(self):
+        self.center.way = {}
+        for private in (False, True):
+            joined = self.agent(self.center.add_box("box-1"))
+            with (
+                mock.patch.object(agent, "is_private", return_value=private),
+                self.assertLogs("socks4mybox.agent"),
+            ):
+                await joined._report(self.address)
+            self.assertEqual(joined._in_wireguard(joined._identity), private)
 
     def there(self, agent, **other):
         folder = self.data / "machine"

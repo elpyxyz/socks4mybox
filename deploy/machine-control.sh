@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 
 name=socks4mybox-machine
 unit=/etc/systemd/system/$name.service
-program=/usr/local/lib/$name.py # root runs it, so it is not in this folder, which may be yours
+program=/opt/$name.py # root runs it, so it is not in this folder, which may be yours
 
 need_root() {
     [ "$(id -u)" = 0 ] || fail "put sudo in front."
@@ -36,6 +36,7 @@ switch_on() {
     esac
     # Before anything changes.
     python3 -I ./deploy/machine.py pin "$1" "$2" || fail "nothing was switched on."
+    mkdir -p /opt
     install -m 644 ./deploy/machine.py "$program"
     cat >"$unit" <<END
 # Made by deploy/machine-control.sh

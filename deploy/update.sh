@@ -161,7 +161,7 @@ echo
 echo "Updated from $(as_owner git rev-parse --short "$old") to $(as_owner git rev-parse --short "$new"):"
 as_owner git --no-pager log --oneline --no-decorate --first-parent -n 20 "$old..$new"
 echo "To go back: ./deploy/rollback.sh"
-machine=/usr/local/lib/socks4mybox-machine.py
+machine=/opt/socks4mybox-machine.py
 if [ -e "$machine" ] && ! cmp -s deploy/machine.py "$machine"; then
     echo "The service that runs the control center's commands has a new version too. To install it,"
     echo "switch it on again with the command from the page of this box: ./deploy/machine-control.sh"

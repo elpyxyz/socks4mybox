@@ -36,7 +36,7 @@ from .machine import ACTIONS, Machine
 from .orders import Orders
 from .records import Event
 from .server import Socks5Server
-from .wireguard import Way, WireGuard
+from .wireguard import Way, WireGuard, is_private
 
 log = logging.getLogger(__name__)
 
@@ -91,8 +91,8 @@ class Agent:
         self._identity: Identity | None = None
         self._wireguard = wireguard
         self._try_wireguard_at = 0.0
-        # Whether the control center says that this box was in its network from the start.
-        self._joined_in_wireguard = False
+        # The control center's address, if it leads through the machine's own WireGuard.
+        self._address_in_wireguard = ""
         self._machine = machine
         self._said: dict[str, str] = {}
         self._waiting: deque[tuple[int, Event]] = deque()
@@ -191,13 +191,25 @@ class Agent:
     @property
     def _takes_commands(self) -> bool:
         """Only while root on the machine has switched that on, and only through WireGuard."""
-        if not (self._machine and self._identity):
-            return False
         try:
-            in_wireguard = self._joined_in_wireguard or self._way(self._identity) is not None
-            return in_wireguard and self._machine.takes_commands_for(self._identity)
+            return bool(
+                self._machine
+                and self._identity
+                and self._in_wireguard(self._identity)
+                and self._machine.takes_commands_for(self._identity)
+            )
         except (OSError, ValueError):  # a file is damaged, which reports complain about too
             return False
+
+    def _in_wireguard(self, identity: Identity) -> bool:
+        host = self._address[0]
+        return self._way(identity) is not None or host == self._address_in_wireguard != ""
+
+    def _results(self) -> list[dict]:
+        """What came of commands. Like them, it goes only through WireGuard."""
+        if self._machine and self._identity and self._in_wireguard(self._identity):
+            return self._machine.results(self._identity)
+        return []
 
     async def _report_results(self, address: tuple[str, int]) -> None:
         """Report what came of a command as soon as it has ended, until cancelled.
@@ -208,7 +220,7 @@ class Agent:
         while self._machine:
             await asyncio.sleep(RESULT_SECONDS)
             try:
-                if self._identity and self._machine.results():
+                if self._identity and self._results():
                     await self._send(address, self._identity)
             except Exception as error:
                 self._say(logging.WARNING, _reason(error))
@@ -269,7 +281,12 @@ class Agent:
             raise IdentityError("this box's certificate has expired; it needs a new join code")
         tls = await asyncio.to_thread(self._identity.tls)
         await self._move_into_wireguard(address, self._identity, tls)
-        await self._send(address, self._identity)
+        try:
+            await self._send(address, self._identity)
+        except Exception:
+            # Then it was not WireGuard that did not work, so do not wait before the next try.
+            self._try_wireguard_at = 0.0
+            raise
         if way := self._way(self._identity):
             self._say(logging.INFO, f"reporting to {way.center_address} through WireGuard")
         else:
@@ -337,7 +354,9 @@ class Agent:
             problem = f"WireGuard does not work, so not using it yet: {_reason(error)}"
             self._say(logging.WARNING, problem, about="wireguard")
         else:
-            self._joined_in_wireguard = not moved
+            # That is not signed, so it does not count for an address on the internet.
+            in_there = not moved and is_private(address[0])
+            self._address_in_wireguard = address[0] if in_there else ""
             if moved:
                 log.info("control center: from now on only through WireGuard")
             else:
@@ -367,7 +386,6 @@ class Agent:
         their hashes, keys and codes must never be in here.
         """
         proxy = self._proxy
-        results = self._machine.results() if self._machine else []
         traffic = []
         if self._database and not self._totals_only:
             since = self._reported_day or day_of(time.time() - DAYS_SHOWN * 24 * 60 * 60)
@@ -385,7 +403,7 @@ class Agent:
             "local": proxy.local,
             "orders": proxy.settings.control_center_orders,
             "machine": "allow" if self._takes_commands else "refuse",
-            "done": (results + self._done)[:MOST_ORDERS],
+            "done": (self._results() + self._done)[:MOST_ORDERS],
         }
         if self._totals_only:
             self._waiting.clear()
