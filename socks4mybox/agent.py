@@ -1,7 +1,7 @@
 """The agent: joins a control center, and reports to it how this proxy is doing.
 
-It only ever connects out, and ignores everything in the answers but certificates and, if
-the settings allow it, the few orders in orders.py. It runs if the settings have a control
+It only ever connects out, and ignores everything in the answers but certificates, its
+place in the WireGuard network and, if the settings allow it, the few orders in orders.py. It runs if the settings have a control
 center's address, and does nothing until there is a join code. What it says, and how, is
 in docs/control-center.md. Who is who is up to identity.py.
 """
@@ -32,6 +32,7 @@ from .logs import LogBook
 from .orders import Orders
 from .records import Event
 from .server import Socks5Server
+from .wireguard import Way, WireGuard
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +43,9 @@ MOST_SECONDS = 15 * 60
 NOTICE_SECONDS = 2
 # For what happened since the last report, while the proxy stops.
 LAST_TIMEOUT = 5
+# How long it gives WireGuard to work, and when it tries again if it did not.
+TRY_SECONDS = 20
+TRY_AGAIN_SECONDS = 60 * 60
 # Events wait here until the control center has them. At most about 10 MB.
 EVENTS_WAITING = 10_000
 EVENTS_PER_REPORT = 2000
@@ -64,6 +68,7 @@ class Agent:
         database: Database | None = None,
         orders: Orders | None = None,
         logs: LogBook | None = None,
+        wireguard: WireGuard | None = None,
     ) -> None:
         self._proxy = proxy
         self._orders = orders or Orders(proxy)
@@ -78,6 +83,8 @@ class Agent:
         self._join_code = join_code
         self._new_key: NewKey | None = None
         self._identity: Identity | None = None
+        self._wireguard = wireguard
+        self._try_wireguard_at = 0.0
         self._said: dict[str, str] = {}
         self._waiting: deque[tuple[int, Event]] = deque()
         self._event_ids = itertools.count(1)
@@ -119,6 +126,7 @@ class Agent:
         """Send the rest once the proxy has ended its connections, if that is quick."""
         if not self._identity or not self._address[0]:
             return
+        self._try_wireguard_at = float("inf")  # there is no time for that now
         try:
             async with asyncio.timeout(LAST_TIMEOUT):
                 await self._report(self._address)
@@ -161,7 +169,7 @@ class Agent:
     async def _follow_orders(self, address: tuple[str, int], identity: Identity) -> bool:
         """Ask for orders and carry them out. Return whether there were any."""
         tls = await asyncio.to_thread(identity.tls)
-        answer = json.loads(await center.ask(address, tls, "POST", "/v1/orders", {}))
+        answer = json.loads(await self._ask(address, identity, tls, "/v1/orders", {}))
         orders = answer.get("orders") if isinstance(answer, dict) else None
         if not isinstance(orders, list):
             raise center.Refused("it did not send a list of orders")
@@ -200,10 +208,11 @@ class Agent:
         if self._identity.ends < time.time():
             raise IdentityError("this box's certificate has expired; it needs a new join code")
         tls = await asyncio.to_thread(self._identity.tls)
+        await self._move_into_wireguard(address, self._identity, tls)
         while True:
             today = day_of(time.time())
             report = await self.report()
-            await center.ask(address, tls, "POST", "/v1/report", report)
+            await self._ask(address, self._identity, tls, "/v1/report", report)
             # Only now, so that what a failed report had is in the next one too.
             del self._done[: len(report["done"])]
             if "traffic" in report:
@@ -213,16 +222,81 @@ class Agent:
                 self._waiting.popleft()
             if len(sent) < EVENTS_PER_REPORT:
                 break
-        self._say(logging.INFO, f"reporting to {address[0]} port {address[1]}")
+        if way := self._way(self._identity):
+            self._say(logging.INFO, f"reporting to {way.center_address} through WireGuard")
+        else:
+            self._say(logging.INFO, f"reporting to {address[0]} port {address[1]}")
         if time.time() >= self._identity.renew_from:
             # With a new key, so that a stolen one stops working too.
             key = await asyncio.to_thread(NewKey.make)
             signed = await asyncio.to_thread(self._identity.sign, key.request)
-            answer = await center.ask(address, tls, "POST", "/v1/renew", {"signed": signed})
+            renewing = {"signed": signed}
+            answer = await self._ask(address, self._identity, tls, "/v1/renew", renewing)
             self._identity = await asyncio.to_thread(
                 self._keys.renew, self._identity, key, center.certificate_in(answer)
             )
             log.info("control center: certificate renewed")
+
+    def _way(self, identity: Identity) -> Way | None:
+        """Through WireGuard, or None as long as this box has not moved there."""
+        return self._wireguard.way_of(identity) if self._wireguard else None
+
+    async def _ask(
+        self,
+        address: tuple[str, int],
+        identity: Identity,
+        tls: ssl.SSLContext,
+        path: str,
+        data: dict,
+    ) -> bytes:
+        """Through WireGuard once this box has moved there. If that fails, this does too:
+        it never goes back to the address."""
+        if self._wireguard and (way := self._way(identity)):
+            return await self._wireguard.ask(way, tls, "POST", path, data)
+        return await center.ask(address, tls, "POST", path, data)
+
+    async def _move_into_wireguard(
+        self, address: tuple[str, int], identity: Identity, tls: ssl.SSLContext
+    ) -> None:
+        """Take only that way from now on, if it works. If not, the one so far stays."""
+        if not self._wireguard or self._way(identity):
+            return
+        if time.monotonic() < self._try_wireguard_at:
+            return
+        try:
+            key = self._wireguard.public_key()
+            if not key:
+                return  # the other container is still starting
+            self._try_wireguard_at = time.monotonic() + TRY_AGAIN_SECONDS
+            # Signed, as the part of the control center that this goes to is open to the
+            # internet, and could be taken over. So is what comes back.
+            wish = json.dumps({"wireguard_key": key, "time": time.time()})
+            asking = {"signed": await asyncio.to_thread(identity.sign, wish)}
+            answer = json.loads(
+                await center.ask(address, tls, "POST", "/v1/wireguard", asking)
+            )
+            if answer == {}:
+                return  # the address leads through WireGuard already
+            if not isinstance(answer, dict) or not isinstance(answer.get("signed"), str):
+                raise center.Refused("it did not send the way through WireGuard")
+            told = await asyncio.to_thread(identity.open_signed, answer["signed"])
+            # Orders are signed in the same way.
+            if told.get("action") != "wireguard":
+                raise center.Refused("it sent something else than the way through WireGuard")
+            way = Way.parse(told)
+            async with asyncio.timeout(TRY_SECONDS):
+                await self._wireguard.ask(way, tls, "GET", "/v1/ca")
+            # Before the first report there: from that on, the control center takes nothing
+            # from this box that comes another way.
+            await asyncio.to_thread(self._wireguard.keep, identity, way)
+        except (IdentityError, center.Refused, OSError, ValueError) as error:
+            self._say(
+                logging.WARNING,
+                f"WireGuard does not work, so not using it yet: {_reason(error)}",
+                about="wireguard",
+            )
+        else:
+            log.info("control center: from now on only through WireGuard")
 
     async def _join(self, address: tuple[str, int], code: JoinCode) -> Identity:
         answer = await center.ask(address, trusting_nobody_yet(), "GET", "/v1/ca")

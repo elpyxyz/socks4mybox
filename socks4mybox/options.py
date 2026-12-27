@@ -198,6 +198,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "which is created if missing",
     )
     parser.add_argument(
+        "--control-center-tunnel",
+        metavar="PATH",
+        help="folder shared with socks4mybox.tunnel, which leads to the control center "
+        "through WireGuard; once that works, there is no other way",
+    )
+    parser.add_argument(
         "-v", "--verbose", action="store_true", help="also log dropped connections"
     )
     args = parser.parse_args(argv)

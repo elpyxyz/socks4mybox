@@ -143,12 +143,32 @@ class Identity:
     def open_order(self, signed: object) -> dict:
         """Return what an order says, or raise IdentityError, worded for the website.
 
-        The part of the control center that sends orders is open to the internet, and could
-        be taken over. So only the signature counts, which is made in another part. This
-        box takes an order only if it is signed for this box, new, and newer than the last.
+        This box takes an order only if it is also newer than the last.
         """
         if not isinstance(signed, str):
             raise IdentityError("This box takes only signed orders. Update the control center.")
+        order = self.open_signed(signed)
+        given = order["time"]
+        last = self.folder / "order"
+        try:
+            if last.exists() and given <= float(last.read_text()):
+                raise IdentityError("This order came twice, or after a newer one.")
+            # Before it is carried out: better never than twice.
+            _replace(last, repr(given))
+        except (OSError, ValueError) as error:
+            log.error("control center: %s: %s", last, error)
+            raise IdentityError(
+                "The box cannot store when the last order came. See its log."
+            ) from None
+        return order
+
+    def open_signed(self, signed: str) -> dict:
+        """Return what the control center signed for this box in the last few minutes.
+
+        The part of the control center that sends it is open to the internet, and could be
+        taken over. So only the signature counts, which is made in another part. Raises
+        IdentityError, worded for the website, as most of it is orders.
+        """
         now = time.time()
         try:
             # The authority certifies only the key for orders for this purpose, and not those
@@ -178,17 +198,6 @@ class Identity:
             raise IdentityError("This order is for another box.")
         if not abs(now - given) <= ORDER_SECONDS:
             raise IdentityError(_CLOCKS)
-        last = self.folder / "order"
-        try:
-            if last.exists() and given <= float(last.read_text()):
-                raise IdentityError("This order came twice, or after a newer one.")
-            # Before it is carried out: better never than twice.
-            _replace(last, repr(given))
-        except (OSError, ValueError) as error:
-            log.error("control center: %s: %s", last, error)
-            raise IdentityError(
-                "The box cannot store when the last order came. See its log."
-            ) from None
         return order
 
 

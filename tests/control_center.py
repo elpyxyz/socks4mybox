@@ -4,6 +4,9 @@ It follows docs/control-center.md, but forgets everything when it ends and has n
 website. To try it by hand, which prints a join code and then every report:
 
     python3 -m tests.control_center 127.0.0.1 8443
+
+It can also give the box a place in a WireGuard network, whose interface here is wg0. For
+that, add the public key of that and where the box finds it, such as 192.0.2.1:51820.
 """
 
 import asyncio
@@ -21,6 +24,8 @@ import time
 from pathlib import Path
 
 DAY = 24 * 60 * 60
+# The one box in the WireGuard network, and the control center there.
+WAY = {"address": "10.77.0.16", "center_address": "10.77.0.1", "center_port": 7443}
 
 
 def openssl(*arguments, given=""):
@@ -73,15 +78,19 @@ class Authority:
             *("-in", self.folder / "request.pem"),
         )
 
-    def server_certificate(self, host):
-        """Write a certificate for a server at ``host``, with its key; return the path."""
-        try:
-            kind = f"IP:{ipaddress.ip_address(host)}"
-        except ValueError:
-            kind = f"DNS:{host}"
+    def server_certificate(self, *hosts):
+        """Write a certificate for a server at ``hosts``, with its key; return the path."""
+
+        def kind(host):
+            try:
+                return f"IP:{ipaddress.ip_address(host)}"
+            except ValueError:
+                return f"DNS:{host}"
+
+        names = ",".join(map(kind, hosts))
         path = self.folder / "server.pem"
         request = new_key("server", "-keyout", path)
-        extensions = f"extendedKeyUsage=serverAuth\nsubjectAltName={kind}\n"
+        extensions = f"extendedKeyUsage=serverAuth\nsubjectAltName={names}\n"
         certificate = self.sign(request, "server", extensions)
         path.write_text(path.read_text() + certificate)
         return path
@@ -118,12 +127,17 @@ def sign(path, order):
 class ControlCenter:
     def __init__(self, folder, host="127.0.0.1"):
         self.authority = Authority(folder)
-        self.certificate = self.authority.server_certificate(host)
+        self.certificate = self.authority.server_certificate(host, WAY["center_address"])
         self.codes = {}  # by box: its secret, and the request that was used with it
         self.removed = set()
         self.reports = []  # (box, report)
         self.asked = []  # every path
         self.orders = []  # for the next box that asks
+        # Into the WireGuard network: the values that depend on the server, or None if there
+        # is no such network, or {} if the box is in it already.
+        self.way = None
+        self.wireguard_keys = {}  # by box
+        self.moved = set()  # boxes that have reported from their address in there
         self.lifetime = {}  # of new certificates, see Authority.sign
         self.port = 0
 
@@ -157,6 +171,11 @@ class ControlCenter:
             # Certificates are called "box-1-1": the box, and which of its certificates.
             box = dict(part[0] for part in subject).get("commonName", "").rpartition("-")[0]
             self.asked.append(path)
+            inside = writer.get_extra_info("peername")[0] == WAY["address"]
+            if inside and path == "/v1/report":
+                self.moved.add(box)
+            if box in self.moved and not inside:
+                box = "elsewhere"
             status, answer = self._answer(method, path, box, body)
             writer.write(f"HTTP/1.0 {status} -\r\n\r\n{answer}".encode())
             await writer.drain()
@@ -177,7 +196,7 @@ class ControlCenter:
             return 200, self._sign(request, name)
         if not box:
             return 401, ""
-        if box in self.removed:
+        if box in self.removed or box == "elsewhere":
             return 403, ""
         if (method, path) == ("POST", "/v1/report"):
             self.reports.append((box, data))
@@ -188,7 +207,20 @@ class ControlCenter:
         if (method, path) == ("POST", "/v1/renew"):
             signer, request = self.authority.check(data["signed"])
             return (200, self._sign(request, box)) if signer == box else (403, "")
+        if (method, path) == ("POST", "/v1/wireguard") and self.way is not None:
+            if not self.way:
+                return 200, "{}"
+            signer, said = self.authority.check(data["signed"])
+            if signer != box:
+                return 403, ""
+            self.wireguard_keys[box] = json.loads(said)["wireguard_key"]
+            self.let_in(self.wireguard_keys[box])
+            told = WAY | {"action": "wireguard"} | self.way
+            return 200, json.dumps({"signed": self.authority.sign_order(box, told)})
         return 404, ""
+
+    def let_in(self, key):
+        """Into the WireGuard network, if there is a real one."""
 
     def _sign(self, request, name):
         extensions = "extendedKeyUsage=clientAuth\n"
@@ -205,10 +237,19 @@ class ControlCenter:
         return {"id": number, "signed": self.authority.sign_order(box, order)}
 
 
-async def main(host, port):
+class WireGuardCenter(ControlCenter):
+    def let_in(self, key):
+        command = ("wg", "set", "wg0", "peer", key, "allowed-ips", WAY["address"])
+        subprocess.run(command, check=True)
+
+
+async def main(host, port, key=None, endpoint=None):
     with tempfile.TemporaryDirectory() as folder:
-        center = ControlCenter(folder, host)
-        await center.start(host, int(port))
+        center = (WireGuardCenter if key else ControlCenter)(folder, host)
+        if key:
+            center.way = {"center_key": key, "center_endpoint": endpoint}
+            center.way["center_port"] = int(port)
+        await center.start("0.0.0.0" if key else host, int(port))
         print(center.add_box("box-1"), flush=True)
         shown = 0
         while True:
