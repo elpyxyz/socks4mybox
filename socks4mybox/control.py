@@ -17,36 +17,39 @@ from collections.abc import Mapping
 from http import HTTPStatus
 
 from . import export, restart
-from .accounts import USERS_CHANGED, Accounts
-from .database import DATABASE_ERROR, Database
+from .accounts import USERS_CHANGED, Accounts, NoSuchUserError, UserExistsError
+from .database import DATABASE_ERROR, Database, NotSavedError
 from .logs import LogBook
-from .passwords import Secret, check_new_password, hash_password
+from .passwords import Secret, check_new_password
 from .public_address import PublicAddress
 from .recorder import Recorder
 from .restart import DEFAULT_MEMORY, RestartRequests
+from .saved_settings import PASSWORD_SETTING, SavedSettings
 from .server import Socks5Server
 from .sessions import KNOWN_COOKIE, SESSION_SECONDS, Sessions
-from .settings import Settings, most_connections
+from .settings import most_connections
 from .users import check_user
-from .web import HTTPError, make_cookie, read_cookie, read_request, store, text
+from .web import HTTPError, make_cookie, read_cookie, read_request, text
 
 log = logging.getLogger(__name__)
-SETTINGS_CHANGED = {"event": "Settings changed"}  # on the logs page; see logs.py
 
 COOKIE = "socks4mybox"
 KNOWN_SECONDS = 365 * 24 * 60 * 60
 READ_TIMEOUT = 10
 LOOKUP_TIMEOUT = 5
-# Its name in the database, next to those of the proxy's settings.
-PASSWORD_SETTING = "ui_password"
+
+# How the API answers the errors of the files it uses.
+_STATUS_OF: dict[type[Exception], HTTPStatus] = {
+    UserExistsError: HTTPStatus.CONFLICT,
+    NoSuchUserError: HTTPStatus.NOT_FOUND,
+    NotSavedError: HTTPStatus.INTERNAL_SERVER_ERROR,
+}
 
 
 class ControlServer:
-    """The API, and the settings it changes. Each other task has a file of its own.
+    """The API. What it has done is in files of their own.
 
-    Settings changed in the web UI are kept in the database and replace those the
-    proxy was started with, including ``password``. If one it is started with is
-    another one than when it was changed, that is the later change, and counts.
+    ``password`` is the one the proxy was started with; see saved_settings.py.
     ``docker`` holds settings only Docker can change, by their name in .env. The web
     UI can ask for others through ``restarts``. ``logs`` holds what the logs page shows.
     """
@@ -67,83 +70,17 @@ class ControlServer:
         self._recorder = Recorder(proxy, database, self._logs)
         self._docker = docker
         self._restarts = restarts
-        self._memory = int(docker.get("PROXY_MEMORY") or DEFAULT_MEMORY)
-        self._most_connections = most_connections(self._memory)
-        self._started_with = proxy.settings
-        self._defaults = self._fitting(proxy.settings)
-        self._default_password = password
         self._sessions = Sessions(Secret(password=password))
+        memory = int(docker.get("PROXY_MEMORY") or DEFAULT_MEMORY)
+        self._saved = SavedSettings(
+            proxy, database, self._sessions, password, most_connections(memory)
+        )
         # Held from checking a change until it is made.
         self._changing = asyncio.Lock()
         self.accounts = Accounts(proxy, database, self._changing)
         self._exporting = asyncio.Lock()
-        self._restore_settings()
         self._public_address = public_address or PublicAddress()
-        self._server: asyncio.Server | None = None
-
-    def _fitting(self, settings: Settings) -> Settings:
-        """With no more connections than there is memory for."""
-        most = min(settings.connections_in_total, self._most_connections)
-        return dataclasses.replace(
-            settings,
-            connections_in_total=most,
-            connections_per_user=min(settings.connections_per_user, most),
-        )
-
-    def _configure(self, settings: Settings) -> None:
-        self._proxy.configure(settings)
-        self._sessions.configure(settings.wrong_passwords)
-
-    def _restore_settings(self) -> None:
-        saved = self._database.settings()
-        outdated = []
-        if change := saved.pop(PASSWORD_SETTING, None):
-            hashed, instead_of = change
-            if Secret(hashed=instead_of).matches(self._default_password.encode()):
-                self._sessions.password = Secret(hashed=hashed)
-                log.info("using the web UI password set in the web UI", extra=SETTINGS_CHANGED)
-            else:
-                outdated.append(PASSWORD_SETTING)
-        # Not the defaults that fit in the memory: another memory limit is no change
-        # of these settings.
-        started_with = self._started_with.to_json()
-        fitting = self._defaults.to_json()
-        changes = {}
-        for name, (value, instead_of) in saved.items():
-            # Older versions did save the fitting ones.
-            if name in fitting and json.loads(instead_of) in (
-                started_with[name],
-                fitting[name],
-            ):
-                changes[name] = json.loads(value)
-                if name.startswith("connections_"):
-                    # There may have been more memory then.
-                    changes[name] = min(changes[name], self._most_connections)
-            else:
-                outdated.append(name)
-        try:
-            self._configure(self._defaults.changed(changes, self._most_connections))
-        except ValueError as error:
-            # Such as two limits that no longer go together.
-            log.warning(
-                "not using the settings made in the web UI: %s", error, extra=SETTINGS_CHANGED
-            )
-            self._configure(self._defaults)
-            outdated += changes
-        else:
-            if changes:
-                log.info(
-                    "using settings made in the web UI: %s",
-                    ", ".join(changes),
-                    extra=SETTINGS_CHANGED,
-                )
-        if outdated:
-            log.info(
-                "changed outside the web UI since: %s",
-                ", ".join(outdated),
-                extra=SETTINGS_CHANGED,
-            )
-            self._database.save_settings(dict.fromkeys(outdated))
+        self._server: asyncio.Server  # there once it has started
 
     async def start(self, path: str, mode: int = 0o600) -> None:
         """Listen on ``path``. ``mode`` decides which other accounts can connect."""
@@ -166,13 +103,16 @@ class ControlServer:
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        extra = []
+        answer: dict | bytes
+        extra: list[tuple[str, str]] = []
         try:
             async with asyncio.timeout(READ_TIMEOUT):
                 method, path, headers, body = await read_request(reader)
             status, answer, extra = await self._route(method, path, headers, body)
         except HTTPError as error:
             status, answer = error.status, {"error": str(error)}
+        except tuple(_STATUS_OF) as error:
+            status, answer = _STATUS_OF[type(error)], {"error": str(error)}
         except (TimeoutError, asyncio.IncompleteReadError, OSError):
             writer.close()
             return
@@ -181,8 +121,9 @@ class ControlServer:
             status = HTTPStatus.INTERNAL_SERVER_ERROR
             answer = {"error": "The proxy hit an unexpected error. See its log."}
 
-        content, kind = answer, "application/octet-stream"
-        if not isinstance(answer, bytes):
+        if isinstance(answer, bytes):
+            content, kind = answer, "application/octet-stream"
+        else:
             content, kind = json.dumps(answer).encode(), "application/json"
         lines = [
             f"HTTP/1.1 {status.value} {status.phrase}",
@@ -204,18 +145,19 @@ class ControlServer:
         if (method, path) == ("GET", "/api/health"):
             return HTTPStatus.OK, {"ok": True}, []
 
-        data = {}
+        data: dict = {}
         if method == "POST":
             # Another site cannot send this type without the browser asking us
             # first, so it cannot act through a logged-in browser.
             if headers.get("content-type") != "application/json":
                 raise HTTPError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send JSON.")
             try:
-                data = json.loads(body)
+                sent = json.loads(body)
             except (ValueError, RecursionError):
-                data = None
-            if not isinstance(data, dict):
+                sent = None
+            if not isinstance(sent, dict):
                 raise HTTPError(HTTPStatus.BAD_REQUEST, "Send a JSON object.")
+            data = sent
 
         if (method, path) == ("POST", "/api/login"):
             session, known = await self._sessions.log_in(text(data, "password"), headers)
@@ -297,23 +239,21 @@ class ControlServer:
         except ValueError as error:
             raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
         await self._sessions.check_password(text(data, "current"), headers)
-        hashed, instead_of = await asyncio.gather(
-            asyncio.to_thread(hash_password, new),
-            asyncio.to_thread(hash_password, self._default_password),
-        )
-        await store(
-            self._database.save_settings, {PASSWORD_SETTING: (hashed, instead_of)}
-        )
-        self._sessions.password = Secret(password=new)
+        await self._saved.change_password(new)
         self._sessions.end_others(token)
-        log.info("web UI: password changed", extra=SETTINGS_CHANGED)
+
+    async def _save_settings(self, data: dict) -> None:
+        try:
+            await self._saved.change(data)
+        except ValueError as error:
+            raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
 
     def _settings(self) -> dict:
         settings = self._proxy.settings
         return {
             "settings": settings.to_json(),
-            "defaults": self._defaults.to_json(),
-            "most_connections": self._most_connections,
+            "defaults": self._saved.defaults.to_json(),
+            "most_connections": self._saved.most_connections,
             "docker": dict(self._docker),
             "local": self._proxy.local,
             "restart": self._restarts.state() if self._restarts else None,
@@ -390,38 +330,6 @@ class ControlServer:
                 HTTPStatus.INTERNAL_SERVER_ERROR, f"Nothing changed: {error}."
             ) from error
         log.info("web UI: restart with %s", values, extra={"event": "Restart"})
-
-    async def _save_settings(self, data: dict) -> None:
-        """Change the settings in ``data`` and leave the others."""
-        if data.get("udp_address") == "":
-            # In Docker, the proxy's own guess would be wrong.
-            data = {**data, "udp_address": self._defaults.udp_address or ""}
-        try:
-            settings = self._proxy.settings.changed(data, self._most_connections)
-        except ValueError as error:
-            raise HTTPError(HTTPStatus.BAD_REQUEST, str(error)) from None
-        before = self._proxy.settings.to_json()
-        defaults = self._defaults.to_json()
-        started_with = self._started_with.to_json()
-        await store(
-            self._database.save_settings,
-            {
-                name: None
-                if value == defaults[name]
-                else (json.dumps(value), json.dumps(started_with[name]))
-                for name, value in settings.to_json().items()
-                # What is saved can be more than there is memory for now.
-                if value != before[name]
-            },
-        )
-        self._configure(settings)
-        for name, value in settings.to_json().items():
-            if value != before[name]:
-                log.info(
-                    "web UI: changed %s from %r to %r",
-                    *(name, before[name], value),
-                    extra=SETTINGS_CHANGED,
-                )
 
     def _state(self) -> dict:
         proxy = self._proxy

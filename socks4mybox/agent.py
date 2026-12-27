@@ -7,7 +7,6 @@ in docs/control-center.md. Who is who is up to identity.py.
 """
 
 import asyncio
-import contextlib
 import dataclasses
 import itertools
 import json
@@ -18,7 +17,7 @@ import ssl
 import time
 from collections import deque
 
-from . import __version__
+from . import __version__, center
 from .database import DAYS_SHOWN, Database, day_of
 from .identity import (
     Identity,
@@ -31,7 +30,7 @@ from .identity import (
 )
 from .logs import LogBook
 from .orders import Orders
-from .records import Event, format_address
+from .records import Event
 from .server import Socks5Server
 
 log = logging.getLogger(__name__)
@@ -41,8 +40,6 @@ REPORT_SECONDS = 60
 MOST_SECONDS = 15 * 60
 # How soon it notices another address in the settings.
 NOTICE_SECONDS = 2
-# Long enough for a big report over a slow line.
-REQUEST_TIMEOUT = 60
 # For what happened since the last report, while the proxy stops.
 LAST_TIMEOUT = 5
 # Events wait here until the control center has them. At most about 10 MB.
@@ -50,15 +47,10 @@ EVENTS_WAITING = 10_000
 EVENTS_PER_REPORT = 2000
 # How much of the logs it shows the control center: a preview, not all of them.
 LOGS_PER_REPORT = 20
-MAX_ANSWER = 64 * 1024
 # The control center holds back its answer until there is an order, for about 25 seconds.
 # This is the least time between two questions, in case it does not.
 ASK_SECONDS = 5
 MOST_ORDERS = 20
-
-
-class Refused(Exception):
-    """The control center answered with an error."""
 
 
 class Agent:
@@ -80,6 +72,8 @@ class Agent:
         proxy.on_event = self._keep
         self._database = database
         self._logs = logs or LogBook()
+        # An entry stays private, also after a restart or once everything is sent again.
+        self._logs.all_private = lambda: self._totals_only
         self._keys = KeyFolder(keys)
         self._join_code = join_code
         self._new_key: NewKey | None = None
@@ -113,7 +107,7 @@ class Agent:
                 if address[0]:
                     await self._report(address)
                 failures = 0
-            except (IdentityError, Refused, OSError, ValueError, sqlite3.Error) as error:
+            except (IdentityError, center.Refused, OSError, ValueError, sqlite3.Error) as error:
                 failures += 1
                 self._say(logging.WARNING, _reason(error))
             except Exception:
@@ -155,7 +149,7 @@ class Agent:
                 continue
             asked = time.monotonic()
             try:
-                if await self._follow_orders(address):
+                if await self._follow_orders(address, self._identity):
                     return
             except Exception as error:
                 # Such as an older control center, which has no orders. Reports go on.
@@ -164,24 +158,24 @@ class Agent:
             else:
                 await asyncio.sleep(max(0, asked + ASK_SECONDS - time.monotonic()))
 
-    async def _follow_orders(self, address: tuple[str, int]) -> bool:
+    async def _follow_orders(self, address: tuple[str, int], identity: Identity) -> bool:
         """Ask for orders and carry them out. Return whether there were any."""
-        tls = await asyncio.to_thread(self._identity.tls)
-        answer = json.loads(await _ask(address, tls, "POST", "/v1/orders", {}))
+        tls = await asyncio.to_thread(identity.tls)
+        answer = json.loads(await center.ask(address, tls, "POST", "/v1/orders", {}))
         orders = answer.get("orders") if isinstance(answer, dict) else None
         if not isinstance(orders, list):
-            raise Refused("it did not send a list of orders")
+            raise center.Refused("it did not send a list of orders")
         for order in orders[:MOST_ORDERS]:
             if not isinstance(order, dict) or not isinstance(order.get("id"), int):
-                raise Refused("it sent an order without a number")
-            error = await self._carry_out(order.get("signed"))
+                raise center.Refused("it sent an order without a number")
+            error = await self._carry_out(order.get("signed"), identity)
             self._done.append({"id": order["id"], "error": error})
         return bool(orders)
 
-    async def _carry_out(self, signed: object) -> str:
+    async def _carry_out(self, signed: object, identity: Identity) -> str:
         """Return what went wrong, or ""."""
         try:
-            order = await asyncio.to_thread(self._identity.open_order, signed)
+            order = await asyncio.to_thread(identity.open_order, signed)
         except IdentityError as error:
             log.warning("control center: refused an order: %s", error)
             return str(error)
@@ -209,7 +203,7 @@ class Agent:
         while True:
             today = day_of(time.time())
             report = await self.report()
-            await _ask(address, tls, "POST", "/v1/report", report)
+            await center.ask(address, tls, "POST", "/v1/report", report)
             # Only now, so that what a failed report had is in the next one too.
             del self._done[: len(report["done"])]
             if "traffic" in report:
@@ -224,14 +218,14 @@ class Agent:
             # With a new key, so that a stolen one stops working too.
             key = await asyncio.to_thread(NewKey.make)
             signed = await asyncio.to_thread(self._identity.sign, key.request)
-            answer = await _ask(address, tls, "POST", "/v1/renew", {"signed": signed})
+            answer = await center.ask(address, tls, "POST", "/v1/renew", {"signed": signed})
             self._identity = await asyncio.to_thread(
-                self._keys.renew, self._identity, key, _certificate(answer)
+                self._keys.renew, self._identity, key, center.certificate_in(answer)
             )
             log.info("control center: certificate renewed")
 
     async def _join(self, address: tuple[str, int], code: JoinCode) -> Identity:
-        answer = await _ask(address, trusting_nobody_yet(), "GET", "/v1/ca")
+        answer = await center.ask(address, trusting_nobody_yet(), "GET", "/v1/ca")
         authority = code.check_authority(answer.decode("ascii", "replace"))
         if not self._new_key:
             # Kept for the next try: if only the answer got lost, the control center can
@@ -239,9 +233,9 @@ class Agent:
             self._new_key = await asyncio.to_thread(NewKey.make)
         request = self._new_key.request
         joining = {"box": code.box, "request": request, "proof": code.prove(request)}
-        answer = await _ask(address, trusting(authority), "POST", "/v1/join", joining)
+        answer = await center.ask(address, trusting(authority), "POST", "/v1/join", joining)
         identity = await asyncio.to_thread(
-            self._keys.save, code, authority, self._new_key, _certificate(answer)
+            self._keys.save, code, authority, self._new_key, center.certificate_in(answer)
         )
         self._new_key = None
         return identity
@@ -304,61 +298,6 @@ class Agent:
                 for day, user, opened, sent, received in traffic
             ],
         }
-
-
-async def _ask(
-    address: tuple[str, int],
-    tls: ssl.SSLContext,
-    method: str,
-    path: str,
-    data: dict | None = None,
-) -> bytes:
-    """Send a request and return the body of the answer.
-
-    In HTTP/1.0, in which an answer is simply all there is until the end. It ignores
-    the system's proxy settings, and follows no redirects.
-    """
-    host, port = address
-    body = b"" if data is None else json.dumps(data).encode()
-    head = (
-        f"{method} {path} HTTP/1.0\r\nHost: {format_address(address)}\r\n"
-        f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n"
-    )
-    async with asyncio.timeout(REQUEST_TIMEOUT):
-        reader, writer = await asyncio.open_connection(
-            host, port, ssl=tls, server_hostname=host
-        )
-        try:
-            writer.write(head.encode() + body)
-            await writer.drain()
-            answer = b""
-            while chunk := await reader.read(MAX_ANSWER):
-                answer += chunk
-                if len(answer) > MAX_ANSWER:
-                    raise Refused("it sent too much")
-        finally:
-            with contextlib.suppress(OSError):
-                writer.close()
-    if not answer:
-        # As when it does not accept the certificate, which TLS 1.3 finds out this late.
-        raise Refused("it hung up, perhaps because it does not accept this box's certificate")
-    head, _, content = answer.partition(b"\r\n\r\n")
-    status = head.split(b"\r\n")[0].split(b" ")
-    if len(status) < 2 or not status[0].startswith(b"HTTP/1.") or not status[1].isdigit():
-        raise Refused("it did not answer in HTTP")
-    if status[1] != b"200":
-        raise Refused(f"it refused {path} with status {int(status[1])}")
-    return content
-
-
-def _certificate(answer: bytes) -> str:
-    try:
-        certificate = json.loads(answer)["certificate"]
-    except (ValueError, KeyError, TypeError, RecursionError):
-        certificate = None
-    if not isinstance(certificate, str):
-        raise Refused("it did not send a certificate")
-    return certificate
 
 
 def _reason(error: Exception) -> str:

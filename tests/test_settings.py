@@ -128,7 +128,7 @@ class SettingsApiTests(ControlTestCase):
         self.assertEqual(status, 400)
         self.assertEqual(answer["error"], "“router” is not an IP address or network.")
         self.database._db.execute("PRAGMA query_only = ON")
-        with self.assertLogs("socks4mybox.web", "ERROR"):
+        with self.assertLogs("socks4mybox.database", "ERROR"):
             status, _, _ = await self.call("settings/save", {"connections_per_user": 5})
         self.assertEqual(status, 500)
         self.assertIs(self.proxy.settings, before)
@@ -196,7 +196,7 @@ class SettingsApiTests(ControlTestCase):
     async def test_limits_that_no_longer_go_together_are_dropped(self):
         await self.log_in()
         await self.save(connections_per_user=600)
-        with self.assertLogs("socks4mybox.control", "WARNING"):
+        with self.assertLogs("socks4mybox.saved_settings", "WARNING"):
             proxy, _ = await self.restart(connections_in_total=550)
         self.assertEqual(proxy.settings.connections_per_user, 500)
 

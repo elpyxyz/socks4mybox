@@ -35,6 +35,19 @@ jobs:
           pip install 'gssapi>=1.9'
       - run: python -m unittest -v
 
+  checks:
+    name: Python types and mistakes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install mypy==2.5.0 ruff==0.17.8
+      - run: mypy
+      - run: ruff check
+
   box:
     name: A box joins a control center through WireGuard
     runs-on: ubuntu-latest

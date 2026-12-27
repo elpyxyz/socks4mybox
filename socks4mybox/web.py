@@ -1,15 +1,8 @@
-"""Reading a request of the web UI, and what can go wrong with one."""
+"""Reading a request of the web UI, and refusing one."""
 
 import asyncio
-import logging
-import sqlite3
-from collections.abc import Callable
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
-
-from .database import DATABASE_ERROR
-
-log = logging.getLogger(__name__)
 
 MAX_BODY = 16 * 1024
 
@@ -67,19 +60,3 @@ def make_cookie(name: str, token: str, seconds: int, headers: dict[str, str]) ->
     if headers.get("x-forwarded-proto") == "https":
         cookie += "; Secure"
     return cookie
-
-
-async def store(change: Callable[..., None], *values: object) -> None:
-    """Save a change; raise HTTPError if that fails.
-
-    Do this before anything else, so that a full disk leaves everything as it was. It
-    runs in a thread, so that hashing or a slow disk does not hold up the traffic.
-    """
-    try:
-        await asyncio.to_thread(change, *values)
-    except sqlite3.Error as error:
-        log.error("cannot save to the database: %s", error, extra=DATABASE_ERROR)
-        raise HTTPError(
-            HTTPStatus.INTERNAL_SERVER_ERROR,
-            f"Nothing changed: the database could not be written ({error}).",
-        ) from error

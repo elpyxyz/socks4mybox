@@ -37,7 +37,7 @@ def logs(entries: Iterable[LogEntry]) -> bytes:
     """The entries in the order given."""
     return _csv(
         ("time (UTC)", "severity", "event", "user", "what happened"),
-        ((_utc(e.time), e.severity, e.event, e.user, e.message) for e in entries),
+        ((_utc(e.time), e.severity, e.event, e.user or "", e.message) for e in entries),
     )
 
 

@@ -9,6 +9,7 @@ from collections import deque
 
 from .database import DATABASE_ERROR, Database, day_of
 from .logs import LogBook
+from .records import Event
 from .server import Socks5Server
 
 log = logging.getLogger(__name__)
@@ -38,8 +39,9 @@ class Recorder:
         self._saving = asyncio.Lock()
         # Bytes [sent, received] in each of the last seconds, oldest first.
         self.history = deque([[0, 0]] * HISTORY_SECONDS, maxlen=HISTORY_SECONDS)
-        self._sampler: asyncio.Task | None = None
-        self._saver: asyncio.Task | None = None
+        # Both are there once it has started.
+        self._sampler: asyncio.Task
+        self._saver: asyncio.Task
 
     def start(self) -> None:
         self._sampler = asyncio.create_task(self._sample())
@@ -83,7 +85,7 @@ class Recorder:
 
     async def _save_activity(self) -> None:
         proxy = self._proxy
-        events = list(proxy.events)
+        events: list[Event] | None = list(proxy.events)
         latest = events[-1] if events else None
         usage = proxy.usage.copy()
         if latest is self._saved_event:

@@ -22,3 +22,14 @@ version = { attr = "socks4mybox.__version__" }
 
 [tool.setuptools]
 packages = ["socks4mybox"]
+
+[tool.mypy]
+files = ["socks4mybox"]
+python_version = "3.12"  # the oldest one that it runs on
+
+[[tool.mypy.overrides]]
+module = "gssapi"  # optional, so it may not be installed
+ignore_missing_imports = true
+
+[tool.ruff.lint]
+select = ["E9", "F"]  # mistakes, such as unknown names and unused imports, not style

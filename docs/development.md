@@ -20,18 +20,20 @@ With plain Python there is only the proxy.
 
 | In `socks4mybox/` | |
 | --- | --- |
+| `__main__.py`, `options.py` | starting and stopping, and the command line's options |
 | `server.py`, `protocol.py` | the SOCKS5 server and its messages |
 | `streams.py`, `records.py` | connecting and copying, and what is counted on the way |
 | `udp.py`, `udp_ports.py` | UDP |
 | `resolver.py`, `local.py` | looking up names, and keeping programs out of your network |
-| `users.py`, `passwords.py`, `gssapi_login.py` | logins |
+| `logins.py`, `users.py`, `passwords.py`, `gssapi_login.py` | logins |
 | `limits.py`, `settings.py` | limits, and the settings that need no restart |
 | `control.py`, `web.py`, `sessions.py` | the web UI's API, reading its requests, and its login |
-| `accounts.py`, `recorder.py`, `database.py` | changing users, and saving them and the traffic |
+| `accounts.py`, `saved_settings.py` | changing users and settings |
+| `recorder.py`, `database.py` | saving them, the traffic and the logs |
 | `export.py`, `public_address.py` | what else the web UI needs |
 | `logs.py` | what the logs page shows |
 | `restart.py` | changes that need a restart, which `deploy/apply-settings.sh` makes in the helper |
-| `agent.py`, `identity.py`, `orders.py` | the [control center](control-center.md): reports, keys, and what it may change |
+| `agent.py`, `center.py`, `identity.py`, `orders.py` | the [control center](control-center.md): reports, requests, keys, and what it may change |
 
 ## Tests
 
@@ -55,8 +57,9 @@ Two more need Docker:
   only on a machine to spare:** it changes `.env` and the running proxy, and at the end
   removes the machine's own tunnel to a control center.
 
-GitHub runs all of these for every pull request. It also checks the shell scripts with
-`shellcheck`, builds the web UI, and opens a real website through the proxy.
+GitHub runs all of these for every pull request. It also checks the types with `mypy`,
+looks for mistakes with `ruff check` and, in the shell scripts, with `shellcheck`, builds
+the web UI, and opens a real website through the proxy.
 
 **To release a version,** set it in `socks4mybox/__init__.py`, wait until the tests on the main
 branch have passed, and publish a release on GitHub with a new tag such as `v0.3.0`. Machines

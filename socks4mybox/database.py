@@ -1,7 +1,9 @@
 """What the proxy remembers across restarts, in one SQLite file."""
 
+import asyncio
 import contextlib
 import dataclasses
+import logging
 import os
 import sqlite3
 import threading
@@ -12,6 +14,7 @@ from .logs import KEPT_PER_EVENT, LogEntry
 from .passwords import Secret, hash_password
 from .records import Event, Usage
 
+log = logging.getLogger(__name__)
 DATABASE_ERROR = {"event": "Database error"}  # on the logs page; see logs.py
 VERSION = 4
 DAYS_KEPT = 365
@@ -47,7 +50,26 @@ _LOG_FIELDS = ", ".join(field.name for field in dataclasses.fields(LogEntry))
 
 
 class DatabaseError(Exception):
-    pass
+    """The file cannot be used."""
+
+
+class NotSavedError(Exception):
+    """A change was not made, worded for who asked for it."""
+
+
+async def store(change: Callable[..., None], *values: object) -> None:
+    """Save a change; raise NotSavedError if that fails.
+
+    Do this before anything else, so that a full disk leaves everything as it was. It
+    runs in a thread, so that hashing or a slow disk does not hold up the traffic.
+    """
+    try:
+        await asyncio.to_thread(change, *values)
+    except sqlite3.Error as error:
+        log.error("cannot save to the database: %s", error, extra=DATABASE_ERROR)
+        raise NotSavedError(
+            f"Nothing changed: the database could not be written ({error})."
+        ) from error
 
 
 def day_of(when: float) -> str:
@@ -164,7 +186,9 @@ class Database:
             rows = self._db.execute(
                 f"SELECT {_LOG_FIELDS} FROM logs ORDER BY id"
             ).fetchall()
-        return [LogEntry(*row, private=bool(private)) for *row, private in rows]
+        entries = (LogEntry(*row) for row in rows)
+        # SQLite has no bool.
+        return [dataclasses.replace(e, private=bool(e.private)) for e in entries]
 
     def add_logs(self, entries: Sequence[LogEntry]) -> None:
         """Add these, and forget the oldest of each event."""

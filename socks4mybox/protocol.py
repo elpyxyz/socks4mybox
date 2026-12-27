@@ -4,6 +4,7 @@ import asyncio
 import enum
 import ipaddress
 import struct
+import typing
 
 VERSION = 5
 LOGIN_VERSION = 1
@@ -56,16 +57,22 @@ class RequestError(Exception):
         self.reason = reason or reply
 
 
-async def _read_byte(reader: asyncio.StreamReader) -> int:
+class _ExactReader(typing.Protocol):
+    """A StreamReader, or the same over wrapped messages; see gssapi_login."""
+
+    async def readexactly(self, size: int, /) -> bytes: ...
+
+
+async def _read_byte(reader: _ExactReader) -> int:
     return (await reader.readexactly(1))[0]
 
 
-async def _read_prefixed(reader: asyncio.StreamReader) -> bytes:
+async def _read_prefixed(reader: _ExactReader) -> bytes:
     """Read a field that starts with its own length in one byte."""
     return await reader.readexactly(await _read_byte(reader))
 
 
-async def _expect_version(reader: asyncio.StreamReader, expected: int) -> None:
+async def _expect_version(reader: _ExactReader, expected: int) -> None:
     version = await _read_byte(reader)
     if version != expected:
         raise ProtocolError(f"expected version {expected}, got {version}")
@@ -82,7 +89,7 @@ async def read_login(reader: asyncio.StreamReader) -> tuple[bytes, bytes]:
     return await _read_prefixed(reader), await _read_prefixed(reader)
 
 
-async def read_request(reader: asyncio.StreamReader) -> tuple[int, str, int]:
+async def read_request(reader: _ExactReader) -> tuple[int, str, int]:
     """Read a request; return its command, host and port."""
     await _expect_version(reader, VERSION)
     command, _reserved, address_type = await reader.readexactly(3)

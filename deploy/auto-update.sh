@@ -134,6 +134,7 @@ END
     echo "On. Every night after $when, $owner installs the newest release if there is a new one."
     echo "When it looks next:  systemctl list-timers $unit.timer"
     echo "What it did:         journalctl -u $unit"
+    [ "$owner" != root ] || warn_of_other_owners
 }
 
 switch_off() {
