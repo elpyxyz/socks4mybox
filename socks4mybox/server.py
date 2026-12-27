@@ -36,7 +36,7 @@ HANDSHAKES_PER_CLIENT = 200
 HANDSHAKES_IN_TOTAL = 1000
 CROWD_LOGGED_EVERY = 60
 
-_REPLY_BY_ERRNO = {
+_REPLY_BY_ERRNO: dict[int | None, Reply] = {
     errno.ECONNREFUSED: Reply.CONNECTION_REFUSED,
     errno.ENETUNREACH: Reply.NETWORK_UNREACHABLE,
     errno.EHOSTUNREACH: Reply.HOST_UNREACHABLE,
@@ -110,7 +110,7 @@ class Socks5Server:
         self._crowd_logged = float("-inf")
         self._sessions = Shares()
         self._relays = Shares()
-        self._server: asyncio.Server | None = None
+        self._server: asyncio.Server  # there once it has started
         self._clients: set[asyncio.Task] = set()
         self._ids = itertools.count(1)
         self.events: deque[Event] = deque(maxlen=EVENTS_KEPT)
@@ -197,7 +197,7 @@ class Socks5Server:
     async def _serve_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        task = asyncio.current_task()
+        task = _this_task()
         self._clients.add(task)
         streams.limit_buffers(writer)
         peer = format_address(writer.get_extra_info("peername"))
@@ -219,14 +219,16 @@ class Socks5Server:
             writer.close()
 
     async def _run_session(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
+        self, raw_reader: asyncio.StreamReader, raw_writer: asyncio.StreamWriter, peer: str
     ) -> None:
+        reader: Reader = raw_reader
+        writer: Writer = raw_writer  # both until the login agrees on others
         username = None
         target = ""
         # There is no peer name if the client has gone already.
         client = network((writer.get_extra_info("peername") or ("",))[0])
         try:
-            leave = asyncio.current_task().cancel
+            leave = _this_task().cancel
             with (
                 self._handshakes.hold(client, HANDSHAKES_PER_CLIENT, leave) as crowd,
                 self._handshakes.hold(None, HANDSHAKES_IN_TOTAL, leave) as total_crowd,
@@ -235,7 +237,7 @@ class Socks5Server:
                     self._log_crowd(peer)
                 async with asyncio.timeout(self._handshake_timeout):
                     login = await self._logins.log_in(
-                        reader, writer, peer, self.needs_login
+                        raw_reader, raw_writer, peer, self.needs_login
                     )
                     if login is None:
                         return
@@ -310,7 +312,7 @@ class Socks5Server:
                 session.username,
                 host,
                 port,
-                asyncio.current_task(),
+                _this_task(),
                 ip=(upstream_writer.get_extra_info("peername") or ("",))[0],
             )
             with self._track(connection):
@@ -350,7 +352,7 @@ class Socks5Server:
         writer, peer, username = session.writer, session.peer, session.username
         client_host = writer.get_extra_info("peername")[0]
         connection = Connection(
-            next(self._ids), peer, username, "", 0, asyncio.current_task(), udp=True
+            next(self._ids), peer, username, "", 0, _this_task(), udp=True
         )
 
         def count_sent(size: int, host: str, port: int, ip: str) -> None:
@@ -369,7 +371,7 @@ class Socks5Server:
             self._add(
                 Event("failed", peer, username, "UDP", "UDP port used by someone else")
             )
-            writer.close()
+            writer.transport.close()
 
         relay = UdpRelay(
             client_host,
@@ -459,3 +461,9 @@ class Socks5Server:
                 getattr(error, "errno", None), Reply.GENERAL_FAILURE
             )
             raise RequestError(reply, f"{target}: {error}") from error
+
+
+def _this_task() -> asyncio.Task:
+    task = asyncio.current_task()
+    assert task  # there is one wherever something can be awaited
+    return task

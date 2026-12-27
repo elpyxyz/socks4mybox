@@ -41,14 +41,17 @@ class _Endpoint(asyncio.DatagramProtocol):
         receive: Callable[[bytes, tuple], None],
         closed: Callable[[], None] = lambda: None,
     ) -> None:
-        self.datagram_received = receive
+        self._receive = receive
         self._closed = closed
+
+    def datagram_received(self, data: bytes, source: tuple) -> None:
+        self._receive(data, source)
 
     def connection_lost(self, error: Exception | None) -> None:
         # The socket itself is closed right after this.
         asyncio.get_running_loop().call_soon(self._closed)
 
-    def error_received(self, error: OSError) -> None:
+    def error_received(self, error: Exception) -> None:
         # Such as an unreachable network. UDP senders are not told of losses.
         log.debug("datagram lost: %s", error)
 
@@ -140,7 +143,7 @@ class UdpRelay:
                 self._client = source
                 self._first_heard = now
             else:
-                if self._disputed(now):
+                if self._disputed(self._client, now):
                     self.close()
                     self._end_disputed()
                 return
@@ -176,9 +179,9 @@ class UdpRelay:
             return
         self._count_sent(len(payload), host, port, ip)
 
-    def _disputed(self, now: float) -> bool:
-        """Whether another sender than the client might be the true client."""
-        if self._client[1] == self._announced_port:
+    def _disputed(self, client: tuple, now: float) -> bool:
+        """Whether another sender than ``client`` might be the true client."""
+        if client[1] == self._announced_port:
             return False
         if self._ports.is_guessed_from(self._client_host):
             return False
@@ -213,8 +216,9 @@ class UdpRelay:
     def _from_outside(self, data: bytes, source: tuple) -> None:
         # Anyone may answer, not only hosts the client wrote to: games and calls
         # rely on that to reach other players directly.
-        if self._client:
-            _send(self._inside, protocol.encode_datagram(*source[:2], data), self._client)
+        if self._client and self._inside:
+            wrapped = protocol.encode_datagram(source[0], source[1], data)
+            _send(self._inside, wrapped, self._client)
             self._count_received(len(data))
 
 
@@ -234,5 +238,6 @@ async def _endpoint(
 
 
 def _send(transport: asyncio.DatagramTransport, data: bytes, address: tuple) -> None:
-    if transport.get_write_buffer_size() < SEND_BUFFER:
+    # The type hints of asyncio leave this method out.
+    if transport.get_write_buffer_size() < SEND_BUFFER:  # type: ignore[attr-defined]
         transport.sendto(data, address)

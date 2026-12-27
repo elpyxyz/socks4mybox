@@ -84,6 +84,7 @@ class LogBook(logging.Handler):
     def restore(self, saved: Iterable[LogEntry]) -> None:
         """Put what an earlier run saved before what is here already."""
         saved = list(saved)
+        assert self.lock  # a handler could be made to go without
         with self.lock:
             here = self._sorted()
             self._by_event.clear()
@@ -96,6 +97,7 @@ class LogBook(logging.Handler):
 
     def entries(self, after: int = 0) -> list[LogEntry]:
         """Those with a higher ``id`` than ``after``, oldest first."""
+        assert self.lock  # a handler could be made to go without
         with self.lock:
             return self._sorted(after)
 

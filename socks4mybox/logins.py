@@ -42,16 +42,13 @@ class Logins:
         gssapi: GssapiLogin | None,
         on_refused: Callable[[Event], None],
     ) -> None:
-        self._users = (
-            None
-            if users is None
-            else {
-                name.encode(): (
-                    password if isinstance(password, Secret) else Secret(password=password)
-                )
-                for name, password in users.items()
-            }
-        )
+        self._takes_passwords = users is not None
+        self._users = {
+            name.encode(): (
+                password if isinstance(password, Secret) else Secret(password=password)
+            )
+            for name, password in (users or {}).items()
+        }
         self._gssapi = gssapi
         self._on_refused = on_refused
         self._wrong_passwords = 0  # see configure
@@ -69,11 +66,11 @@ class Logins:
     @property
     def in_use(self) -> bool:
         """Whether there is any way to log in, even if there are no users yet."""
-        return self._users is not None or self._gssapi is not None
+        return self._takes_passwords or self._gssapi is not None
 
     @property
     def user_names(self) -> set[str]:
-        return {name.decode() for name in self._users or ()}
+        return {name.decode() for name in self._users}
 
     def set_user(self, name: str, secret: Secret) -> None:
         self._users[name.encode()] = secret
@@ -85,9 +82,11 @@ class Logins:
     def is_valid(self, login: Login, needed: bool) -> bool:
         """Whether it still counts. It does not if the user was removed or given a new
         password since then, or if a login is ``needed`` now and there was none."""
-        if login.secret is not None:
-            return self._users.get(login.username.encode()) is login.secret
-        return login.username is not None or not needed
+        if login.username is None:
+            return not needed
+        if login.secret is None:
+            return True  # a Kerberos login
+        return self._users.get(login.username.encode()) is login.secret
 
     async def log_in(
         self,
@@ -118,7 +117,7 @@ class Logins:
         if self._gssapi is not None:
             accepted.append(Method.GSSAPI)
         # Without users it can only fail, so rather not if there is another way.
-        if self._users or (self._users is not None and needed):
+        if self._takes_passwords and (self._users or needed):
             accepted.append(Method.PASSWORD)
         # Last, as programs that have a login mostly offer to go without it too.
         if not needed:
@@ -140,8 +139,9 @@ class Logins:
     async def _log_in_gssapi(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str
     ) -> Login | None:
+        assert self._gssapi  # or this method is not accepted
         try:
-            principal, reader, writer = await self._gssapi.accept(reader, writer)
+            accepted = await self._gssapi.accept(reader, writer)
         except LoginRefused as error:
             log.warning(
                 "%s: GSSAPI login failed for %r: %s",
@@ -155,7 +155,8 @@ class Logins:
             )
             return None
         # From here on everything is wrapped as agreed.
-        return Login(reader, writer, principal)
+        principal, wrapped_reader, wrapped_writer = accepted
+        return Login(wrapped_reader, wrapped_writer, principal)
 
     async def _log_in_password(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, peer: str

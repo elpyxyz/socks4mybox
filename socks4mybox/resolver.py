@@ -119,7 +119,9 @@ class Resolver:
         # Released when the thread is free, even if nobody waits for it any more.
         lookup.add_done_callback(done)
         found = await asyncio.wrap_future(lookup)
-        addresses = list(dict.fromkeys((item[0], item[4][0]) for item in found))
+        addresses: list[Address] = list(
+            dict.fromkeys((item[0], str(item[4][0])) for item in found)
+        )
         allowed = [address for address in addresses if self._allowed(address[1])]
         if addresses and not allowed:
             # The client gets the same answer as for a name that does not exist, as

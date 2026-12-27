@@ -155,7 +155,7 @@ class Agent:
                 continue
             asked = time.monotonic()
             try:
-                if await self._follow_orders(address):
+                if await self._follow_orders(address, self._identity):
                     return
             except Exception as error:
                 # Such as an older control center, which has no orders. Reports go on.
@@ -164,9 +164,9 @@ class Agent:
             else:
                 await asyncio.sleep(max(0, asked + ASK_SECONDS - time.monotonic()))
 
-    async def _follow_orders(self, address: tuple[str, int]) -> bool:
+    async def _follow_orders(self, address: tuple[str, int], identity: Identity) -> bool:
         """Ask for orders and carry them out. Return whether there were any."""
-        tls = await asyncio.to_thread(self._identity.tls)
+        tls = await asyncio.to_thread(identity.tls)
         answer = json.loads(await _ask(address, tls, "POST", "/v1/orders", {}))
         orders = answer.get("orders") if isinstance(answer, dict) else None
         if not isinstance(orders, list):
@@ -174,14 +174,14 @@ class Agent:
         for order in orders[:MOST_ORDERS]:
             if not isinstance(order, dict) or not isinstance(order.get("id"), int):
                 raise Refused("it sent an order without a number")
-            error = await self._carry_out(order.get("signed"))
+            error = await self._carry_out(order.get("signed"), identity)
             self._done.append({"id": order["id"], "error": error})
         return bool(orders)
 
-    async def _carry_out(self, signed: object) -> str:
+    async def _carry_out(self, signed: object, identity: Identity) -> str:
         """Return what went wrong, or ""."""
         try:
-            order = await asyncio.to_thread(self._identity.open_order, signed)
+            order = await asyncio.to_thread(identity.open_order, signed)
         except IdentityError as error:
             log.warning("control center: refused an order: %s", error)
             return str(error)
@@ -342,8 +342,8 @@ async def _ask(
     if not answer:
         # As when it does not accept the certificate, which TLS 1.3 finds out this late.
         raise Refused("it hung up, perhaps because it does not accept this box's certificate")
-    head, _, content = answer.partition(b"\r\n\r\n")
-    status = head.split(b"\r\n")[0].split(b" ")
+    answer_head, _, content = answer.partition(b"\r\n\r\n")
+    status = answer_head.split(b"\r\n")[0].split(b" ")
     if len(status) < 2 or not status[0].startswith(b"HTTP/1.") or not status[1].isdigit():
         raise Refused("it did not answer in HTTP")
     if status[1] != b"200":

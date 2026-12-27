@@ -57,10 +57,10 @@ async def open_first(
     try:
         while waiting or attempts:
             if waiting and len(attempts) < ADDRESSES_TRIED_AT_ONCE:
-                attempt = asyncio.open_connection(
+                connecting = asyncio.open_connection(
                     waiting.pop(0), port, limit=CHUNK_SIZE // 2
                 )
-                attempts.add(asyncio.create_task(attempt))
+                attempts.add(asyncio.create_task(connecting))
             more = waiting and len(attempts) < ADDRESSES_TRIED_AT_ONCE
             done, _ = await asyncio.wait(
                 attempts,
@@ -111,7 +111,7 @@ async def copy(
 def limit_buffers(writer: asyncio.StreamWriter) -> None:
     transport = writer.transport
     # Not documented, but the only way to have asyncio read less than 256 KB at once.
-    transport.max_size = CHUNK_SIZE
+    transport.max_size = CHUNK_SIZE  # type: ignore[attr-defined]
     transport.set_write_buffer_limits(high=CHUNK_SIZE)
     if sys.platform == "linux":
         with contextlib.suppress(OSError):  # the client may have gone already

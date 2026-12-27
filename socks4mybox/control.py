@@ -39,7 +39,7 @@ READ_TIMEOUT = 10
 LOOKUP_TIMEOUT = 5
 
 # How the API answers the errors of the files it uses.
-_STATUS_OF = {
+_STATUS_OF: dict[type[Exception], HTTPStatus] = {
     UserExistsError: HTTPStatus.CONFLICT,
     NoSuchUserError: HTTPStatus.NOT_FOUND,
     NotSavedError: HTTPStatus.INTERNAL_SERVER_ERROR,
@@ -80,7 +80,7 @@ class ControlServer:
         self.accounts = Accounts(proxy, database, self._changing)
         self._exporting = asyncio.Lock()
         self._public_address = public_address or PublicAddress()
-        self._server: asyncio.Server | None = None
+        self._server: asyncio.Server  # there once it has started
 
     async def start(self, path: str, mode: int = 0o600) -> None:
         """Listen on ``path``. ``mode`` decides which other accounts can connect."""
@@ -103,7 +103,8 @@ class ControlServer:
     async def _serve(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
     ) -> None:
-        extra = []
+        answer: dict | bytes
+        extra: list[tuple[str, str]] = []
         try:
             async with asyncio.timeout(READ_TIMEOUT):
                 method, path, headers, body = await read_request(reader)
@@ -120,8 +121,9 @@ class ControlServer:
             status = HTTPStatus.INTERNAL_SERVER_ERROR
             answer = {"error": "The proxy hit an unexpected error. See its log."}
 
-        content, kind = answer, "application/octet-stream"
-        if not isinstance(answer, bytes):
+        if isinstance(answer, bytes):
+            content, kind = answer, "application/octet-stream"
+        else:
             content, kind = json.dumps(answer).encode(), "application/json"
         lines = [
             f"HTTP/1.1 {status.value} {status.phrase}",
@@ -143,18 +145,19 @@ class ControlServer:
         if (method, path) == ("GET", "/api/health"):
             return HTTPStatus.OK, {"ok": True}, []
 
-        data = {}
+        data: dict = {}
         if method == "POST":
             # Another site cannot send this type without the browser asking us
             # first, so it cannot act through a logged-in browser.
             if headers.get("content-type") != "application/json":
                 raise HTTPError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send JSON.")
             try:
-                data = json.loads(body)
+                sent = json.loads(body)
             except (ValueError, RecursionError):
-                data = None
-            if not isinstance(data, dict):
+                sent = None
+            if not isinstance(sent, dict):
                 raise HTTPError(HTTPStatus.BAD_REQUEST, "Send a JSON object.")
+            data = sent
 
         if (method, path) == ("POST", "/api/login"):
             session, known = await self._sessions.log_in(text(data, "password"), headers)
