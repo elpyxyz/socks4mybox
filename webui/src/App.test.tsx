@@ -327,6 +327,7 @@ const entry = (id: number, severity: LogEntry["severity"], message: string): Log
   id,
   severity,
   event: `Event ${id}`,
+  user: null,
   time: NOW + id,
   message,
 });
@@ -356,6 +357,18 @@ test("the logs sort by severity, and a text that is cut off expands", async () =
   press(/^Collapse: Event 2/);
   expect(screen.getByText(long).className).toContain("truncate");
   vi.restoreAllMocks();
+});
+
+test("the logs name the user, and mark an entry without a message", async () => {
+  logs = [{ ...entry(2, "info", "connected"), user: "alice" }, entry(1, "error", "")];
+  await open("#logs");
+  const row = (text: string) => screen.getByText(text).closest("tr")!;
+  await screen.findByText("connected");
+  expect(row("connected").textContent).toContain("alice");
+  expect(row("connected").className).not.toContain("missing");
+  expect(row("No message").className).toContain("missing");
+  press("User");
+  expect(screen.getAllByText(/^Event \d$/)[0]?.textContent).toBe("Event 1");
 });
 
 test("many logs come in parts", async () => {

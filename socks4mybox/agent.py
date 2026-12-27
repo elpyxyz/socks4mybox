@@ -287,6 +287,7 @@ class Agent:
                 {
                     "severity": entry.severity,
                     "event": entry.event,
+                    "user": entry.user,
                     "time": entry.time,
                     "message": entry.message,
                 }

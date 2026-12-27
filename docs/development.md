@@ -83,8 +83,9 @@ npm run build    # checks the types, then builds into dist/
 | `styles/` | the colors and sizes |
 
 Whatever Python code logs also shows on the logs page. Name the kind of event with
-`extra={"event": "Login refused"}`, and add `"private": True` if the text may hold something
-that the control center must not get.
+`extra={"event": "Login refused", "user": "alice"}`; leave out the user if it is about none.
+Add `"private": True` if the text or the user may hold something that the control center must
+not get.
 
 If you change what is on a page, change `webui/public/sitemap.xml` too. The web UI's site
 map is drawn from it.

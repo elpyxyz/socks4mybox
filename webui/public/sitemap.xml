@@ -90,7 +90,8 @@
     <page name="Logs" at="#logs">
         <about>What the proxy has written to its log.</about>
         <holds>
-            <item>Each entry's severity, event, date and time, and what happened, sortable</item>
+            <item>Each entry's severity, event, user, date and time, and what happened, sortable</item>
+            <item>A dark red row, for an entry without a message</item>
             <item>Expand, for a text that is longer than its line</item>
             <item>Download, as a CSV table</item>
         </holds>

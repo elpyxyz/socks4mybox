@@ -26,6 +26,7 @@ const COLUMNS: Columns<LogEntry> = {
     order: { number: (e) => SEVERITIES[e.severity].rank },
   },
   event: { name: "Event", kind: "word", order: { text: (e) => e.event } },
+  user: { name: "User", kind: "word", order: { text: (e) => e.user ?? "" } },
   time: { name: "Date and time", kind: "word", order: { number: (e) => e.time } },
   what: { name: "What happened", kind: "line", order: { text: (e) => e.message } },
 };
@@ -67,12 +68,13 @@ interface RowProps {
 
 /** One line. If what happened does not fit on it, a button shows the rest. */
 function LogRow({ entry, expanded, onExpand }: RowProps) {
-  const { severity, event, time, message } = entry;
+  const { severity, event, user, time, message } = entry;
+  const missing = message.trim() === "";
   const { name, icon, color } = SEVERITIES[severity];
   const text = useRef<HTMLSpanElement>(null);
   const cut = useCut(text, !expanded);
   return (
-    <Row>
+    <Row className={missing ? "missing" : ""}>
       <Cell kind="word">
         <span title={name} className={color}>
           <Icon name={icon} className="inline size-[1.35em] align-[-0.3em]" />
@@ -82,7 +84,14 @@ function LogRow({ entry, expanded, onExpand }: RowProps) {
       <Cell kind="word" className="title">
         {event}
       </Cell>
-      <Cell kind="word" className="when">
+      <Cell kind="word" className="own-line">
+        {user && (
+          <span title={user} className="block max-w-40 truncate">
+            {user}
+          </span>
+        )}
+      </Cell>
+      <Cell kind="word" className="own-line">
         {dateTime(time)}
       </Cell>
       <Cell kind="line">
@@ -90,7 +99,7 @@ function LogRow({ entry, expanded, onExpand }: RowProps) {
           ref={text}
           className={`block ${expanded ? "wrap-anywhere whitespace-normal" : "truncate"}`}
         >
-          {message}
+          {missing ? "No message" : message}
         </span>
       </Cell>
       <Cell kind="tools">

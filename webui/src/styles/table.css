@@ -60,12 +60,24 @@
     tbody tr:has(> .line):has([aria-expanded="true"]) > td {
       vertical-align: baseline;
     }
+    /* An entry of the logs that does not say what happened. The shadow makes the color
+       reach past the text on both sides. */
+    tr.missing {
+      --missing: color-mix(in srgb, var(--color-bad) 22%, var(--color-surface-1));
+      background: var(--missing);
+      box-shadow:
+        -0.75rem 0 var(--missing),
+        0.75rem 0 var(--missing);
+    }
     td:last-child {
       padding-right: 0;
     }
     tbody tr:last-child td {
       border-bottom: 0;
       padding-bottom: 0;
+    }
+    tbody tr.missing:last-child td {
+      padding-bottom: 0.65rem;
     }
     /* Two lines in a cell: the address, and below it the name or the user. An address is
        easier to read whole, so only the line below it breaks. */
@@ -142,11 +154,17 @@
         border-bottom: 0;
         padding-bottom: 0;
       }
+      tbody tr.missing:last-child {
+        padding-bottom: 0.8rem;
+      }
       tbody td {
         min-width: 0;
         padding: 0;
         border: 0;
         color: var(--color-text-muted);
+      }
+      tbody tr.missing:last-child td {
+        padding-bottom: 0;
       }
       tbody td:empty {
         display: none;
@@ -170,7 +188,7 @@
         font-weight: 600;
         color: var(--color-text);
       }
-      tbody td.when {
+      tbody td.own-line {
         flex: 1 0 100%;
       }
       tbody td[data-label]::before {

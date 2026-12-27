@@ -132,12 +132,12 @@ class ControlTests(ControlTestCase):
         status, _, answer = await self.call("logs")
         self.assertEqual(status, 200)
         self.assertEqual(
-            [(e["severity"], e["event"], e["message"]) for e in answer["logs"]],
+            [(e["severity"], e["event"], e["user"], e["message"]) for e in answer["logs"]],
             [
-                ("info", "Users changed", "web UI: removed user 'bob'"),
-                ("info", "Users changed", "web UI: added user 'bob'"),
-                ("info", "Web UI login", "web UI: login from ''"),
-                ("warning", "Web UI login", "web UI: wrong password from '192.0.2.1'"),
+                ("info", "Users changed", "bob", "web UI: removed user 'bob'"),
+                ("info", "Users changed", "bob", "web UI: added user 'bob'"),
+                ("info", "Web UI login", None, "web UI: login from ''"),
+                ("warning", "Web UI login", None, "web UI: wrong password from '192.0.2.1'"),
             ],
         )
         self.assertNotIn("wr0ng-password", json.dumps(answer))

@@ -154,10 +154,27 @@ class AgentTests(AgentTestCase):
         await self.socks_login(self.proxy, "hunter2", "wrong")
         sent = (await reporting.report())["logs"]
         self.assertEqual(len(sent), agent.LOGS_PER_REPORT)
-        self.assertEqual(sorted(sent[0]), ["event", "message", "severity", "time"])
+        self.assertEqual(sorted(sent[0]), ["event", "message", "severity", "time", "user"])
+        self.assertEqual((sent[0]["user"], sent[-1]["user"]), ("alice", None))
         self.assertIn("'alice'", sent[0]["message"])
         self.assertEqual((sent[-1]["event"], sent[-1]["message"]), ("Login refused", PRIVATE))
         self.assertIn("hunter2", logs.entries()[-1].message)
+
+    async def test_the_logs_name_the_user(self):
+        logs = LogBook()
+        logger = logging.getLogger("socks4mybox.server")
+        logger.addHandler(logs)
+        self.addCleanup(logger.removeHandler, logs)
+        self.addCleanup(logger.setLevel, logger.level)
+        logger.setLevel(logging.INFO)
+        self.proxy = await self.start_proxy(users={"alice": "s3cret-pw"})
+        port = await self.start_echo()
+        for allowed in (False, True):
+            self.proxy.configure(Settings(allow_private=allowed))
+            stream, _ = await self.socks_login(self.proxy, "alice", "s3cret-pw")
+            await self.exchange(stream, ipv4_request(port), 10)
+        named = [(e.event, e.user) for e in logs.entries() if e.user]
+        self.assertEqual(named, [("Request failed", "alice"), ("Connection opened", "alice")])
 
     async def test_only_totals(self):
         database = Database(str(self.folder / "proxy.db"))

@@ -1,8 +1,9 @@
 """What the web UI's logs page shows: the program's own log, kept across restarts.
 
 Everything in it also goes to the usual log. There a record is a line of text. Here it
-also has an event, a short name for what kind of thing happened. Code that logs can name
-it with ``extra={"event": "Login refused"}``.
+also has an event, a short name for what kind of thing happened, and the user of the proxy
+it is about, if any. Code that logs can name both, with
+``extra={"event": "Login refused", "user": "alice"}``.
 """
 
 import dataclasses
@@ -32,6 +33,7 @@ class LogEntry:
     id: int  # higher is later
     severity: str  # "info", "warning" or "error"
     event: str
+    user: str | None  # of the proxy; also a name that a refused login gave
     time: float
     message: str
     # Whether it may hold what only this box should know; see ``preview``.
@@ -62,17 +64,16 @@ class LogBook(logging.Handler):
         except Exception:
             self.handleError(record)
             return
-        if len(message) > MAX_MESSAGE:
-            message = message[:MAX_MESSAGE] + "…"
+        user = getattr(record, "user", None)
         self._last_id += 1
         self._add(
             LogEntry(
                 self._last_id,
                 _severity(record.levelno),
                 getattr(record, "event", None) or _EVENTS.get(record.name, "Proxy"),
+                None if user is None else _clean(user),
                 record.created,
-                # SQLite takes no half characters, which file names can have.
-                message.encode(errors="replace").decode(),
+                _clean(message),
                 getattr(record, "private", False),
             )
         )
@@ -105,9 +106,16 @@ class LogBook(logging.Handler):
     def preview(self, count: int) -> list[LogEntry]:
         """The latest ones for others to see, oldest first."""
         return [
-            dataclasses.replace(entry, message=PRIVATE) if entry.private else entry
+            dataclasses.replace(entry, user=None, message=PRIVATE) if entry.private else entry
             for entry in self.entries()[-count:]
         ]
+
+
+def _clean(text: str) -> str:
+    if len(text) > MAX_MESSAGE:
+        text = text[:MAX_MESSAGE] + "…"
+    # SQLite takes no half characters, which file names can have.
+    return text.encode(errors="replace").decode()
 
 
 def _severity(level: int) -> str:
