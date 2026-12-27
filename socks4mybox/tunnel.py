@@ -78,7 +78,10 @@ class Tunnel:
         self, way: Way
     ) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
         async with asyncio.timeout(CONNECT_SECONDS):
-            return await asyncio.open_connection(way.center_address, way.center_port)
+            # From this address, which only the tunnel has, so never past it.
+            return await asyncio.open_connection(
+                way.center_address, way.center_port, local_addr=(way.address, 0)
+            )
 
     def _set_up(self, way: Way) -> None:
         """Lead to this control center, and to nothing else."""

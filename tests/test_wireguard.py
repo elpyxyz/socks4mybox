@@ -129,8 +129,10 @@ class MovingTests(AgentTestCase):
 
     async def test_an_address_in_wireguard_needs_no_other(self):
         self.center.way = {}
-        with self.assertNoLogs(agent.log, "WARNING"):
+        with self.assertLogs(agent.log, "INFO") as logs:
             await self.join()
+        self.assertIn("leads through WireGuard already", "\n".join(logs.output))
+        self.assertFalse([line for line in logs.output if line.startswith("WARNING")])
         self.assertEqual(self.center.asked[-2:], ["/v1/wireguard", "/v1/report"])
         self.assertEqual(self.tunnel.used, 0)
 
@@ -201,6 +203,7 @@ class WayTests(unittest.TestCase):
             ("address", "127.0.0.1"),
             ("center_address", "8.8.8.8"),
             ("center_address", "0.0.0.0"),
+            ("center_address", "169.254.169.254"),
             ("center_port", 0),
             ("center_port", "7443"),
             ("center_key", KEY + "\nPostUp = x"),

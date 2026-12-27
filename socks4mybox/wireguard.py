@@ -33,6 +33,11 @@ READABLE = 0o644  # for the other container, which runs as another user
 # How long it gets to work.
 TRY_SECONDS = 20
 
+_PRIVATE = [
+    ipaddress.IPv4Network(network)
+    for network in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+]
+
 
 @dataclasses.dataclass(frozen=True)
 class Way:
@@ -73,7 +78,7 @@ class Way:
 
 def _private_address(text: str) -> str:
     address = ipaddress.IPv4Address(text)
-    if not address.is_private or address.is_loopback or address.is_unspecified:
+    if not any(address in network for network in _PRIVATE):
         raise ValueError(f"{address} cannot be in a WireGuard network")
     return str(address)
 

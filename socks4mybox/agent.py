@@ -272,6 +272,9 @@ class Agent:
         else:
             if moved:
                 log.info("control center: from now on only through WireGuard")
+            else:
+                already = f"it says that {address[0]} leads through WireGuard already"
+                self._say(logging.INFO, already, about="wireguard")
 
     async def _join(self, address: tuple[str, int], code: JoinCode) -> Identity:
         answer = await center.ask(address, trusting_nobody_yet(), "GET", "/v1/ca")
