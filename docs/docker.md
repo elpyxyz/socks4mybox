@@ -205,8 +205,8 @@ back the copy from before the update and tells you so. What changed since is the
 `/data/undone-update.db` in the proxy's container.
 
 Both copies, `before-update.db` and `undone-update.db`, are in the same volume as the
-database and hold the same private data, also about users you removed since. Each stays
-until the next one replaces it.
+database and hold the same private data. What was deleted before a copy was made is not in
+it, but users that you remove later are. Each copy stays until the next one replaces it.
 
 ## Run it from CI
 

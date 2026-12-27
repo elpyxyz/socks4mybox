@@ -78,6 +78,26 @@ from socks4mybox.database import Database
 Database("/data/socks4mybox.db").save_user(sys.argv[1], "s3cret-s3cret")' "$1"
 }
 
+# Delete something the way older versions did, which leaves it in the file.
+leave_traces() {
+    docker compose exec -T proxy python -c '
+import sqlite3
+db = sqlite3.connect("/data/socks4mybox.db")
+db.execute("PRAGMA secure_delete = OFF")
+db.executemany("INSERT INTO users VALUES (?, ?)", ((f"removed-{n}", "") for n in range(500)))
+db.commit()
+db.execute("DELETE FROM users WHERE name LIKE ?", ("removed-%",))
+db.commit()
+assert b"removed-" in open("/data/socks4mybox.db", "rb").read()'
+}
+
+expect_no_traces() {
+    docker compose exec -T proxy python -c '
+import sys
+assert b"removed-" not in open(sys.argv[1], "rb").read()' "/data/$1" ||
+        fail "$1 still has what was deleted"
+}
+
 # GitHub, which has seen all tests pass.
 mkdir "$folder/bin"
 cat >"$folder/bin/curl" <<END
@@ -112,8 +132,10 @@ cp .env "$folder/env"
 case $1 in
 works)
     release 2
+    leave_traces
     ./deploy/update.sh
     expect_version 2
+    expect_no_traces before-update.db
     add_user second
     ./deploy/update.sh # to nothing newer, which must not lose the way back
     ./deploy/rollback.sh
@@ -139,9 +161,11 @@ database)
     ./deploy/update.sh
     expect_version 2
     add_user second
+    leave_traces
     ./deploy/rollback.sh
     expect_version 1
     expect_users first
+    expect_no_traces undone-update.db
     docker compose exec -T proxy python -c '
 import sqlite3
 db = sqlite3.connect("/data/undone-update.db")

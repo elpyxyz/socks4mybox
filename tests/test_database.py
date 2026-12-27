@@ -118,6 +118,27 @@ class DatabaseTests(DatabaseTestCase):
         new.close()
         self.assertEqual(self.open().settings(), {"a": ("1", "2")})
 
+    def test_what_is_deleted_is_not_left_in_the_file(self):
+        names = [f"removed-{number}" for number in range(200)]
+        self.open().close()
+        with contextlib.closing(sqlite3.connect(self.path)) as old:
+            old.execute("PRAGMA secure_delete = OFF")
+            old.executemany("INSERT INTO users VALUES (?, '')", ((name,) for name in names))
+            old.commit()
+            old.execute("DELETE FROM users")
+            old.commit()
+        self.assertTrue(self.is_in_file(b"removed-"))
+        database = self.open()
+        self.assertFalse(self.is_in_file(b"removed-"))
+        database.save_hashed_user("alice", "x")
+        self.assertTrue(self.is_in_file(b"alice"))
+        database.remove_user("alice")
+        self.assertFalse(self.is_in_file(b"alice"))
+
+    def is_in_file(self, text):
+        with open(self.path, "rb") as file:
+            return text in file.read()
+
     def test_unusable_files(self):
         with self.assertRaises(DatabaseError):
             Database("/nonexistent/proxy.db")

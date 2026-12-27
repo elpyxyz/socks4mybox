@@ -98,7 +98,10 @@ class Database:
             raise DatabaseError(str(error)) from error
         try:
             self._db.execute("PRAGMA temp_store = MEMORY")
+            # What is deleted would otherwise still be in the file, and its copies.
+            self._db.execute("PRAGMA secure_delete = ON")
             self._set_up(first_users)
+            self._forget_deleted()
         except sqlite3.Error as error:
             self._db.close()
             raise DatabaseError(str(error)) from error
@@ -127,6 +130,16 @@ class Database:
             if version < 4:
                 db.execute("ALTER TABLE logs ADD COLUMN user TEXT")
             db.execute(f"PRAGMA user_version = {VERSION}")
+
+    def _forget_deleted(self) -> None:
+        """Clear what older versions deleted but left in the file."""
+        try:
+            self._db.execute("VACUUM")
+        except sqlite3.Error as error:
+            # Such as a full disk. The next start tries again.
+            log.warning(
+                "cannot clear deleted data from the database: %s", error, extra=DATABASE_ERROR
+            )
 
     @contextlib.contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:
