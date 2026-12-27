@@ -62,6 +62,14 @@ as_owner() {
     fi
 }
 
+# For when root runs what is in this folder.
+warn_of_other_owners() {
+    [ -n "$(find . ! -user root ! -name .env ! -path './.git*' 2>/dev/null | head -n 1)" ] || return 0
+    echo "Warning:  this folder does not belong to root, but root runs its scripts and"
+    echo "          containers. Whoever can change its files can become root. To prevent"
+    echo "          that: sudo chown -R root: '$PWD'"
+}
+
 # Write $1 to .env, in place, so that it keeps its owner and permissions.
 write_env() {
     printf '%s\n' "$1" >.env && [ "$(cat .env)" = "$1" ]
