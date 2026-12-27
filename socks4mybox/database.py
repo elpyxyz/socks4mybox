@@ -186,7 +186,9 @@ class Database:
             rows = self._db.execute(
                 f"SELECT {_LOG_FIELDS} FROM logs ORDER BY id"
             ).fetchall()
-        return [LogEntry(*(*row[:-1], bool(row[-1]))) for row in rows]  # SQLite has no bool
+        entries = (LogEntry(*row) for row in rows)
+        # SQLite has no bool.
+        return [dataclasses.replace(e, private=bool(e.private)) for e in entries]
 
     def add_logs(self, entries: Sequence[LogEntry]) -> None:
         """Add these, and forget the oldest of each event."""
