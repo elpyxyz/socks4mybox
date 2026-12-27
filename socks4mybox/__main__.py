@@ -224,7 +224,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         control_center_report=args.control_center_report,
         control_center_orders=args.control_center_orders,
     )
+    _check_control(parser, args)
+    args.local = _is_loopback(args.published_host or args.host)
+    _load_logins(parser, args)
+    return args
 
+
+def _check_control(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Exit unless what the web UI and a control center need is there."""
     if bool(args.control_socket) != bool(args.database):
         parser.error(
             "--control-socket and --database need each other; to move users from a "
@@ -241,7 +248,9 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     if args.control_center_host and not args.control_center_keys:
         parser.error("--control-center-host needs --control-center-keys")
 
-    args.local = _is_loopback(args.published_host or args.host)
+
+def _load_logins(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
+    """Set ``args.users`` and ``args.gssapi``; exit if they cannot be used or are missing."""
     args.users = None
     if args.database:
         # Users come from there, and the web UI can add the first one.
@@ -275,7 +284,6 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             parser.error(f"cannot use --gssapi-keytab: {error}")
     elif args.gssapi_principal or args.gssapi_allow_unprotected:
         parser.error("the other --gssapi options need --gssapi-keytab")
-    return args
 
 
 def _warn_of_short_passwords(users: Mapping[str, str]) -> None:
