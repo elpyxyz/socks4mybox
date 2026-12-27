@@ -257,7 +257,7 @@ class ControlServer:
             self._days = await asyncio.to_thread(self._database.days)
             self._usage = await asyncio.to_thread(self._database.usage)
         except sqlite3.Error as error:
-            log.error("cannot read the saved traffic: %s", error)
+            log.error("cannot read the saved traffic: %s", error, extra=DATABASE_ERROR)
         else:
             self._totals_outdated = False
 
@@ -480,7 +480,7 @@ class ControlServer:
         try:
             return await asyncio.to_thread(self._database.user_days, name)
         except sqlite3.Error as error:
-            log.error("cannot read the days of %r: %s", name, error)
+            log.error("cannot read the days of %r: %s", name, error, extra=DATABASE_ERROR)
             raise HTTPError(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 f"The database could not be read ({error}).",
