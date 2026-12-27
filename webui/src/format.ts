@@ -62,3 +62,7 @@ export function monogram(name: string): string {
   const [c = ""] = second;
   return a.toUpperCase() + (c ? c.toUpperCase() : b.toLowerCase());
 }
+
+/** The start of the minute, for parts of a page that only need to know which day it is, so
+    that they are not drawn again every second. */
+export const minuteOf = (seconds: number) => Math.floor(seconds / 60) * 60;

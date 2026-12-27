@@ -198,11 +198,15 @@
       tbody td.main[data-label]::before {
         content: none;
       }
-      tbody td:is(.main, .text) :is(span, small) {
+      /* The second text goes to the next line whole if it does not fit beside the first. */
+      tbody td:is(.main, .text) span {
         display: inline;
+        margin-right: 0.4rem;
+        overflow-wrap: anywhere;
       }
       tbody td:is(.main, .text) small {
-        margin-left: 0.4rem;
+        display: inline-block;
+        font-weight: 400;
       }
       tbody:has(tr.owner) tr:not(.owner, .details) {
         padding-left: 1.1rem;

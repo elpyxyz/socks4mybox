@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { Button } from "../components/Button";
-import { FIGURES, Figures, openCount } from "../components/connections";
+import { FIGURES, Figures } from "../components/connections";
 import { Disconnect } from "../components/Disconnect";
 import { Card } from "../components/layout";
 import { Anonymous, ANONYMOUS, NO_LOGIN, ownerOf, OwnerRow } from "../components/people";
@@ -27,7 +27,7 @@ const columnsAt = (now: number): Columns<Connection> => ({
 const age = ({ started }: Connection, now: number) => Math.max(1, now - started);
 
 /** The open connections, by user. */
-export function Connections({ onPhone }: { onPhone: boolean }) {
+export function Connections() {
   const { connections, now } = useProxyStateNow();
   // The newest has been open for the least time, so this puts it first.
   const [sorting, setSorting] = useState({ by: "time", up: true });
@@ -37,7 +37,7 @@ export function Connections({ onPhone }: { onPhone: boolean }) {
   const [detailed, detail] = useSwitched(connections.map(({ id }) => id));
 
   return (
-    <Card icon="now" title={openCount(connections.length)} measured onPhone={onPhone}>
+    <Card icon="now" title="Open now" measured>
       {connections.length === 0 ? (
         <Note className="max-w-136">
           Programs that use the proxy show up here while they are connected.

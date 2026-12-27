@@ -3,14 +3,17 @@ import { Button } from "../components/Button";
 import { Command } from "../components/Command";
 import { CopyButton } from "../components/CopyButton";
 import { Icon } from "../components/Icon";
-import { Card, FACT } from "../components/layout";
+import { Beside, Card, FACT, PageHead, Tray } from "../components/layout";
 import { Note } from "../components/text";
 import { useBusy } from "../useBusy";
 import { useProxy, useProxyStateNow } from "../useProxy";
 
+const LINK =
+  "underline decoration-border underline-offset-[0.2em] hover:text-accent hover:decoration-current";
+
 /** What to type into a program so that it uses the proxy. */
-export function Connect({ onPhone }: { onPhone: boolean }) {
-  const { port, users, needs_login } = useProxyStateNow();
+export function ConnectPage() {
+  const { port, users, needs_login, local } = useProxyStateNow();
   const host = location.hostname;
   const server = host.replace(/^\[|\]$/g, "");
   const [first = ""] = users;
@@ -26,26 +29,61 @@ export function Connect({ onPhone }: { onPhone: boolean }) {
   ];
 
   return (
-    <Card icon="connect" title="Connect a program" onPhone={onPhone}>
-      <dl className="mb-4 border-b border-border">
-        <Fact name="Type" value="SOCKS5" />
-        <Fact name="Server" value={server}>
-          <CopyButton label="Copy the server" text={() => server} />
-        </Fact>
-        <Fact name="Port" value={port}>
-          <CopyButton label="Copy the port" text={() => String(port)} />
-        </Fact>
-        <PublicAddress />
-      </dl>
-      <Note id="public-note">
-        Where the internet sees this machine, asked of a service outside while this page is
-        open. Others reach the proxy there only once your router sends the port on.
-      </Note>
-      <Note className="mb-[0.6rem]">
-        Or try it with curl{needs_login && ", which asks for the password"}:
-      </Note>
-      <Command parts={command} />
-    </Card>
+    <>
+      <PageHead
+        title="Connect a program"
+        note="Look for “proxy” in the settings of the program or of the whole device, choose SOCKS5, and enter what is below."
+      />
+      <Tray>
+        <Beside>
+          <Card icon="connect" title="What to enter">
+            <dl className="border-b border-border">
+              <Fact name="Type" value="SOCKS5" />
+              <Fact name="Server" value={server}>
+                <CopyButton label="Copy the server" text={() => server} />
+              </Fact>
+              <Fact name="Port" value={port}>
+                <CopyButton label="Copy the port" text={() => String(port)} />
+              </Fact>
+              <Fact
+                name="Login"
+                value={
+                  needs_login ? (
+                    <>
+                      The name and password of one of the{" "}
+                      <a className={LINK} href="#users">
+                        users
+                      </a>
+                    </>
+                  ) : local ? (
+                    "Not needed on the proxy’s machine"
+                  ) : (
+                    "Not needed"
+                  )
+                }
+              />
+            </dl>
+          </Card>
+          <Card
+            icon="now"
+            title="Try it"
+            note={`Run this in a terminal${needs_login ? ". It asks for the password" : ""}. If the proxy works, you see the code of a small web page.`}
+          >
+            <Command parts={command} />
+          </Card>
+        </Beside>
+        <Card icon="ports" title="From outside your network">
+          <Note id="public-note" className="mb-4 max-w-[46rem]">
+            This is where the internet sees the proxy’s machine, asked of a service outside
+            while this page is open. Others reach the proxy there only once your router sends
+            the port on.
+          </Note>
+          <dl className="border-b border-border">
+            <PublicAddress />
+          </dl>
+        </Card>
+      </Tray>
+    </>
   );
 }
 
@@ -97,7 +135,7 @@ function PublicAddress() {
         aria-describedby="public-note"
         onClick={() => void lookUp()}
       >
-        <Icon name="connect" />
+        <Icon name="refresh" />
         Look up again
       </Button>
     </div>

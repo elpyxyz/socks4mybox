@@ -44,12 +44,16 @@ the settings page.
 
 | Page | What is on it |
 | --- | --- |
-| Dashboard | traffic now and in the last 30 days, open connections, recent activity, users, and what to type into a program |
+| Overview | who is using the proxy, what went wrong lately, and traffic now and in the last 30 days |
+| Connections | every open connection, with a button to end it, and recent activity |
+| Users | who can log in. Add and remove users and change their passwords here |
 | A user, by clicking the name | their connections, activity, addresses and traffic in the last year |
+| Connect a program | what to type into a program, a command to try it, and the public IP address |
 | Logs | what the proxy did and what went wrong: starts, logins, failed requests, changes and errors. It keeps the latest 100 entries of each kind of event, and **Download** saves them as a CSV table |
 | Settings | everything under [Settings](#settings) that the web UI can change, the limits, and [exports](#back-up) |
 
-On a phone, the dashboard is split into tabs. A login lasts 12 hours.
+The menu is at the side, and on a phone at the foot of the screen. There the logs are a
+button on the connections page. A login lasts 12 hours.
 
 ## Start, stop and restart
 

@@ -22,11 +22,10 @@ interface Props {
   users: string[];
   /** Any time today, so that it need not be drawn again every second. */
   today: number;
-  onPhone: boolean;
 }
 
 /** What the proxy did lately, by user. */
-export const Activity = memo(function Activity({ events, users, today, onPhone }: Props) {
+export const Activity = memo(function Activity({ events, users, today }: Props) {
   const [sorting, setSorting] = useState({ by: "time", up: false });
   const groups = grouped(events, ownerOf, comparing(COLUMNS, sorting));
   const [folded, fold] = useSwitched(groups.map(({ key }) => key));
@@ -35,7 +34,7 @@ export const Activity = memo(function Activity({ events, users, today, onPhone }
     <Card
       icon="activity"
       title="Recent activity"
-      // Elsewhere the page's header has this button.
+      // Elsewhere the menu leads there.
       action={
         <a className={`${buttonClasses({ look: "quiet" })} sm:hidden`} href="#logs">
           <Icon name="logs" />
@@ -43,7 +42,6 @@ export const Activity = memo(function Activity({ events, users, today, onPhone }
         </a>
       }
       measured
-      onPhone={onPhone}
     >
       {events.length === 0 ? (
         <Note className="max-w-136">

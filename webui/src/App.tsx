@@ -1,17 +1,17 @@
 import type { ReactNode } from "react";
-import { Button, buttonClasses } from "./components/Button";
-import { Header } from "./components/Header";
-import { Icon, type IconName } from "./components/Icon";
-import { Tabs } from "./components/Tabs";
-import { Toasts, useToast } from "./components/Toast";
+import { Brand } from "./components/Brand";
+import { Menu } from "./components/Menu";
+import { Toasts } from "./components/Toast";
 import { duration } from "./format";
-import { DashboardPage } from "./pages/DashboardPage";
+import { ConnectionsPage } from "./pages/ConnectionsPage";
+import { ConnectPage } from "./pages/ConnectPage";
 import { LogInPage } from "./pages/LogInPage";
 import { LogsPage } from "./pages/LogsPage";
+import { OverviewPage } from "./pages/OverviewPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SiteMapPage } from "./pages/SiteMapPage";
 import { UserPage } from "./pages/UserPage";
-import { useBusy } from "./useBusy";
+import { UsersPage } from "./pages/UsersPage";
 import {
   ProxyContext,
   useProxy,
@@ -45,110 +45,81 @@ function Screen({ view }: { view: View }) {
 /** What somebody who is logged in sees. */
 function Pages({ view }: { view: View }) {
   const { offline } = useProxy();
-  const { now, started, public_address } = useProxyStateNow();
-  const { page, user, open } = view;
+  const { now, started, public_address, connections, users } = useProxyStateNow();
+  const { page, user, followed, replaceWith } = view;
   const [dialogs, dialog] = useUserDialogs((name) => {
-    if (name === user) open("users", { replace: true });
+    if (name === user) replaceWith("users");
   });
-  const away = page === "settings" || page === "logs" || user !== null;
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      <Header
-        offline={offline}
-        status={offline ? "Not answering" : `Running for ${duration(now - started)}`}
-        publicAddress={public_address}
-      >
-        <a className={`${buttonClasses({ look: "quiet" })} ${NARROW}`} href="#sitemap">
-          <Label icon="dashboard">Site map</Label>
-        </a>
-        {/* On a phone, Logs is with the recent activity, and the tabs do the rest. */}
-        {page !== "logs" && (
-          <Button
-            look="quiet"
-            className={`${NARROW} max-sm:hidden`}
-            onClick={() => open("logs")}
+    <div className="mx-auto flex max-w-[104rem] max-sm:flex-col">
+      <Menu page={page} counts={{ connections: connections.length, users: users.length }}>
+        <Brand
+          offline={offline}
+          status={offline ? "Not answering" : `Running for ${duration(now - started)}`}
+          publicAddress={public_address}
+          shrinks
+        />
+      </Menu>
+      <div className="flex min-h-dvh min-w-0 grow flex-col px-(--edge) pt-10 pb-10 max-sm:min-h-0 max-sm:pt-4 max-sm:pb-[calc(2.5rem+var(--tabs)+env(safe-area-inset-bottom))] sm:pl-4">
+        {offline && (
+          <p
+            role="alert"
+            className="mb-6 rounded-new-control bg-surface-2 px-[0.9rem] py-[0.6rem] text-warn"
           >
-            <Label icon="logs">Logs</Label>
-          </Button>
+            The proxy is not answering. These are the last known numbers; still trying.
+          </p>
         )}
-        <Button
-          look="quiet"
-          className={`${NARROW} max-sm:hidden`}
-          onClick={() => open(away ? "now" : "settings")}
-        >
-          {away ? (
-            <Label icon="dashboard">Dashboard</Label>
-          ) : (
-            <Label icon="settings">Settings</Label>
-          )}
-        </Button>
-        <LogOut />
-      </Header>
-      {offline && (
-        <p
-          role="alert"
-          className="mx-(--edge) mb-4 rounded-new-control bg-surface-2 px-[0.9rem] py-[0.6rem] text-warn"
-        >
-          The proxy is not answering. These are the last known numbers; still trying.
-        </p>
-      )}
-      {/* These two stay, so that what was typed, sorted or folded in them does too. */}
-      <Kept shown={!away}>
-        <DashboardPage page={page} dialogs={dialogs} />
-      </Kept>
-      <Kept shown={page === "settings"}>
-        <SettingsPage shown={page === "settings"} />
-      </Kept>
-      {page === "logs" && (
-        <main className="flex grow flex-col">
-          <LogsPage />
-        </main>
-      )}
-      {user !== null && (
-        <main className="flex grow flex-col">
-          <UserPage key={user} name={user} followed={view.followed} dialogs={dialogs} />
-        </main>
-      )}
-      <Tabs view={view} />
+        {/* These two stay, so that what was typed, sorted or folded in them does too. */}
+        <Kept shown={page === "connections"}>
+          <ConnectionsPage />
+        </Kept>
+        <Kept shown={page === "settings"}>
+          <SettingsPage shown={page === "settings"} />
+        </Kept>
+        {page === "overview" && (
+          <Main>
+            <OverviewPage />
+          </Main>
+        )}
+        {page === "users" && (
+          <Main>
+            <UsersPage dialogs={dialogs} />
+          </Main>
+        )}
+        {page === "connect" && (
+          <Main>
+            <ConnectPage />
+          </Main>
+        )}
+        {page === "logs" && (
+          <Main>
+            <LogsPage />
+          </Main>
+        )}
+        {user !== null && (
+          <Main>
+            <UserPage key={user} name={user} followed={followed} dialogs={dialogs} />
+          </Main>
+        )}
+      </div>
       {dialog}
     </div>
   );
 }
 
-function Kept({ shown, children }: { shown: boolean; children: ReactNode }) {
+function Main({ shown = true, children }: { shown?: boolean; children: ReactNode }) {
   return (
     <main hidden={!shown} className="flex grow flex-col">
-      <ProxyContext value={useProxyWhile(shown)}>{children}</ProxyContext>
+      {children}
     </main>
   );
 }
 
-function LogOut() {
-  const { act, leave, latest } = useProxy();
-  const toast = useToast();
-  const [busy, run] = useBusy();
-  const logOut = () =>
-    run(async () => {
-      const error = await act("logout", {});
-      if (!error) leave();
-      else if (latest()) toast(`Still logged in. ${error}`);
-    });
+function Kept({ shown, children }: { shown: boolean; children: ReactNode }) {
   return (
-    <Button look="quiet" className={NARROW} busy={busy} onClick={() => void logOut()}>
-      <Label icon="leave">Log out</Label>
-    </Button>
-  );
-}
-
-/** A button of the header, which keeps only its icon where there is no room for words. */
-const NARROW = "max-[960px]:w-(--control) max-[960px]:px-0";
-
-function Label({ icon, children }: { icon: IconName; children: string }) {
-  return (
-    <>
-      <Icon name={icon} />
-      <span className="max-[960px]:sr-only">{children}</span>
-    </>
+    <Main shown={shown}>
+      <ProxyContext value={useProxyWhile(shown)}>{children}</ProxyContext>
+    </Main>
   );
 }
