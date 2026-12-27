@@ -141,6 +141,14 @@ const press = (name: string | RegExp) => fireEvent.click(button(name));
 const type = (field: HTMLElement, value: string) =>
   fireEvent.change(field, { target: { value } });
 
+/** Go to a page from the menu. */
+async function follow(name: string) {
+  const menu = within(screen.getByRole("navigation", { name: "Pages" }));
+  const link = () => menu.getByRole("link", { name: new RegExp(`^${name}`) });
+  fireEvent.click(link());
+  await waitFor(() => expect(link().getAttribute("aria-current")).toBe("page"));
+}
+
 async function open(page = "") {
   location.hash = page;
   render(<App />);
@@ -184,7 +192,7 @@ test("the last numbers stay while the proxy is down, until it is back", async ()
 });
 
 test("adding a user, also right after closing the dialog", async () => {
-  await open();
+  await open("#users");
   press("Add user");
   press("Cancel");
   press("Add user"); // while the first one still fades out
@@ -212,9 +220,9 @@ test("following a link to a user and going elsewhere", async () => {
   await open();
   location.hash = "#user/alice";
   await waitFor(() => expect(document.activeElement?.textContent).toBe("alice"));
-  press("Dashboard");
+  await follow("Overview");
   expect(screen.queryByText("Used from")).toBeNull();
-  press("Settings");
+  await follow("Settings");
   await screen.findByLabelText("Connections per user");
 });
 
@@ -228,7 +236,7 @@ test("a user's page says so if their days cannot be read", async () => {
 
 test("a name is shown as text, whatever is in it", async () => {
   users = ["<img src=x>"];
-  await open();
+  await open("#users");
   screen.getByText("<img src=x>");
   expect(document.querySelector('img[src="x"]')).toBeNull();
 });
@@ -239,7 +247,7 @@ test("connections are grouped by user, fold away, and end", async () => {
     connection(2, "alice", 30),
     connection(3, null, 20),
   ];
-  await open();
+  await open("#connections");
   screen.getByText("3 connections open");
   expect(screen.getAllByRole("button", { name: /^Details of/ })).toHaveLength(3);
   press("Hide the connections of alice");
@@ -312,13 +320,12 @@ test("the site map needs no login", async () => {
   await screen.findByText("Who may use the proxy.");
 });
 
-test("the dashboard is up to date again after another page was open", async () => {
+test("the connections are up to date again after another page was open", async () => {
   connections = [connection(1, "alice", 100)];
-  await open();
+  await open("#connections");
   screen.getByText("1 connection open");
-  press("Settings");
+  await follow("Settings");
   connections = [];
-  await waitFor(() => expect(location.hash).toBe("#settings"));
   history.back();
   await screen.findByText("No connections open");
 });
@@ -343,9 +350,8 @@ test("the logs sort by severity, and a text that is cut off expands", async () =
   const long = "a long text, <b>shown</b> as it is";
   logs = [entry(3, "info", "short"), entry(2, "error", long), entry(1, "info", "first")];
   await open();
-  press("Logs");
+  await follow("Logs");
   await screen.findByText("short");
-  expect(location.hash).toBe("#logs");
   const events = () => screen.getAllByText(/^Event \d$/).map(({ textContent }) => textContent);
   expect(events()).toEqual(["Event 3", "Event 2", "Event 1"]);
   press("Severity");
@@ -378,4 +384,28 @@ test("many logs come in parts", async () => {
   press("Show more");
   expect(screen.getAllByText("text")).toHaveLength(130);
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+});
+
+test("the overview says who is using the proxy, and to reach what", async () => {
+  users = ["alice", "bob"];
+  connections = [
+    { ...connection(1, "bob", 10), host: "one.example" },
+    { ...connection(2, "bob", 10), host: "two.example" },
+    { ...connection(3, "alice", 10), host: "three.example" },
+  ];
+  await open();
+  screen.getByRole("heading", { level: 1, name: "alice and bob are using the proxy" });
+  screen.getByText("is connected to one.example and 1 other site");
+  await follow("Users");
+  screen.getByRole("heading", { level: 1, name: "2 users can log in" });
+});
+
+test("addresses from before the pages were split still lead somewhere", async () => {
+  await open("#activity");
+  screen.getByRole("heading", { level: 1, name: "No connections open" });
+  location.hash = "#now";
+  await screen.findByRole("heading", {
+    level: 1,
+    name: "Nobody is using the proxy right now",
+  });
 });

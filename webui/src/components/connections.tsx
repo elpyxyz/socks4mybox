@@ -1,4 +1,4 @@
-// What the tables of open connections on the dashboard and on a user's page share.
+// What the tables of open connections on the connections page and on a user's page share.
 
 import { bytes, counted, duration } from "../format";
 import type { Columns } from "../sorting";

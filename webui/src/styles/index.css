@@ -62,8 +62,7 @@
 :root {
   --control: 2.5rem; /* the height of buttons and fields */
   --control-small: 2.25rem; /* and of those in a list */
-  /* The padding of the page. On a very wide screen it grows, so that lines stay readable. */
-  --edge: max(clamp(2rem, 4vw, 4.5rem), (100vw - 88rem) / 2);
+  --edge: clamp(1.5rem, 3vw, 2.5rem); /* the padding of the page */
   --tabs: 0rem; /* the height of the tabs, which only a phone has */
 }
 @media (max-width: 639px), (pointer: coarse) {

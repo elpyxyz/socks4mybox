@@ -5,19 +5,19 @@ import { Chart } from "../components/Chart";
 import { Key } from "../components/DaysChart";
 import { Dialog, dialogKey } from "../components/Dialog";
 import { Icon } from "../components/Icon";
-import { Card } from "../components/layout";
+import { PAGE_CARD } from "../components/layout";
 import { Note } from "../components/text";
 import { useToast } from "../components/Toast";
-import { bytes, clock, counted, rate } from "../format";
+import { bytes, clock, rate } from "../format";
 import { useBusy } from "../useBusy";
 import { useProxy, useProxyStateNow } from "../useProxy";
 
 const STITCH = 10; // the smallest width of one, in CSS pixels
 
 /** What the proxy moved in each of the last seconds. */
-export function Traffic({ onPhone }: { onPhone: boolean }) {
+export function Traffic() {
   const { offline } = useProxy();
-  const { now, history, sent, received, opened } = useProxyStateNow();
+  const { now, history } = useProxyStateNow();
   /** The second under the pointer, counted back from now. */
   const [pointed, setPointed] = useState<number | null>(null);
 
@@ -28,7 +28,24 @@ export function Traffic({ onPhone }: { onPhone: boolean }) {
   const shown = columns.at(-1 - back) ?? { sent: 0, received: 0 };
 
   return (
-    <Card icon="total" title="Traffic" action={<CheckConnection />} onPhone={onPhone}>
+    <section aria-label="Traffic" className={PAGE_CARD}>
+      <div className="mb-5 flex flex-wrap items-start gap-x-12 gap-y-3 max-sm:gap-x-6">
+        {(["received", "sent"] as const).map((way) => (
+          <p key={way} className="min-w-44 max-sm:min-w-32">
+            <span className="block leading-[1.3] text-text-muted">
+              <Key of={way} />
+              {way === "sent" ? "Sent" : "Received"}{" "}
+              {pointed === null ? "right now" : `${back} s ago`}
+            </span>
+            <strong className="text-new-number max-sm:text-new-number-phone">
+              {pointed === null ? rate(shown[way]) : bytes(shown[way])}
+            </strong>
+          </p>
+        ))}
+        <div className="ml-auto max-sm:ml-0">
+          <CheckConnection />
+        </div>
+      </div>
       <Chart
         data={(width) => {
           const seconds = fitting(width);
@@ -49,24 +66,7 @@ export function Traffic({ onPhone }: { onPhone: boolean }) {
           );
         }}
       />
-      <div className="mt-5 flex flex-wrap items-end gap-x-12 gap-y-3 max-sm:gap-x-6">
-        {(["received", "sent"] as const).map((way) => (
-          <p key={way} className="min-w-44 max-sm:min-w-32">
-            <span className="block leading-[1.3] text-text-muted">
-              <Key of={way} />
-              {way === "sent" ? "Sent" : "Received"}
-              {pointed !== null && ` ${back} s ago`}
-            </span>
-            <strong className="text-new-number max-sm:text-new-number-phone">
-              {pointed === null ? rate(shown[way]) : bytes(shown[way])}
-            </strong>
-          </p>
-        ))}
-        <Note className="flex-[1_1_18rem] text-right text-balance max-[900px]:basis-full max-[900px]:text-left">
-          {bytes(sent + received)} in {counted(opened, "connection")} since the start.
-        </Note>
-      </div>
-    </Card>
+    </section>
   );
 }
 

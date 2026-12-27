@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Columns, Tray } from "../components/layout";
+import { Beside, Column, PageHead, Tray } from "../components/layout";
 import { AccessCard } from "../settings/AccessCard";
 import { ControlCenterCard } from "../settings/ControlCenterCard";
 import { ExportCard } from "../settings/ExportCard";
@@ -12,17 +12,25 @@ import { useSettings } from "../settings/useSettings";
 export const SettingsPage = memo(function SettingsPage({ shown }: { shown: boolean }) {
   const settings = useSettings(shown);
   return (
-    <Columns className="gap-2 max-sm:gap-10 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+    <>
+      <PageHead
+        title="Settings"
+        note="What you save applies at once. Only addresses and memory need a restart, and you are asked before that."
+      />
       <Tray>
-        <AccessCard settings={settings} />
-        <ControlCenterCard settings={settings} />
-        <PasswordCard />
+        <Beside>
+          <Column>
+            <AccessCard settings={settings} />
+            <ControlCenterCard settings={settings} />
+            <PasswordCard />
+          </Column>
+          <Column>
+            <RestartCard settings={settings} />
+            <LimitsCard settings={settings} />
+            <ExportCard />
+          </Column>
+        </Beside>
       </Tray>
-      <Tray>
-        <RestartCard settings={settings} />
-        <LimitsCard settings={settings} />
-        <ExportCard />
-      </Tray>
-    </Columns>
+    </>
   );
 });

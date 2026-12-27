@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { buttonClasses } from "../components/Button";
-import { HEADER, LOGO } from "../components/Header";
-import { CARD } from "../components/layout";
+import { PAGE_CARD, PageHead, Tray } from "../components/layout";
 import { ErrorText, Note } from "../components/text";
 
 interface MappedPage {
@@ -55,22 +54,22 @@ export function SiteMapPage() {
   }, []);
 
   return (
-    <>
-      <header className={`${HEADER} flex-wrap`}>
-        <img className={LOGO} src="/icon.svg" alt="" />
-        <h1 className="min-w-0 grow text-[clamp(1.25rem,11vw-0.75rem,2.25rem)] leading-[1.15] font-bold tracking-[-0.01em]">
-          Site map
-        </h1>
-        <a className={buttonClasses({ look: "quiet" })} href="#now">
-          Back to the web UI
-        </a>
-        <Note className="flex-[1_0_100%]">{map?.note}</Note>
-      </header>
-      <main className="px-(--edge) pb-16">
+    <main className="mx-auto flex min-h-dvh max-w-[104rem] flex-col px-(--edge) py-10 max-sm:pt-6">
+      <PageHead
+        mark={<img className="size-16 flex-none max-sm:size-14" src="/icon.svg" alt="" />}
+        title="Site map"
+        note={map?.note}
+        actions={
+          <a className={buttonClasses({ look: "quiet" })} href="#overview">
+            Back to the web UI
+          </a>
+        }
+      />
+      <Tray>
         <ErrorText>{error}</ErrorText>
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-4">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-10 sm:gap-2">
           {map?.pages.map(({ name, about, holds, calls }) => (
-            <article key={name} className={CARD}>
+            <article key={name} className={PAGE_CARD}>
               <h2 className="mb-1 font-semibold">{name}</h2>
               <Note className="mb-2">{about}</Note>
               <ul>
@@ -90,7 +89,7 @@ export function SiteMapPage() {
             </article>
           ))}
         </div>
-      </main>
-    </>
+      </Tray>
+    </main>
   );
 }

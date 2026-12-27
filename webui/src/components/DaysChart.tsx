@@ -27,24 +27,15 @@ interface Props {
   /** Those that had traffic, oldest first. Without any there is no chart. */
   days: Day[];
   now: number;
-  onPhone?: boolean;
 }
 
-export function DaysChart({ days, now, onPhone }: Props) {
+export function DaysChart({ days, now }: Props) {
   if (!days.length) return null;
   // Not `now`, which would draw it again every second.
-  return <Days days={days} today={Math.floor((now * 1000) / DAY)} onPhone={onPhone} />;
+  return <Days days={days} today={Math.floor((now * 1000) / DAY)} />;
 }
 
-const Days = memo(function Days({
-  days: some,
-  today,
-  onPhone,
-}: {
-  days: Day[];
-  today: number;
-  onPhone?: boolean;
-}) {
+const Days = memo(function Days({ days: some, today }: { days: Day[]; today: number }) {
   const [pointed, setPointed] = useState<number | null>(null);
   const days = lastDays(some, (today * DAY) / 1000);
   const day = pointed === null ? undefined : days[pointed];
@@ -59,7 +50,7 @@ const Days = memo(function Days({
   }
 
   return (
-    <Card icon="days" title="The last 30 days" onPhone={onPhone}>
+    <Card icon="days" title="The last 30 days">
       <Chart
         data={(width) => ({
           columns: days.flatMap((each) => Array<Day>(perDay(width)).fill(each)),

@@ -6,43 +6,44 @@
 -->
 <sitemap name="SOCKS4MyBOX">
     <note>
-        On a phone the tabs at the foot of the page are Now, Activity, Users
-        and Connect; Settings is the fifth. On a wider screen they are all on
-        one page, side by side.
+        The menu leads to every page from Overview to Settings. It is at the
+        side of the screen, and on a phone at the foot. There the logs are a
+        button on the connections page instead.
     </note>
     <page name="Log in" at="#login">
         <about>The first page, until the browser has logged in.</about>
         <holds>
             <item>The web UI password</item>
-            <item>Log out, at the top of the pages behind it, leads back here</item>
+            <item>Log out, in the menu, leads back here</item>
         </holds>
         <calls>
             <call method="POST" path="/api/login" />
             <call method="POST" path="/api/logout" />
         </calls>
     </page>
-    <page name="Now" at="#now">
-        <about>What the proxy is doing this moment.</about>
+    <page name="Overview" at="#overview">
+        <about>Who is using the proxy, and what went wrong.</about>
         <holds>
             <item>The traffic chart, with received and sent</item>
             <item>Check connection, with a dialog if the proxy is not answering</item>
+            <item>Who is using it now, and what they are connected to</item>
+            <item>What went wrong lately: sites out of reach and refused logins</item>
+            <item>The last 30 days</item>
+        </holds>
+        <calls>
+            <call method="GET" path="/api/state" />
+        </calls>
+    </page>
+    <page name="Connections" at="#connections">
+        <about>What programs are doing through the proxy, and what they did.</about>
+        <holds>
             <item>Open connections, grouped by user and sortable</item>
             <item>A details row for each connection, with Disconnect</item>
+            <item>Recent activity, grouped by user</item>
         </holds>
         <calls>
             <call method="GET" path="/api/state" />
             <call method="POST" path="/api/connections/close" />
-        </calls>
-    </page>
-    <page name="Activity" at="#activity">
-        <about>What it has been doing.</about>
-        <holds>
-            <item>The last 30 days</item>
-            <item>Recent activity, grouped by user</item>
-            <item>On a phone, a button to the logs; elsewhere it is in the header</item>
-        </holds>
-        <calls>
-            <call method="GET" path="/api/state" />
         </calls>
     </page>
     <page name="Users" at="#users">
@@ -76,7 +77,7 @@
             <item>Addresses, ports, domain and memory, with a restart</item>
             <item>The address of the control center, what it is sent, and whether it may make changes</item>
             <item>Export the database, the activity or the traffic</item>
-            <item>The web UI password, and this site map</item>
+            <item>The web UI password</item>
         </holds>
         <calls>
             <call method="GET" path="/api/settings" />
