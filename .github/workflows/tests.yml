@@ -8,8 +8,9 @@ on:
 permissions:
   contents: read
 
+# On main, every commit is tested to the end: deploy/auto-update.sh installs only what passed.
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -209,6 +210,18 @@ jobs:
           cat .env.good >.env
           rm .env.good
           ./deploy/run.sh
+      - name: Automatic updates, with the real systemd and the releases on GitHub
+        run: |
+          git fetch -q --unshallow origin main
+          git checkout -q -B test && git branch -q -u origin/main
+          sudo ./deploy/auto-update.sh on
+          systemctl is-active socks4mybox-update.timer
+          sudo systemctl start socks4mybox-update
+          sudo journalctl -u socks4mybox-update | tee update.log
+          grep 'Nothing to do' update.log
+          test "$(systemctl show -P User socks4mybox-update)" = "$USER"
+          sudo ./deploy/auto-update.sh off
+          if systemctl cat socks4mybox-update.timer; then exit 1; fi
       - name: Docker again, open to other machines but without users
         run: |
           sed -i 's/^SOCKS_BIND=.*/SOCKS_BIND=0.0.0.0/' .env

@@ -45,7 +45,7 @@ Tests whose tools are missing are skipped:
 | --- | --- |
 | Kerberos | the `gssapi` package and a Kerberos server (`krb5-kdc`, `krb5-admin-server` and `krb5-user` on Debian) |
 | Control center | the `openssl` command |
-| Install script | `git` |
+| Install script and automatic updates | `git` |
 
 Two more need Docker:
 
@@ -57,6 +57,11 @@ Two more need Docker:
 
 GitHub runs all of these for every pull request. It also checks the shell scripts with
 `shellcheck`, builds the web UI, and opens a real website through the proxy.
+
+**To release a version,** set it in `socks4mybox/__init__.py`, wait until the tests on the main
+branch have passed, and publish a release on GitHub with a new tag such as `v0.3.0`. Machines
+with [automatic updates](docker.md#update-by-itself) install it in the next night. Never move a
+tag that is out: they would stop updating.
 
 To try a control center by hand, run `python3 -m tests.control_center 127.0.0.1 8443`. It
 prints a join code, then every report.

@@ -4,7 +4,11 @@
 #
 #   ./deploy/update.sh
 #
-# It gets the new version with git pull and builds it while the old one keeps running.
+# Or to a release, which has to be newer than what is installed:
+#
+#   ./deploy/update.sh v0.3.0
+#
+# It gets the new version with git and builds it while the old one keeps running.
 # Then it keeps the old images and a copy of the database, and starts the new version,
 # which ends all open connections. To go back later, use rollback.sh.
 #
@@ -17,7 +21,10 @@ set -eu
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
 
-[ $# = 0 ] || fail "there are no options"
+[ $# -le 1 ] || fail "give one version at most, such as v0.3.0"
+version=${1:-}
+[ -z "$version" ] || matches "$version" "$version_pattern" ||
+    fail "$version is not a version, such as v0.3.0"
 need_docker
 need_env
 command -v git >/dev/null || fail "git is not installed."
@@ -96,18 +103,41 @@ the new version."
     fail "not updated. The old version, $(as_owner git rev-parse --short HEAD), is running."
 }
 
+# Get the newest version, or the release that was asked for.
+get_version() {
+    if [ -z "$version" ]; then
+        echo "Getting the newest version with git pull."
+        as_owner git pull --ff-only
+        return
+    fi
+    echo "Getting $version."
+    as_owner git fetch -q --tags || return
+    release=$(commit_at "refs/tags/$version") || {
+        echo "There is no release $version." >&2
+        return 1
+    }
+    is_in "$release" '@{upstream}' || {
+        echo "$version is not on the branch that this folder follows." >&2
+        return 1
+    }
+    if [ "$release" != "$old" ] && is_in "$release" "$old"; then
+        echo "What is installed is newer than $version. Only rollback.sh goes back." >&2
+        return 1
+    fi
+    as_owner git merge -q --ff-only "$release"
+}
+
 old=$(commit_at HEAD)
 step=pull
 trap 'undo "interrupted"' INT TERM
 trap 'exec >/dev/null 2>&1; undo "interrupted"' HUP # the terminal is gone
 
-echo "Getting the newest version with git pull."
-as_owner git pull --ff-only ||
-    fail "could not update, so nothing has changed. Solve what git says above."
+get_version ||
+    fail "could not update, so nothing has changed. Solve what it says above."
 new=$(commit_at HEAD)
 if [ "$new" = "$old" ]; then
     trap - HUP INT TERM
-    echo "This is the newest version already. Making sure that it is what runs."
+    echo "This version is here already. Making sure that it is what runs."
     exec ./deploy/install.sh --without-pull
 fi
 

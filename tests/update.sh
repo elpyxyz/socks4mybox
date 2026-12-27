@@ -51,6 +51,7 @@ release() {
     echo "$1" >"$origin/socks4mybox/release"
     git -C "$origin" add -A
     git -C "$origin" commit -q -m "Version $1"
+    git -C "$origin" tag "v$1.0.0"
 }
 
 # Whether version $1 is checked out, running and healthy.
@@ -77,11 +78,26 @@ from socks4mybox.database import Database
 Database("/data/socks4mybox.db").save_user(sys.argv[1], "s3cret-s3cret")' "$1"
 }
 
-git clone -q . "$origin"
+# GitHub, which has seen all tests pass.
+mkdir "$folder/bin"
+cat >"$folder/bin/curl" <<END
+#!/bin/sh
+case "\$*" in
+*https://api.github.com/*) echo '{ "total_count": 1 }' ;;
+*) PATH='$PATH' exec curl "\$@" ;;
+esac
+END
+chmod +x "$folder/bin/curl"
+PATH=$folder/bin:$PATH
+
+git clone -q --no-tags . "$origin"
 git -C "$origin" checkout -q -B main
 release 1
 git clone -q -b main "$origin" "$folder/checkout"
 cd "$folder/checkout"
+# auto-update.sh wants a repository on GitHub. Git goes to the copy instead.
+git remote set-url origin https://github.com/test/test.git
+git config "url.$origin.insteadOf" https://github.com/test/test.git
 trap clean_up EXIT
 trap 'exit 1' INT TERM
 
@@ -104,6 +120,17 @@ works)
     expect_version 1
     expect_users "first second"
     if ./deploy/rollback.sh; then fail "it went back twice"; fi
+
+    # By itself: not what somebody went back from, nor what is not released.
+    ./deploy/auto-update.sh now
+    expect_version 1
+    release 3
+    release 4
+    git -C "$origin" tag -d v4.0.0
+    ./deploy/auto-update.sh now
+    expect_version 3
+    ./deploy/auto-update.sh now
+    expect_version 3
     ;;
 database)
     sed -i 's/^VERSION = .*/VERSION = 1000/' \
