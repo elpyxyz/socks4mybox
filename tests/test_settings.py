@@ -128,7 +128,7 @@ class SettingsApiTests(ControlTestCase):
         self.assertEqual(status, 400)
         self.assertEqual(answer["error"], "“router” is not an IP address or network.")
         self.database._db.execute("PRAGMA query_only = ON")
-        with self.assertLogs("socks4mybox.control", "ERROR"):
+        with self.assertLogs("socks4mybox.web", "ERROR"):
             status, _, _ = await self.call("settings/save", {"connections_per_user": 5})
         self.assertEqual(status, 500)
         self.assertIs(self.proxy.settings, before)
@@ -224,16 +224,16 @@ class SettingsApiTests(ControlTestCase):
             for password, right in ((PASSWORD, False), (NEW_PASSWORD, True)):
                 with self.subTest(password=password):
                     try:
-                        await control._log_in({"password": password}, {})
+                        await control._sessions.log_in(password, {})
                     except Exception:
                         self.assertFalse(right)
                     else:
                         self.assertTrue(right)
         # How to get back in after forgetting it.
         _, control = await self.restart("another in .env")
-        await control._log_in({"password": "another in .env"}, {})
+        await control._sessions.log_in("another in .env", {})
         _, control = await self.restart()
-        await control._log_in({"password": PASSWORD}, {})
+        await control._sessions.log_in(PASSWORD, {})
 
     async def test_password_needs_the_current_one_and_guesses_are_limited(self):
         await self.log_in()

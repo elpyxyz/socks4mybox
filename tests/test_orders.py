@@ -33,7 +33,7 @@ class OrdersTests(ServerTestCase):
         self.proxy = await self.start_proxy(users=self.database.users())
         self.control = ControlServer(self.proxy, self.database, "ui-password")
         self.proxy.configure(ALLOWED)
-        self.orders = Orders(self.proxy, self.control)
+        self.orders = Orders(self.proxy, self.control.accounts)
 
     async def order(self, action, **values):
         return await self.orders.carry_out({"id": 1, "action": action} | values)
@@ -125,7 +125,7 @@ class AskingTests(AgentTestCase):
             str(self.keys),
             self.center.add_box("box-1"),
             self.database,
-            Orders(self.proxy, control),
+            Orders(self.proxy, control.accounts),
         )
 
     async def start(self, orders):

@@ -12,6 +12,7 @@ from .logs import KEPT_PER_EVENT, LogEntry
 from .passwords import Secret, hash_password
 from .records import Event, Usage
 
+DATABASE_ERROR = {"event": "Database error"}  # on the logs page; see logs.py
 VERSION = 3
 DAYS_KEPT = 365
 DAYS_SHOWN = 30
