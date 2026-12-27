@@ -154,7 +154,7 @@ class Identity:
             if last.exists() and given <= float(last.read_text()):
                 raise IdentityError("This order came twice, or after a newer one.")
             # Before it is carried out: better never than twice.
-            _replace(last, repr(given))
+            replace_file(last, repr(given))
         except (OSError, ValueError) as error:
             log.error("control center: %s: %s", last, error)
             raise IdentityError(
@@ -308,19 +308,19 @@ def _read(path: Path) -> tuple[float, float, str]:
         raise IdentityError("the certificate has no dates") from None
 
 
-def _write(path: Path, text: str) -> None:
-    """Replace the file, readable by nobody else, not even briefly."""
+def _write(path: Path, text: str, mode: int = 0o600) -> None:
+    """Replace the file. By default nobody else can read it, not even briefly."""
     path.unlink(missing_ok=True)
-    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode), "w") as file:
         file.write(text)
         file.flush()
         os.fsync(file.fileno())
 
 
-def _replace(path: Path, text: str) -> None:
+def replace_file(path: Path, text: str, mode: int = 0o600) -> None:
     """In one step, so that there is always the old or the new one."""
     new = path.with_suffix(".new")
-    _write(new, text)
+    _write(new, text, mode)
     os.replace(new, path)
 
 

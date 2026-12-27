@@ -1,9 +1,10 @@
 """The agent: joins a control center, and reports to it how this proxy is doing.
 
 It only ever connects out, and ignores everything in the answers but certificates, its
-place in the WireGuard network and, if the settings allow it, the few orders in orders.py. It runs if the settings have a control
-center's address, and does nothing until there is a join code. What it says, and how, is
-in docs/control-center.md. Who is who is up to identity.py.
+place in the WireGuard network and, if the settings allow it, the few orders in orders.py.
+It runs if the settings have a control center's address, and does nothing until there is a
+join code. What it says, and how, is in docs/control-center.md. Who is who is up to
+identity.py, and moving into WireGuard to wireguard.py.
 """
 
 import asyncio
@@ -43,8 +44,7 @@ MOST_SECONDS = 15 * 60
 NOTICE_SECONDS = 2
 # For what happened since the last report, while the proxy stops.
 LAST_TIMEOUT = 5
-# How long it gives WireGuard to work, and when it tries again if it did not.
-TRY_SECONDS = 20
+# When it tries to move into WireGuard again, if that did not work.
 TRY_AGAIN_SECONDS = 60 * 60
 # Events wait here until the control center has them. At most about 10 MB.
 EVENTS_WAITING = 10_000
@@ -261,42 +261,17 @@ class Agent:
         """Take only that way from now on, if it works. If not, the one so far stays."""
         if not self._wireguard or self._way(identity):
             return
-        if time.monotonic() < self._try_wireguard_at:
+        if time.monotonic() < self._try_wireguard_at or not self._wireguard.public_key():
             return
+        self._try_wireguard_at = time.monotonic() + TRY_AGAIN_SECONDS
         try:
-            key = self._wireguard.public_key()
-            if not key:
-                return  # the other container is still starting
-            self._try_wireguard_at = time.monotonic() + TRY_AGAIN_SECONDS
-            # Signed, as the part of the control center that this goes to is open to the
-            # internet, and could be taken over. So is what comes back.
-            wish = json.dumps({"wireguard_key": key, "time": time.time()})
-            asking = {"signed": await asyncio.to_thread(identity.sign, wish)}
-            answer = json.loads(
-                await center.ask(address, tls, "POST", "/v1/wireguard", asking)
-            )
-            if answer == {}:
-                return  # the address leads through WireGuard already
-            if not isinstance(answer, dict) or not isinstance(answer.get("signed"), str):
-                raise center.Refused("it did not send the way through WireGuard")
-            told = await asyncio.to_thread(identity.open_signed, answer["signed"])
-            # Orders are signed in the same way.
-            if told.get("action") != "wireguard":
-                raise center.Refused("it sent something else than the way through WireGuard")
-            way = Way.parse(told)
-            async with asyncio.timeout(TRY_SECONDS):
-                await self._wireguard.ask(way, tls, "GET", "/v1/ca")
-            # Before the first report there: from that on, the control center takes nothing
-            # from this box that comes another way.
-            await asyncio.to_thread(self._wireguard.keep, identity, way)
+            moved = await self._wireguard.move(identity, address, tls)
         except (IdentityError, center.Refused, OSError, ValueError) as error:
-            self._say(
-                logging.WARNING,
-                f"WireGuard does not work, so not using it yet: {_reason(error)}",
-                about="wireguard",
-            )
+            problem = f"WireGuard does not work, so not using it yet: {_reason(error)}"
+            self._say(logging.WARNING, problem, about="wireguard")
         else:
-            log.info("control center: from now on only through WireGuard")
+            if moved:
+                log.info("control center: from now on only through WireGuard")
 
     async def _join(self, address: tuple[str, int], code: JoinCode) -> Identity:
         answer = await center.ask(address, trusting_nobody_yet(), "GET", "/v1/ca")

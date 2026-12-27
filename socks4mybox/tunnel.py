@@ -13,7 +13,8 @@ import os
 import subprocess
 from pathlib import Path
 
-from .wireguard import PUBLIC_KEY, SOCKET, WAY, Way, replace_file
+from .identity import replace_file
+from .wireguard import PUBLIC_KEY, READABLE, SOCKET, WAY, Way
 
 log = logging.getLogger(__name__)
 
@@ -33,7 +34,7 @@ class Tunnel:
 
     async def start(self) -> asyncio.Server:
         if not self._key_file.exists():
-            replace_file(self._key_file, _run("wg", "genkey"), 0o600)
+            replace_file(self._key_file, _run("wg", "genkey"))
         public_key = _run("wg", "pubkey", given=self._key_file.read_text())
         # The proxy runs as another user. The folder keeps everybody else out.
         before = os.umask(0)
@@ -42,7 +43,7 @@ class Tunnel:
         finally:
             os.umask(before)
         # Last, as the proxy waits for this.
-        replace_file(self._shared / PUBLIC_KEY, public_key)
+        replace_file(self._shared / PUBLIC_KEY, public_key, READABLE)
         return server
 
     async def _pass_on(

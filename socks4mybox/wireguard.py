@@ -17,17 +17,21 @@ import ipaddress
 import json
 import os
 import ssl
-import tempfile
+import time
 from pathlib import Path
 
 from . import center
-from .identity import Identity
+from .identity import Identity, replace_file
 from .records import format_address
 from .settings import parse_host, parse_port
 
 PUBLIC_KEY = "public.key"
 WAY = "way.json"
 SOCKET = "center.sock"
+READABLE = 0o644  # for the other container, which runs as another user
+
+# How long it gets to work.
+TRY_SECONDS = 20
 
 
 @dataclasses.dataclass(frozen=True)
@@ -92,7 +96,7 @@ class WireGuard:
         """This box's, or "" as long as the other container has not started."""
         try:
             return check_key((self._folder / PUBLIC_KEY).read_text())
-        except FileNotFoundError:
+        except (FileNotFoundError, ValueError):
             return ""
 
     def way_of(self, identity: Identity) -> Way | None:
@@ -102,9 +106,37 @@ class WireGuard:
         except FileNotFoundError:
             return None
 
-    def keep(self, identity: Identity, way: Way) -> None:
-        """There is no going back from here, but with a new join code."""
-        replace_file(_kept(identity), json.dumps(dataclasses.asdict(way)), 0o600)
+    async def move(
+        self, identity: Identity, address: tuple[str, int], tls: ssl.SSLContext
+    ) -> bool:
+        """Have this box take no other way from now on, if WireGuard works.
+
+        Returns whether it moved: not if ``address`` leads through WireGuard already.
+        Raises what ``center.ask`` does, IdentityError or ValueError if it does not work.
+        """
+        # Signed, as the part of the control center that this goes to is open to the
+        # internet, and could be taken over. So is what comes back.
+        wish = json.dumps({"wireguard_key": self.public_key(), "time": time.time()})
+        asking = {"signed": await asyncio.to_thread(identity.sign, wish)}
+        answer = json.loads(
+            await center.ask(address, tls, "POST", "/v1/wireguard", asking)
+        )
+        if answer == {}:
+            return False
+        if not isinstance(answer, dict) or not isinstance(answer.get("signed"), str):
+            raise center.Refused("it did not send the way through WireGuard")
+        told = await asyncio.to_thread(identity.open_signed, answer["signed"])
+        # Orders are signed in the same way.
+        if told.get("action") != "wireguard":
+            raise center.Refused("it sent something else than the way through WireGuard")
+        way = Way.parse(told)
+        async with asyncio.timeout(TRY_SECONDS):
+            await self.ask(way, tls, "GET", "/v1/ca")
+        # Before the first report there: from that on, the control center takes nothing
+        # from this box that comes another way.
+        kept = json.dumps(dataclasses.asdict(way))
+        await asyncio.to_thread(replace_file, _kept(identity), kept)
+        return True
 
     async def ask(
         self, way: Way, tls: ssl.SSLContext, method: str, path: str, data: dict | None = None
@@ -113,7 +145,7 @@ class WireGuard:
         wanted = json.dumps(dataclasses.asdict(way))
         file = self._folder / WAY
         if not file.exists() or file.read_text() != wanted:
-            await asyncio.to_thread(replace_file, file, wanted)
+            await asyncio.to_thread(replace_file, file, wanted, READABLE)
         address = (way.center_address, way.center_port)
         return await center.ask(
             address, tls, method, path, data, through=str(self._folder / SOCKET)
@@ -123,19 +155,3 @@ class WireGuard:
 def _kept(identity: Identity) -> Path:
     # With the certificate, so that a new join code starts anew.
     return identity.folder / "wireguard.json"
-
-
-def replace_file(path: Path, text: str, mode: int = 0o644) -> None:
-    """In one step, so that nobody reads half of it. By default, the other container may
-    read it, which runs as another user."""
-    number, new = tempfile.mkstemp(prefix=f"{path.name}.", dir=path.parent)
-    try:
-        with open(number, "w") as file:
-            file.write(text)
-            os.fchmod(number, mode)
-            file.flush()
-            os.fsync(number)
-        os.replace(new, path)
-    except BaseException:
-        os.unlink(new)
-        raise
