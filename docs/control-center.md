@@ -107,6 +107,10 @@ A new join code always starts from the beginning, over the address in the settin
 move, changing `CONTROL_CENTER_HOST` or its port alone has no effect, but emptying the address
 still stops the reports.
 
+Boxes cannot reach each other through WireGuard. The network is a
+[star with the control center in the middle](https://github.com/elpyxyz/socks4myboxes/blob/main/docs/connectivity.md#the-network-at-a-glance),
+which passes nothing on between them.
+
 Once all your boxes have moved, the control center can close TCP port 7443 or 2222 again, until the
 next box joins that way.
 
@@ -138,7 +142,7 @@ do not replace it.
 ```sh
 sudo ./deploy/setup.sh        # once: installs WireGuard, nftables and what else is missing
 sudo ./deploy/wireguard.sh    # shows the box's public key, for the control center
-sudo ./deploy/wireguard.sh --address 10.77.0.2 --center-address 10.77.0.1 \
+sudo ./deploy/wireguard.sh --address 10.77.0.16 --center-address 10.77.0.1 \
     --center-key '<its public key>' --center-endpoint control.example.com:51820
 ```
 
