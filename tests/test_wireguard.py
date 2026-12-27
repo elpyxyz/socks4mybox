@@ -33,7 +33,7 @@ class ShortTunnel(Tunnel):
         return await asyncio.open_connection("127.0.0.1", self.port)
 
 
-class MovingTests(AgentTestCase):
+class MovingTestCase(AgentTestCase):
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.commands = []
@@ -58,6 +58,8 @@ class MovingTests(AgentTestCase):
         wireguard = WireGuard(self.folder / "shared")
         return Agent(self.proxy, str(self.keys), code, database, wireguard=wireguard)
 
+
+class MovingTests(MovingTestCase):
     async def test_everything_goes_through_wireguard_once_it_works(self):
         with self.assertLogs(agent.log, "INFO") as logs:
             joined = await self.join()
@@ -165,7 +167,7 @@ class MovingTests(AgentTestCase):
         self.assertNotIn("order", self.files())
         signed = self.center.authority.sign_order("box-1", WAY | {"action": "wireguard"})
         self.proxy.configure(self.proxy.settings.changed({"control_center_orders": "allow"}))
-        self.assertIn("does not know", await joined._carry_out(signed, joined._identity))
+        self.assertIn("does not know", await joined._carry_out(1, signed, joined._identity))
 
     async def test_somebody_else_at_the_other_end(self):
         other = await self.start_center("other")

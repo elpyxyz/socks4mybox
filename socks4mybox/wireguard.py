@@ -78,9 +78,18 @@ class Way:
 
 def _private_address(text: str) -> str:
     address = ipaddress.IPv4Address(text)
-    if not any(address in network for network in _PRIVATE):
+    if not is_private(text):
         raise ValueError(f"{address} cannot be in a WireGuard network")
     return str(address)
+
+
+def is_private(host: str) -> bool:
+    """Whether it is an address, not a name, that a WireGuard network can have."""
+    try:
+        address = ipaddress.IPv4Address(host)
+    except ValueError:
+        return False
+    return any(address in network for network in _PRIVATE)
 
 
 def check_key(text: str) -> str:

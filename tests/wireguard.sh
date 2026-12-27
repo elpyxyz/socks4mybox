@@ -2,20 +2,25 @@
 # Has a real box in Docker join and report to the test control center, which is in a
 # network of its own, through real WireGuard tunnels: first one that the box sets up by
 # itself after it has joined another way, then the one of deploy/wireguard.sh, which is
-# there before. Needs root, Docker, WireGuard and an .env; GitHub's checks run it.
+# there before. In between it runs commands on this machine, through deploy/machine-control.sh.
+# Needs root, Docker, WireGuard, systemd and an .env; GitHub's checks run it.
 set -eu
 
 cd "$(dirname "$0")/.."
 output=$(mktemp)
+orders=$(mktemp -u)
+mkfifo -m 600 "$orders"
+exec 3<>"$orders" # open for the whole test, so that nothing waits for the other end
 # AppArmor, as on Ubuntu 26.04, lets wg read keys from this folder only.
 center_key=/etc/wireguard/test-center.key
 inside() { ip netns exec center "$@"; }
 clean_up() {
     ip netns pids center | xargs -r kill
     ./deploy/wireguard.sh --remove
+    ./deploy/machine-control.sh off
     ip netns delete center
     [ -z "${server:-}" ] || kill "$server"
-    rm -f "$output" "$center_key"
+    rm -f "$output" "$orders" "$center_key"
 }
 
 ip netns add center
@@ -47,7 +52,7 @@ join() {
     [ -z "${center:-}" ] || { kill "$center" && wait "$center"; } || true
     : >"$output"
     # Not with inside, or $! would be the shell around it.
-    ip netns exec center python3 -m tests.control_center "$@" >"$output" &
+    ip netns exec center python3 -m tests.control_center "$@" >"$output" <"$orders" &
     center=$!
     for _ in $(seq 50); do
         [ -s "$output" ] && break
@@ -97,6 +102,67 @@ if [ "$(grep -c '^box-1 ' "$output")" != 2 ]; then
     exit 1
 fi
 docker compose start tunnel
+# It has just failed to report, so by itself it would wait up to two minutes.
+docker compose restart proxy
+wait_for_reports 3
+
+# The control center runs commands on this machine, once root has switched that on here.
+wait_for() {
+    # Longer than the minute between two reports.
+    for _ in $(seq 180); do
+        grep -q "$1" "$output" && return
+        sleep 0.5
+    done
+    docker compose logs proxy | tail -n 20
+    journalctl -u socks4mybox-machine -u socks4mybox-command | tail -n 40
+    grep '^box-1 ' "$output" | tail -n 3
+    echo "The control center did not get: $1"
+    exit 1
+}
+order() { echo "$1" >&3; }
+fingerprint=$(sed -n '1s/^s4mb2-\([0-9a-f]*\)-.*/\1/p' "$output")
+if ./deploy/machine-control.sh on box-1 "$(echo "$fingerprint" | tr 0-9a-f 1-9a-f0)"; then
+    echo "It took the fingerprint of another control center."
+    exit 1
+fi
+if ./deploy/machine-control.sh on box-2 "$fingerprint"; then
+    echo "It took the name of another box."
+    exit 1
+fi
+./deploy/machine-control.sh on box-1 "$fingerprint"
+wait_for '"machine": "allow"'
+# systemd must not replace $HOME, and the command has a network and all rights.
+order '{"action": "run_command", "command": "id -u; echo \"$HOME ${HOME}\"; ls /sys/class/net | grep to-center; exit 3"}'
+wait_for '"id": 1, "error": "", "exit": 3, "output": "0\\n/root /root\\nto-center\\n", "cut": false'
+# Stopping also ends what the command has started, even if that left it behind.
+order '{"action": "run_command", "command": "echo begun; setsid sleep 4321 & sleep 4322"}'
+until pgrep -f 'sleep 4322' >/dev/null; do sleep 0.2; done
+order '{"action": "stop_command"}'
+wait_for '"id": 2, "error": "It was stopped.", "exit": null, "output": "begun'
+if pgrep -f 'sleep 432[12]'; then
+    echo "The command left something running."
+    exit 1
+fi
+# A command may replace the containers that brought it here.
+order "$(printf '{"action": "run_command", "command": "cd %s && docker compose up -d --wait --force-recreate proxy tunnel 2>&1 && echo replaced"}' "$PWD")"
+wait_for '"id": 4, "error": "", "exit": 0, "output": ".*replaced'
+# If the service ends in the middle, so does the command, and the control center hears of it.
+order '{"action": "run_command", "command": "sleep 4323"}'
+until pgrep -f 'sleep 4323' >/dev/null; do sleep 0.2; done
+systemctl kill -s KILL socks4mybox-machine
+wait_for '"id": 5, "error": "The machine or its service was restarted'
+if pgrep -f 'sleep 4323'; then
+    echo "The command went on without the service."
+    exit 1
+fi
+journalctl -u socks4mybox-machine | grep "order 5 runs: 'sleep 4323'"
+if docker compose logs proxy | grep 4323; then
+    echo "The proxy's log shows a command."
+    exit 1
+fi
+./deploy/machine-control.sh off
+if [ -e /etc/systemd/system/socks4mybox-machine.service ]; then exit 1; fi
+
 # What comes out of the tunnel gets no further than its container.
 [ "$(docker compose exec -T tunnel cat /proc/sys/net/ipv4/ip_forward)" = 0 ]
 

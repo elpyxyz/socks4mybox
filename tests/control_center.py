@@ -7,6 +7,8 @@ website. To try it by hand, which prints a join code and then every report:
 
 It can also give the box a place in a WireGuard network, whose interface here is wg0. For
 that, add the public key of that and where the box finds it, such as 192.0.2.1:51820.
+
+Each line that you type is an order, such as {"action": "run_command", "command": "id"}.
 """
 
 import asyncio
@@ -20,10 +22,15 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 DAY = 24 * 60 * 60
+# How long it holds back the answer to a box that asks for orders, if there are none.
+HOLD_SECONDS = 25
+# How long a second request of the same box waits for the first, before it is refused.
+BUSY_SECONDS = 2
 # The one box in the WireGuard network, and the control center there.
 WAY = {"address": "10.77.0.16", "center_address": "10.77.0.1", "center_port": 7443}
 
@@ -124,6 +131,14 @@ def sign(path, order):
     )
 
 
+async def holds(condition, seconds):
+    """Wait until it does, but not longer than that. Return whether it does."""
+    until = time.monotonic() + seconds
+    while not condition() and time.monotonic() < until:
+        await asyncio.sleep(0.02)
+    return bool(condition())
+
+
 class ControlCenter:
     def __init__(self, folder, host="127.0.0.1"):
         self.authority = Authority(folder)
@@ -133,6 +148,8 @@ class ControlCenter:
         self.reports = []  # (box, report)
         self.asked = []  # every path
         self.orders = []  # for the next box that asks
+        self.hold_seconds = 0
+        self._busy = set()  # boxes with a request that has no answer yet
         # Into the WireGuard network: the values that depend on the server, or None if there
         # is no such network, or {} if the box is in it already.
         self.way = None
@@ -176,10 +193,26 @@ class ControlCenter:
                 self.moved.add(box)
             if box in self.moved and not inside:
                 box = "elsewhere"
-            status, answer = self._answer(method, path, box, body)
+            status, answer = await self._answer_in_turn(method, path, box, body, reader)
             writer.write(f"HTTP/1.0 {status} -\r\n\r\n{answer}".encode())
             await writer.drain()
         writer.close()
+
+    async def _answer_in_turn(self, method, path, box, body, reader):
+        """One request of a box at a time, like the real one."""
+        if not box:
+            return self._answer(method, path, box, body)
+        if not await holds(lambda: box not in self._busy, BUSY_SECONDS):
+            return 429, ""
+        self._busy.add(box)
+        try:
+            if path == "/v1/orders":
+                await holds(lambda: self.orders or reader.at_eof(), self.hold_seconds)
+            if reader.at_eof():
+                raise ConnectionResetError  # so it takes no orders that would be lost
+            return self._answer(method, path, box, body)
+        finally:
+            self._busy.discard(box)
 
     def _answer(self, method, path, box, body):
         data = json.loads(body or b"{}")
@@ -243,14 +276,22 @@ class WireGuardCenter(ControlCenter):
         subprocess.run(command, check=True)
 
 
+def read_orders(center):
+    for number, line in enumerate(sys.stdin, 1):
+        center.orders.append(center.order(number, **json.loads(line)))
+
+
 async def main(host, port, key=None, endpoint=None):
     with tempfile.TemporaryDirectory() as folder:
         center = (WireGuardCenter if key else ControlCenter)(folder, host)
         if key:
             center.way = {"center_key": key, "center_endpoint": endpoint}
             center.way["center_port"] = int(port)
+        center.hold_seconds = HOLD_SECONDS
         await center.start("0.0.0.0" if key else host, int(port))
         print(center.add_box("box-1"), flush=True)
+        # A thread, as it cannot be interrupted while it waits for a line.
+        threading.Thread(target=read_orders, args=(center,), daemon=True).start()
         shown = 0
         while True:
             await asyncio.sleep(0.2)
