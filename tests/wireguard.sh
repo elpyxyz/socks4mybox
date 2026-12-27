@@ -102,10 +102,14 @@ if [ "$(grep -c '^box-1 ' "$output")" != 2 ]; then
     exit 1
 fi
 docker compose start tunnel
+# It has just failed to report, so by itself it would wait up to two minutes.
+docker compose restart proxy
+wait_for_reports 3
 
 # The control center runs commands on this machine, once root has switched that on here.
 wait_for() {
-    for _ in $(seq 120); do
+    # Longer than the minute between two reports.
+    for _ in $(seq 180); do
         grep -q "$1" "$output" && return
         sleep 0.5
     done
