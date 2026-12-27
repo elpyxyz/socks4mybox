@@ -53,8 +53,10 @@ Tests whose tools are missing are skipped:
 | Control center | the `openssl` command |
 | Install script and automatic updates | `git` |
 
-Two more need Docker:
+Three more need Docker:
 
+- `./tests/setup.sh debian:13` runs `deploy/setup.sh` on a fresh system, in a container. Name any
+  other image to try that.
 - `./tests/update.sh` updates and rolls back real installations, next to one that you
   already have.
 - `sudo ./tests/wireguard.sh` has a box join a control center, and move into WireGuard. **Run it

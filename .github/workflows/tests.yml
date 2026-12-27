@@ -54,9 +54,27 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y wireguard-tools nftables
+      - name: Set up this machine as if it had no Docker, with the real systemd
+        run: |
+          sudo systemctl disable --now docker.service docker.socket
+          sudo apt-get remove -y 'docker*' containerd.io
+          if command -v docker; then exit 1; fi
+          sudo ./deploy/setup.sh
+          systemctl is-enabled docker
       - run: sed 's/^UI_PASSWORD=/&not-used-by-this-test/' .env.example >.env
       - run: sudo ./tests/wireguard.sh
+
+  setup:
+    name: A fresh ${{ matrix.system }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["debian:13", "ubuntu:24.04", "fedora:43", "almalinux:9"]
+    steps:
+      - uses: actions/checkout@v7
+      - run: ./tests/setup.sh ${{ matrix.system }}
 
   update:
     name: Update and roll back

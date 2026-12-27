@@ -27,6 +27,9 @@ Then start it in one of two ways:
 | **Web UI** | yes | no |
 | **Runs** | in the background | until you press Ctrl+C |
 
+On a fresh Linux machine, `sudo ./deploy/setup.sh` first installs Docker and
+[what else is missing](docs/docker.md#a-fresh-machine).
+
 The proxy is now at `127.0.0.1:1080`, with no login. Try it:
 
 ```sh

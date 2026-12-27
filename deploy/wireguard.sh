@@ -65,9 +65,9 @@ done
 
 [ "$(id -u)" = 0 ] || fail "run it with sudo"
 command -v wg-quick >/dev/null ||
-    fail "WireGuard is not installed. On Debian and Ubuntu: apt install wireguard-tools"
+    fail "WireGuard is not installed. Run this first: sudo ./deploy/setup.sh"
 [ "$remove" ] || command -v nft >/dev/null ||
-    fail "nftables is not installed. On Debian and Ubuntu: apt install nftables"
+    fail "nftables is not installed. Run this first: sudo ./deploy/setup.sh"
 
 if [ "$remove" ]; then
     stop
