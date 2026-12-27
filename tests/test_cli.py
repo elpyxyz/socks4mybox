@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from socks4mybox.__main__ import PASSWORD_VARIABLE, parse_args
+from socks4mybox.options import PASSWORD_VARIABLE, parse_args
 from socks4mybox.users import load_users
 
 
@@ -123,7 +123,7 @@ class ArgumentTests(unittest.TestCase):
             args = parse_args([*web_ui, "--anonymous", "never"])
             self.assertEqual(args.settings.anonymous, "never")
         # Whoever starts it with users by hand wants them to log in.
-        with mock.patch("socks4mybox.__main__.load_users", return_value={"a": "b"}):
+        with mock.patch("socks4mybox.options.load_users", return_value={"a": "b"}):
             args = parse_args(["--users-file", "x"])
         self.assertEqual(args.settings.anonymous, "never")
 
@@ -136,7 +136,7 @@ class ArgumentTests(unittest.TestCase):
         self.assert_rejected("--gssapi-keytab", "/nonexistent/socks.keytab")
 
     def test_gssapi_counts_as_a_login(self):
-        with mock.patch("socks4mybox.__main__.GssapiLogin") as login:
+        with mock.patch("socks4mybox.options.GssapiLogin") as login:
             args = parse_args(
                 ["--host", "0.0.0.0", "--gssapi-keytab", "k", "--gssapi-principal", "a@R"]
             )

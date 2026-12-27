@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from socks4mybox import agent, identity
+from socks4mybox import agent, center, identity
 from socks4mybox.agent import Agent
 from socks4mybox.database import Database, day_of
 from socks4mybox.logs import PRIVATE, LogBook
@@ -205,7 +205,7 @@ class AgentTests(AgentTestCase):
         joined = await self.join()
         self.proxy._add(Event("failed", "192.0.2.1", target="a"))
         self.center.removed.add("box-1")
-        with self.assertRaises(agent.Refused):
+        with self.assertRaises(center.Refused):
             await joined._report(self.address)
         self.center.removed.clear()
         self.proxy._add(Event("failed", "192.0.2.1", target="b"))
@@ -290,7 +290,7 @@ class AgentTests(AgentTestCase):
         code = self.center.add_box("box-1")
         await self.agent(code)._report(self.address)
         shutil.rmtree(self.keys)  # a second box, with the same image and code
-        with self.assertRaisesRegex(agent.Refused, "refused /v1/join with status 403"):
+        with self.assertRaisesRegex(center.Refused, "refused /v1/join with status 403"):
             await self.agent(code)._report(self.address)
 
     async def test_whoever_is_in_between_cannot_use_the_code(self):
@@ -384,8 +384,8 @@ class AgentTests(AgentTestCase):
 
     async def test_reports_need_a_certificate(self):
         tls = identity.trusting(self.center.authority.pem)
-        with self.assertRaisesRegex(agent.Refused, "401"):
-            await agent._ask(self.address, tls, "POST", "/v1/report", {})
+        with self.assertRaisesRegex(center.Refused, "401"):
+            await center.ask(self.address, tls, "POST", "/v1/report", {})
         self.assertEqual(self.center.reports, [])
 
     async def test_a_certificate_from_another_authority_is_refused(self):
@@ -396,14 +396,14 @@ class AgentTests(AgentTestCase):
         box.write_text(
             key.private + other.sign(key.request, "box-1", "extendedKeyUsage=clientAuth\n")
         )
-        with self.assertRaisesRegex(agent.Refused, "hung up"):
+        with self.assertRaisesRegex(center.Refused, "hung up"):
             await self.agent()._report(self.address)
         self.assertEqual(len(self.center.reports), 1)
 
     async def test_a_removed_box_is_refused(self):
         joined = await self.join()
         self.center.removed.add("box-1")
-        with self.assertRaisesRegex(agent.Refused, "403"):
+        with self.assertRaisesRegex(center.Refused, "403"):
             await joined._report(self.address)
 
     async def test_a_certificate_is_renewed_in_time_with_a_new_key(self):
@@ -482,7 +482,7 @@ class AgentTests(AgentTestCase):
         errors = [
             OSError("no route"), TimeoutError(), IdentityError("bad"), RuntimeError("bug"),
         ]  # fmt: skip
-        real = agent._ask
+        real = center.ask
 
         async def ask(*arguments):
             if errors:
@@ -490,7 +490,7 @@ class AgentTests(AgentTestCase):
             return await real(*arguments)
 
         with (
-            mock.patch.object(agent, "_ask", ask),
+            mock.patch.object(center, "ask", ask),
             mock.patch.object(agent, "REPORT_SECONDS", 0.001),
             self.assertLogs(agent.log, "DEBUG") as logs,
         ):
@@ -502,7 +502,7 @@ class AgentTests(AgentTestCase):
     async def test_answers_that_make_no_sense(self):
         tls = identity.trusting_nobody_yet()
         for answer in ("SSH-2.0\r\n\r\n", "", "HTTP/1.0 302 -\r\nLocation: /\r\n\r\n",
-                       "HTTP/1.0 200 -\r\n\r\n" + "x" * agent.MAX_ANSWER):  # fmt: skip
+                       "HTTP/1.0 200 -\r\n\r\n" + "x" * center.MAX_ANSWER):  # fmt: skip
 
             async def serve(reader, writer):
                 await reader.readuntil(b"\r\n\r\n")
@@ -514,11 +514,11 @@ class AgentTests(AgentTestCase):
             server = await asyncio.start_server(serve, "127.0.0.1", 0, ssl=context)
             self.addCleanup(server.close)
             address = server.sockets[0].getsockname()[:2]
-            with self.subTest(answer[:20]), self.assertRaises(agent.Refused):
-                await agent._ask(address, tls, "GET", "/v1/ca")
+            with self.subTest(answer[:20]), self.assertRaises(center.Refused):
+                await center.ask(address, tls, "GET", "/v1/ca")
         for body in ("", "[]", "{}", '{"certificate": 1}', "[" * 60000):
-            with self.subTest(body[:20]), self.assertRaises(agent.Refused):
-                agent._certificate(body.encode())
+            with self.subTest(body[:20]), self.assertRaises(center.Refused):
+                center.certificate_in(body.encode())
 
 
 class JoinCodeTests(unittest.TestCase):

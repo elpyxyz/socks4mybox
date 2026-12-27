@@ -20,6 +20,7 @@ With plain Python there is only the proxy.
 
 | In `socks4mybox/` | |
 | --- | --- |
+| `__main__.py`, `options.py` | starting and stopping, and the command line's options |
 | `server.py`, `protocol.py` | the SOCKS5 server and its messages |
 | `streams.py`, `records.py` | connecting and copying, and what is counted on the way |
 | `udp.py`, `udp_ports.py` | UDP |
@@ -32,7 +33,7 @@ With plain Python there is only the proxy.
 | `export.py`, `public_address.py` | what else the web UI needs |
 | `logs.py` | what the logs page shows |
 | `restart.py` | changes that need a restart, which `deploy/apply-settings.sh` makes in the helper |
-| `agent.py`, `identity.py`, `orders.py` | the [control center](control-center.md): reports, keys, and what it may change |
+| `agent.py`, `center.py`, `identity.py`, `orders.py` | the [control center](control-center.md): reports, requests, keys, and what it may change |
 
 ## Tests
 
