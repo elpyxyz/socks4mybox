@@ -56,7 +56,7 @@ Change them on the web UI's settings page, or in `.env`, then run `./deploy/run.
 | `ANONYMOUS` * | `local` | who needs no login: `local` is programs on this machine while `SOCKS_BIND` is `127.0.0.1`, `anyone` is every machine, `never` is nobody |
 | `PRIVATE_NETWORK` * | `block` | `allow` lets programs reach this machine and its network too |
 | `BLOCK_NETWORKS` * | none | more addresses programs cannot reach, separated by commas |
-| `CONTROL_CENTER_HOST`, `CONTROL_CENTER_PORT` * | none, `443` | the IP address or domain, and the port, of the [control center](control-center.md) this proxy reports to; it listens on `7443`, so set that |
+| `CONTROL_CENTER_HOST`, `CONTROL_CENTER_PORT` * | none, `443` | the IP address or domain, and the port, of the [control center](control-center.md) this proxy reports to; it listens on `7443`, so set that. Once this proxy [reports through WireGuard](control-center.md#only-through-wireguard-once-it-has-joined), another address counts only with a new join code |
 | `CONTROL_CENTER_REPORT` * | `all` | what it is sent: `all`, or `totals` without names, addresses and sites |
 | `CONTROL_CENTER_ORDERS` * | `refuse` | `allow` lets the control center [change users and end connections](control-center.md#let-the-control-center-change-things) here |
 | `CONTROL_CENTER_JOIN_CODE` | none | the code from the control center that lets this proxy join, once |
@@ -199,6 +199,9 @@ If the new version starts but does not work for you:
 This also ends all open connections. It goes back one update, not more, and only one made
 with `update.sh`. It needs no internet, unless you removed the old images, for example
 with `docker image prune -a`. `update.sh` then gets the newest version again.
+
+If this proxy reports to a control center through WireGuard, a version from before December 27, 2026
+[cannot report any more](control-center.md#only-through-wireguard-once-it-has-joined).
 
 Users, settings and traffic stay as they are now, with one exception: if the update
 changed the format of the database, the old version cannot read it. The script then brings
