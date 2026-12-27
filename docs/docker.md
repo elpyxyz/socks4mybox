@@ -9,7 +9,25 @@ the web UI, and shows it. Open <http://localhost:8088> and log in with it. The p
 starts again by itself after a reboot. Run the script again after changing `.env`: it
 keeps your settings, users and data. To get a newer version, see [Update](#update).
 
-It also starts a small helper container, so that the web UI can
+## A fresh machine
+
+```sh
+sudo ./deploy/setup.sh
+```
+
+Run this once before `install.sh` if Docker is not there yet, or if the machine will join a
+[control center](control-center.md). It installs only what is missing: `git`, `curl`, the WireGuard
+tools, nftables and Docker with Compose. Then it checks whether the machine can do WireGuard.
+
+- It works on **Debian, Ubuntu, Fedora, RHEL** and systems made from them.
+- Docker comes from Docker's own packages, and only if their key is the one written in the script.
+- **A Docker that is there already stays as it is.** If it is too old or has no Compose, the script
+  says so and changes nothing.
+- It opens no port, and gives no user the right to use Docker, because that is as good as root.
+
+## What install.sh starts
+
+Besides the proxy and the web UI, it starts a small helper container, so that the web UI can
 [change what needs a restart](#change-settings-from-the-web-ui), and a tunnel container, which does
 nothing until this machine joins a [control center](control-center.md).
 
@@ -32,6 +50,7 @@ On a phone, the dashboard is split into tabs. A login lasts 12 hours.
 
 | Script in `deploy/` | What it does |
 | --- | --- |
+| `setup.sh` | installs what [a fresh machine](#a-fresh-machine) is missing, such as Docker and WireGuard |
 | `install.sh` | sets everything up: runs `git pull`, builds and starts |
 | `update.sh` | gets the newest version, and goes back by itself if that does not start |
 | `auto-update.sh` | installs new releases [by itself](#update-by-itself), every night |

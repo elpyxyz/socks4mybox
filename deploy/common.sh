@@ -15,7 +15,8 @@ matches() {
 
 need_docker() {
     command -v docker >/dev/null ||
-        fail "Docker is not installed. See https://docs.docker.com/engine/install/"
+        fail "Docker is not installed. On Linux, this installs it: sudo ./deploy/setup.sh
+Elsewhere, see https://docs.docker.com/engine/install/"
     docker compose version >/dev/null 2>&1 ||
         fail "Docker Compose is missing. See https://docs.docker.com/compose/install/"
     docker info >/dev/null 2>&1 ||
