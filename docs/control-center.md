@@ -194,7 +194,7 @@ To send **only totals**, choose that on the settings page, or set
 `CONTROL_CENTER_REPORT=totals` in `.env`. The control center then gets only the first three
 lines below: nothing about any one user. It keeps what it already has, so delete that there.
 If you choose `all` again, what happened in between is not sent, except the traffic of each
-user by day.
+user by day. The preview of the logs then shows when something was logged, but not the text.
 
 ```json
 {

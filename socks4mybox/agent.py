@@ -72,6 +72,8 @@ class Agent:
         proxy.on_event = self._keep
         self._database = database
         self._logs = logs or LogBook()
+        # An entry stays private, also after a restart or once everything is sent again.
+        self._logs.all_private = lambda: self._totals_only
         self._keys = KeyFolder(keys)
         self._join_code = join_code
         self._new_key: NewKey | None = None

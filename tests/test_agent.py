@@ -160,6 +160,26 @@ class AgentTests(AgentTestCase):
         self.assertEqual((sent[-1]["event"], sent[-1]["message"]), ("Login refused", PRIVATE))
         self.assertIn("hunter2", logs.entries()[-1].message)
 
+    async def test_logs_from_when_only_totals_were_sent_stay_private(self):
+        logs = LogBook()
+        logger = logging.Logger("socks4mybox.server")
+        logger.addHandler(logs)
+        everything = Settings(control_center_host="127.0.0.1")
+        self.proxy.configure(everything.changed({"control_center_report": "totals"}))
+        Agent(self.proxy, str(self.keys), logs=logs)
+        logger.info("connected to 'during.example'", extra={"user": "alice"})
+        self.proxy.configure(everything)
+        # As after a restart.
+        restored = LogBook()
+        restored.restore(logs.entries())
+        reporting = Agent(self.proxy, str(self.keys), logs=restored)
+        logger.removeHandler(logs)
+        logger.addHandler(restored)
+        logger.info("connected to 'after.example'", extra={"user": "alice"})
+        during, after = (await reporting.report())["logs"]
+        self.assertEqual((during["user"], during["message"]), (None, PRIVATE))
+        self.assertEqual((after["user"], after["message"]), ("alice", "connected to 'after.example'"))
+
     async def test_the_logs_name_the_user(self):
         logs = LogBook()
         logger = logging.getLogger("socks4mybox.server")

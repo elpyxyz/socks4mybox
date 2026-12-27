@@ -90,6 +90,13 @@ async def _run(
             restarts=RestartRequests(os.path.dirname(args.database)) if docker else None,
             logs=logs,
         )
+    agent = None
+    if args.control_center_keys:
+        # Before the first client too, as this decides what the logs keep private.
+        code = os.environ.get(JOIN_CODE_VARIABLE, "")
+        orders = Orders(server, control.accounts if control else None)
+        agent = Agent(server, args.control_center_keys, code, database, orders, logs)
+
     await server.start()
     for address in server.addresses:
         logging.info("listening on %s port %d", *address[:2], extra=STARTED)
@@ -98,11 +105,7 @@ async def _run(
         await control.start(args.control_socket, args.control_socket_mode)
         logging.info("web UI API on %s", args.control_socket, extra=STARTED)
 
-    agent = None
-    if args.control_center_keys:
-        code = os.environ.get(JOIN_CODE_VARIABLE, "")
-        orders = Orders(server, control.accounts if control else None)
-        agent = Agent(server, args.control_center_keys, code, database, orders, logs)
+    if agent:
         reporting = asyncio.create_task(agent.run())
 
     stop = asyncio.Event()

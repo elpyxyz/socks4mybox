@@ -9,7 +9,7 @@ it is about, if any. Code that logs can name both, with
 import dataclasses
 import logging
 from collections import defaultdict, deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 # Of each event, so that one that happens all the time does not push out the others.
@@ -53,6 +53,8 @@ class LogBook(logging.Handler):
         self._by_event: defaultdict[str, deque[LogEntry]] = defaultdict(
             lambda: deque(maxlen=KEPT_PER_EVENT)
         )
+        # Whether everything is private at the moment. The agent replaces it.
+        self.all_private: Callable[[], bool] = lambda: False
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -74,7 +76,7 @@ class LogBook(logging.Handler):
                 None if user is None else _clean(user),
                 record.created,
                 _clean(message),
-                getattr(record, "private", False),
+                getattr(record, "private", False) or self.all_private(),
             )
         )
 
