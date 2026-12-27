@@ -33,7 +33,7 @@ export function UserPage({ name, followed, dialogs }: Props) {
     [state.events, name],
   );
   const known = listed || !!usage || connections.length > 0;
-  const days = useDays(name, usage);
+  const { days, problem } = useDays(name, usage);
 
   // Go on from the page's heading, not from where the link was.
   const heading = useRef<HTMLHeadingElement>(null);
@@ -81,7 +81,7 @@ export function UserPage({ name, followed, dialogs }: Props) {
             <Activity events={events} today={Math.floor(now / 60) * 60} />
           </Tray>
           <Tray className={SIDE}>
-            <Totals usage={usage} all={state.usage} days={days} />
+            <Totals usage={usage} all={state.usage} days={days} problem={problem} />
             <Addresses connections={connections} events={events} now={now} />
           </Tray>
         </Columns>

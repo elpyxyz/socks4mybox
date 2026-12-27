@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
-import { post } from "../api";
+import { explain, isLoggedOut, post } from "../api";
 import type { Day, Usage } from "../types";
 
 const NO_DAYS: Day[] = [];
+const RETRY = 10_000;
 
 /** All days of the last year on which the user had traffic. Asks for them again when
-    `usage` has changed. */
-export function useDays(name: string, usage: Usage | undefined): Day[] {
+    `usage` has changed. `problem` says why they are missing or old, or is "". */
+export function useDays(name: string, usage: Usage | undefined) {
   const [days, setDays] = useState(NO_DAYS);
+  const [problem, setProblem] = useState("");
   const totals = JSON.stringify(usage);
   useEffect(() => {
     if (!totals) return;
@@ -16,10 +18,14 @@ export function useDays(name: string, usage: Usage | undefined): Day[] {
     async function load() {
       try {
         const answer = await post<{ days: Day[] }>("users/days", { name });
-        if (!outdated) setDays(answer.days);
-      } catch {
+        if (outdated) return;
+        setDays(answer.days);
+        setProblem("");
+      } catch (error) {
+        if (outdated) return;
         // If the login has ended, asking for the state says so.
-        if (!outdated) timer = setTimeout(load, 1000);
+        if (!isLoggedOut(error)) setProblem(explain(error));
+        timer = setTimeout(load, RETRY);
       }
     }
     void load();
@@ -28,5 +34,5 @@ export function useDays(name: string, usage: Usage | undefined): Day[] {
       clearTimeout(timer);
     };
   }, [name, totals]);
-  return days;
+  return { days, problem };
 }

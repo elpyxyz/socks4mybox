@@ -9,6 +9,8 @@ let loggedIn: boolean;
 let down: boolean;
 let users: string[];
 let connections: Connection[];
+let usage: ProxyState["usage"];
+let daysError: string;
 let posted: { path: string; type: string | null; body: unknown }[];
 
 const SITE_MAP = readFileSync("public/sitemap.xml", "utf8");
@@ -30,7 +32,7 @@ const state = (): ProxyState => ({
   connections,
   events: [],
   days: [],
-  usage: {},
+  usage,
 });
 
 const settings = {
@@ -103,7 +105,7 @@ async function fakeProxy(address: string, options: RequestInit = {}) {
       users = users.filter((name) => name !== body.name);
       return answer(200, {});
     case "users/days":
-      return answer(200, { days: [] });
+      return daysError ? answer(500, { error: daysError }) : answer(200, { days: [] });
     default:
       return answer(200, {});
   }
@@ -114,6 +116,8 @@ beforeEach(() => {
   down = false;
   users = ["alice"];
   connections = [];
+  usage = {};
+  daysError = "";
   posted = [];
   location.hash = "";
   vi.stubGlobal("fetch", vi.fn(fakeProxy));
@@ -208,6 +212,14 @@ test("following a link to a user and going elsewhere", async () => {
   expect(screen.queryByText("Used from")).toBeNull();
   press("Settings");
   await screen.findByLabelText("Connections per user");
+});
+
+test("a user's page says so if their days cannot be read", async () => {
+  usage = { alice: { opened: 1, sent: 2, received: 3 } };
+  daysError = "The database could not be read (disk I/O error).";
+  await open("#user/alice");
+  await screen.findByText(/days could not be read.*disk I\/O error/);
+  expect(screen.getAllByText("Unknown")).toHaveLength(2);
 });
 
 test("a name is shown as text, whatever is in it", async () => {

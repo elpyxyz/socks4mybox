@@ -333,8 +333,7 @@ class ControlServer:
             case "POST", "/api/users/remove":
                 await self.remove_user(_text(data, "name"))
             case "POST", "/api/users/days":
-                name = _text(data, "name")
-                days = await asyncio.to_thread(self._database.user_days, name)
+                days = await self._user_days(_text(data, "name"))
                 return HTTPStatus.OK, {"days": days}, []
             case "POST", "/api/connections/close":
                 connection_id = data.get("id")
@@ -425,6 +424,16 @@ class ControlServer:
             "local": self._proxy.local,
             "restart": self._restarts.state() if self._restarts else None,
         }
+
+    async def _user_days(self, name: str) -> list[dict]:
+        try:
+            return await asyncio.to_thread(self._database.user_days, name)
+        except sqlite3.Error as error:
+            log.error("cannot read the days of %r: %s", name, error)
+            raise HTTPError(
+                HTTPStatus.INTERNAL_SERVER_ERROR,
+                f"The database could not be read ({error}).",
+            ) from error
 
     async def _export(self, what: str) -> bytes:
         # One at a time, as each takes up memory.

@@ -413,6 +413,18 @@ class ControlTests(ControlTestCase):
                 self.assertEqual((status, answer), (200, {"days": days}))
         self.assertEqual((await self.call("users/days", {}))[0], 400)
 
+    async def test_the_days_of_one_user_cannot_be_read(self):
+        await self.log_in()
+        error = sqlite3.OperationalError("disk I/O error")
+        with (
+            mock.patch.object(self.database, "user_days", side_effect=error),
+            self.assertLogs("socks4mybox.control", "ERROR") as logged,
+        ):
+            status, _, answer = await self.call("users/days", {"name": "alice"})
+        self.assertEqual(status, 500)
+        self.assertIn("could not be read (disk I/O error)", answer["error"])
+        self.assertNotIn("Traceback", "".join(logged.output))
+
     async def test_traffic_is_kept_until_it_can_be_saved(self):
         await self.open_connection(await self.start_echo())
         self.database._db.execute("PRAGMA query_only = ON")
