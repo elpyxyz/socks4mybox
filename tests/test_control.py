@@ -477,6 +477,15 @@ class ControlTests(ControlTestCase):
         await self.control.save()
         self.assertEqual(self.database.usage()["alice"]["opened"], 1)
 
+    async def test_saving_twice_at_once(self):
+        # As when somebody downloads a file while the regular saving is under way.
+        self.control._logs.handle(
+            logging.makeLogRecord({"msg": "listening", "levelno": logging.INFO})
+        )
+        with self.assertNoLogs("socks4mybox.recorder", "ERROR"):
+            await asyncio.gather(self.control.save(), self.control.save())
+        self.assertEqual([entry.message for entry in self.database.logs()], ["listening"])
+
     async def test_saving_goes_on_after_the_totals_could_not_be_read(self):
         broken = mock.patch.object(
             self.database, "usage", side_effect=sqlite3.OperationalError("disk I/O error")

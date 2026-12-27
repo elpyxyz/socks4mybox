@@ -8,7 +8,7 @@ The settings themselves are not on the list, so it cannot allow itself more.
 
 import logging
 
-from .accounts import Accounts
+from .accounts import USERS_CHANGED, Accounts
 from .passwords import check_hash
 from .server import Socks5Server
 from .users import check_name
@@ -56,14 +56,10 @@ class Orders:
                 replace = action == "change_password"
                 await self._users().save(name, hashed=hashed, replace=replace)
                 done = "changed the password of" if replace else "added"
-                log.info(
-                    "control center: %s user %r", done, name, extra={"event": "Users changed"}
-                )
+                log.info("control center: %s user %r", done, name, extra=USERS_CHANGED)
             case {"action": "remove_user", "user": str(name)}:
                 await self._users().remove(name)
-                log.info(
-                    "control center: removed user %r", name, extra={"event": "Users changed"}
-                )
+                log.info("control center: removed user %r", name, extra=USERS_CHANGED)
             case _:
                 raise ValueError("This box does not know that action. It may need an update.")
 

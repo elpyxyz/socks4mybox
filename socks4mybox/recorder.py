@@ -35,6 +35,7 @@ class Recorder:
         self.days = database.days()
         self.usage = database.usage()
         self._totals_outdated = False
+        self._saving = asyncio.Lock()
         # Bytes [sent, received] in each of the last seconds, oldest first.
         self.history = deque([[0, 0]] * HISTORY_SECONDS, maxlen=HISTORY_SECONDS)
         self._sampler: asyncio.Task | None = None
@@ -64,8 +65,10 @@ class Recorder:
 
     async def save(self) -> None:
         """Save logs, events and traffic. If that fails, the next call tries again."""
-        await self._save_logs()
-        await self._save_activity()
+        # One at a time, or a download could save the same logs as the regular saving.
+        async with self._saving:
+            await self._save_logs()
+            await self._save_activity()
 
     async def _save_logs(self) -> None:
         entries = self._logs.entries(after=self._saved_log)

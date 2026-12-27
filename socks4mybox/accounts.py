@@ -8,6 +8,8 @@ from .passwords import Secret
 from .server import Socks5Server
 from .web import HTTPError, store
 
+USERS_CHANGED = {"event": "Users changed"}  # on the logs page; see logs.py
+
 
 class Accounts:
     """The users in the database and in the running proxy, always the same ones.
