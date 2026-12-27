@@ -43,7 +43,10 @@ export interface LogEntry {
   severity: "info" | "warning" | "error";
   /** What kind of thing happened, in a few words. */
   event: string;
+  /** The user of the proxy it is about, if any. */
+  user: string | null;
   time: number;
+  /** Empty if it is missing. */
   message: string;
 }
 

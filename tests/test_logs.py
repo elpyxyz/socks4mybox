@@ -38,10 +38,10 @@ class LogBookTests(unittest.TestCase):
 
     def test_long_and_broken_text(self):
         self.log.info("x" * 10_000)
-        self.log.info("a\udcffb")
+        self.log.info("a\udcffb", extra={"user": "\udcff"})
         long, broken = self.book.entries()
         self.assertEqual(len(long.message), MAX_MESSAGE + 1)
-        self.assertEqual(broken.message, "a?b")
+        self.assertEqual((broken.user, broken.message), ("?", "a?b"))
 
     def test_a_frequent_event_does_not_push_out_a_rare_one(self):
         self.log.error("rare", extra={"event": "Rare"})
@@ -52,7 +52,7 @@ class LogBookTests(unittest.TestCase):
 
     def test_what_was_saved_comes_before_what_is_new(self):
         self.log.info("new")
-        saved = [LogEntry(7, "info", "Proxy", 1.0, "old")]
+        saved = [LogEntry(7, "info", "Proxy", None, 1.0, "old")]
         self.book.restore(saved)
         self.log.info("newer")
         self.assertEqual(
@@ -63,6 +63,10 @@ class LogBookTests(unittest.TestCase):
 
     def test_the_preview_is_short_and_keeps_private_details_back(self):
         self.log.info("first")
-        self.log.info("login failed for 'hunter2'", extra={"private": True})
-        self.log.info("last")
-        self.assertEqual([e.message for e in self.book.preview(2)], [PRIVATE, "last"])
+        self.log.info("login failed for 'hunter2'", extra={"user": "hunter2", "private": True})
+        self.log.info("last", extra={"user": "alice"})
+        self.assertEqual(
+            [(e.user, e.message) for e in self.book.preview(2)],
+            [(None, PRIVATE), ("alice", "last")],
+        )
+        self.assertEqual([e.user for e in self.book.entries()], [None, "hunter2", "alice"])
