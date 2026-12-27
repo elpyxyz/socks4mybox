@@ -216,8 +216,8 @@ user by day.
   ],
   "dropped": 0,
   "logs": [
-    {"severity": "warning", "event": "Login refused", "time": 1798223490.2,
-     "message": "192.0.2.7:50310: login failed for 'alice': wrong login"}
+    {"severity": "warning", "event": "Login refused", "user": "alice",
+     "time": 1798223490.2, "message": "192.0.2.7:50310: login failed for 'alice': wrong login"}
   ],
   "traffic": [
     {"day": "2026-12-25", "user": "alice", "opened": 300, "sent": 900000, "received": 70000000}
@@ -238,7 +238,7 @@ user by day.
 | `connections` | the ones open now, all of them |
 | `events` | what ended since the last report, oldest first: `closed` connections, `failed` requests and refused `login`s |
 | `dropped` | how many events were lost since `started`, see below |
-| `logs` | the latest 20 log entries, oldest first; `severity` is `info`, `warning` or `error`. Boxes before this was added do not send it |
+| `logs` | the latest 20 log entries, oldest first; `severity` is `info`, `warning` or `error`. `user` is who the entry is about, or `null`. Older boxes do not send `user`, or no `logs` at all |
 | `traffic` | totals by day (UTC) and user |
 
 `user` is `null` for programs that did not log in, and for refused logins with a name that
@@ -253,6 +253,7 @@ no user has.
   Python has no database, so there it is empty.
 - `logs` is a preview, which replaces the one before. The box's own web UI has more of them.
   `message` can hold text from strangers, such as the name of a host: show it as text only.
+  It is empty if an entry has none.
 - A report has at most 2000 events. If more wait, the next report follows at once.
 - While it cannot reach the control center, a box keeps the latest 10,000 events, and counts
   the others in `dropped`. When the proxy stops, it tries once to send the rest. What cannot

@@ -200,13 +200,12 @@ class Socks5Server:
         del self._users[name.encode()]
         self._disconnect_user(name)
 
-    def disconnect(self, connection_id: int) -> bool:
-        """End one connection; return whether it was still open."""
+    def disconnect(self, connection_id: int) -> Connection | None:
+        """End one connection and return it, if it was still open."""
         connection = self.connections.get(connection_id)
-        if connection is None:
-            return False
-        connection.task.cancel()
-        return True
+        if connection is not None:
+            connection.task.cancel()
+        return connection
 
     def _disconnect_user(self, name: str | None) -> None:
         for connection in self.connections.values():
@@ -312,7 +311,12 @@ class Socks5Server:
                     f"too many connections open, by {owner!r} or by all users",
                 ) from None
         except RequestError as error:
-            log.info("%s: request failed: %s", peer, error, extra=REQUEST_FAILED)
+            log.info(
+                "%s: request failed: %s",
+                peer,
+                error,
+                extra=REQUEST_FAILED | {"user": username},
+            )
             reason = error.reason.name.replace("_", " ").lower()
             self._add(Event("failed", peer, username, target, reason))
             writer.write(protocol.encode_reply(error.reply))
@@ -345,7 +349,13 @@ class Socks5Server:
             )
             with self._track(connection):
                 # %r keeps control characters in a client-supplied name out of the log.
-                log.info("%s: connected to %r port %d", peer, host, port, extra=OPENED)
+                log.info(
+                    "%s: connected to %r port %d",
+                    peer,
+                    host,
+                    port,
+                    extra=OPENED | {"user": session.username},
+                )
                 bound = upstream_writer.get_extra_info("sockname")
                 writer.write(protocol.encode_reply(Reply.SUCCEEDED, *bound[:2]))
                 streams.enable_keepalive(writer)
@@ -388,7 +398,7 @@ class Socks5Server:
                 "%s: UDP port %d used by someone else",
                 peer,
                 relay.port,
-                extra=REQUEST_FAILED,
+                extra=REQUEST_FAILED | {"user": username},
             )
             self._add(
                 Event("failed", peer, username, "UDP", "UDP port used by someone else")
@@ -411,7 +421,12 @@ class Socks5Server:
             await relay.open(family, local)
             session.check_login()
             with self._track(connection):
-                log.info("%s: relaying UDP on port %d", peer, relay.port, extra=OPENED)
+                log.info(
+                    "%s: relaying UDP on port %d",
+                    peer,
+                    relay.port,
+                    extra=OPENED | {"user": username},
+                )
                 address = self.settings.udp_address or local[0]
                 writer.write(protocol.encode_reply(Reply.SUCCEEDED, address, relay.port))
                 # A vanished client would otherwise keep its port for hours.
@@ -496,7 +511,7 @@ class Socks5Server:
                 peer,
                 error.principal,
                 error,
-                extra=LOGIN_REFUSED | {"private": True},
+                extra=LOGIN_REFUSED | {"user": error.principal, "private": True},
             )
             self._add(
                 Event("login", peer, error.principal, detail="GSSAPI login refused")
@@ -537,7 +552,8 @@ class Socks5Server:
                 name,
                 detail,
                 # The name can be anything, such as a password typed in the wrong place.
-                extra=LOGIN_REFUSED | {"private": username not in self._users},
+                extra=LOGIN_REFUSED
+                | {"user": name, "private": username not in self._users},
             )
             self._add(Event("login", peer, name, detail=detail))
         return (username, secret) if accepted else None

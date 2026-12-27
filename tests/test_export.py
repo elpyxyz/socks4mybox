@@ -47,7 +47,7 @@ class ExportTests(ControlTestCase):
         self.addCleanup(copy.close)
         copy.deserialize(content)
         self.assertEqual(copy.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
-        self.assertEqual(copy.execute("PRAGMA user_version").fetchone(), (3,))
+        self.assertEqual(copy.execute("PRAGMA user_version").fetchone(), (4,))
         self.assertEqual(copy.execute("SELECT name FROM users").fetchall(), [("alice",)])
         self.assertEqual(
             copy.execute("SELECT name FROM settings").fetchall(), [("connections_per_user",)]
@@ -72,11 +72,11 @@ class ExportTests(ControlTestCase):
 
     async def test_logs(self):
         self.control._logs.handle(
-            logging.makeLogRecord({"msg": "=1+1", "levelno": logging.ERROR, "created": 0})
+            logging.makeLogRecord({"msg": "=1+1", "levelno": logging.ERROR, "created": 0, "user": "alice"})
         )
         self.assertEqual(
             rows(await self.export("logs"))[1:],
-            [["1970-01-01 00:00:00", "error", "Proxy", "'=1+1"]],
+            [["1970-01-01 00:00:00", "error", "Proxy", "alice", "'=1+1"]],
         )
 
     async def test_formulas_and_odd_text(self):

@@ -75,9 +75,9 @@ class DatabaseTests(DatabaseTestCase):
 
     def test_logs_keep_the_latest_of_each_event(self):
         database = self.open()
-        rare = LogEntry(1, "error", "Rare", 1.5, "ž", private=True)
+        rare = LogEntry(1, "error", "Rare", "alice", 1.5, "ž", private=True)
         many = [
-            LogEntry(number, "info", "Often", float(number), "")
+            LogEntry(number, "info", "Often", None, float(number), "")
             for number in range(2, KEPT_PER_EVENT + 5)
         ]
         database.add_logs([rare, *many[:50]])
@@ -91,6 +91,19 @@ class DatabaseTests(DatabaseTestCase):
             old.execute("PRAGMA user_version = 2")
         new = self.open(lambda: self.fail("not new"))
         self.assertEqual((list(new.users()), new.logs()), (["alice"], []))
+
+    def test_a_file_of_version_3_keeps_its_logs(self):
+        self.open(lambda: {"alice": "s3cret"}).close()
+        with contextlib.closing(sqlite3.connect(self.path)) as old:
+            old.execute("ALTER TABLE logs DROP COLUMN user")
+            old.execute("INSERT INTO logs VALUES (5, 'info', 'Proxy', 1.5, 'old', 0)")
+            old.execute("PRAGMA user_version = 3")
+            old.commit()
+        new = self.open(lambda: self.fail("not new"))
+        kept = LogEntry(5, "info", "Proxy", None, 1.5, "old")
+        added = LogEntry(6, "info", "Proxy", "alice", 2.5, "new")
+        new.add_logs([added])
+        self.assertEqual(new.logs(), [kept, added])
 
     def test_a_file_of_version_1_keeps_its_users(self):
         self.open(lambda: {"alice": "s3cret"}).close()

@@ -43,9 +43,15 @@ class Orders:
         match order:
             case {"action": "disconnect", "connection": int(number), "started": int(started)}:
                 # The numbers begin again with each start of the proxy.
-                if started != int(self._proxy.started) or not self._proxy.disconnect(number):
+                same_start = started == int(self._proxy.started)
+                ended = self._proxy.disconnect(number) if same_start else None
+                if ended is None:
                     raise ValueError("That connection has ended already.")
-                log.info("control center: disconnected connection %d", number)
+                log.info(
+                    "control center: disconnected connection %d",
+                    number,
+                    extra={"user": ended.user},
+                )
             case {
                 "action": "add_user" | "change_password" as action,
                 "user": str(name),
@@ -57,12 +63,12 @@ class Orders:
                 await self._users().save(name, hashed=hashed, replace=replace)
                 done = "changed the password of" if replace else "added"
                 log.info(
-                    "control center: %s user %r", done, name, extra={"event": "Users changed"}
+                    "control center: %s user %r", done, name, extra={"event": "Users changed", "user": name}
                 )
             case {"action": "remove_user", "user": str(name)}:
                 await self._users().remove(name)
                 log.info(
-                    "control center: removed user %r", name, extra={"event": "Users changed"}
+                    "control center: removed user %r", name, extra={"event": "Users changed", "user": name}
                 )
             case _:
                 raise ValueError("This box does not know that action. It may need an update.")

@@ -13,7 +13,7 @@ from .passwords import Secret, hash_password
 from .records import Event, Usage
 
 DATABASE_ERROR = {"event": "Database error"}  # on the logs page; see logs.py
-VERSION = 3
+VERSION = 4
 DAYS_KEPT = 365
 DAYS_SHOWN = 30
 
@@ -37,12 +37,13 @@ _SETTINGS_SCHEMA = (
     "CREATE TABLE settings "
     "(name TEXT PRIMARY KEY, value TEXT NOT NULL, instead_of TEXT NOT NULL) STRICT"
 )
-# Added in version 3: the entries of logs.py.
+# Added in version 3: the entries of logs.py. Version 4 added their user.
 _LOGS_SCHEMA = """CREATE TABLE logs (
     id INTEGER PRIMARY KEY, severity TEXT NOT NULL, event TEXT NOT NULL,
     time REAL NOT NULL, message TEXT NOT NULL, private INTEGER NOT NULL
 ) STRICT"""
 _EVENT_FIELDS = ", ".join(field.name for field in dataclasses.fields(Event))
+_LOG_FIELDS = ", ".join(field.name for field in dataclasses.fields(LogEntry))
 
 
 class DatabaseError(Exception):
@@ -101,6 +102,8 @@ class Database:
                 db.execute(_SETTINGS_SCHEMA)
             if version < 3:
                 db.execute(_LOGS_SCHEMA)
+            if version < 4:
+                db.execute("ALTER TABLE logs ADD COLUMN user TEXT")
             db.execute(f"PRAGMA user_version = {VERSION}")
 
     @contextlib.contextmanager
@@ -159,7 +162,7 @@ class Database:
         """The log entries saved, oldest first."""
         with self._lock:
             rows = self._db.execute(
-                "SELECT id, severity, event, time, message, private FROM logs ORDER BY id"
+                f"SELECT {_LOG_FIELDS} FROM logs ORDER BY id"
             ).fetchall()
         return [LogEntry(*row, private=bool(private)) for *row, private in rows]
 
@@ -167,7 +170,7 @@ class Database:
         """Add these, and forget the oldest of each event."""
         with self._transaction() as db:
             db.executemany(
-                "INSERT INTO logs VALUES (?, ?, ?, ?, ?, ?)",
+                f"INSERT INTO logs ({_LOG_FIELDS}) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (dataclasses.astuple(entry) for entry in entries),
             )
             db.execute(

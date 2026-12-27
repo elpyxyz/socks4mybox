@@ -271,7 +271,7 @@ class ControlServer:
             case "POST", "/api/users/remove":
                 name = text(data, "name")
                 await self.accounts.remove(name)
-                log.info("web UI: removed user %r", name, extra=USERS_CHANGED)
+                log.info("web UI: removed user %r", name, extra=USERS_CHANGED | {"user": name})
             case "POST", "/api/users/days":
                 days = await self._user_days(text(data, "name"))
                 return HTTPStatus.OK, {"days": days}, []
@@ -279,8 +279,12 @@ class ControlServer:
                 connection_id = data.get("id")
                 if not isinstance(connection_id, int):
                     raise HTTPError(HTTPStatus.BAD_REQUEST, "“id” must be a number.")
-                if self._proxy.disconnect(connection_id):
-                    log.info("web UI: disconnected connection %d", connection_id)
+                if ended := self._proxy.disconnect(connection_id):
+                    log.info(
+                        "web UI: disconnected connection %d",
+                        connection_id,
+                        extra={"user": ended.user},
+                    )
             case _:
                 raise HTTPError(HTTPStatus.NOT_FOUND, "No such endpoint.")
         return HTTPStatus.OK, {}, []
@@ -321,7 +325,12 @@ class ControlServer:
         try:
             return await asyncio.to_thread(self._database.user_days, name)
         except sqlite3.Error as error:
-            log.error("cannot read the days of %r: %s", name, error, extra=DATABASE_ERROR)
+            log.error(
+                "cannot read the days of %r: %s",
+                name,
+                error,
+                extra=DATABASE_ERROR | {"user": name},
+            )
             raise HTTPError(
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 f"The database could not be read ({error}).",
@@ -461,4 +470,4 @@ class ControlServer:
         replace = data.get("replace") is True
         await self.accounts.save(name, password, replace=replace)
         done = "changed the password of" if replace else "added"
-        log.info("web UI: %s user %r", done, name, extra=USERS_CHANGED)
+        log.info("web UI: %s user %r", done, name, extra=USERS_CHANGED | {"user": name})
