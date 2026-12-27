@@ -98,7 +98,8 @@ class Database:
                 )
             if version < 2:
                 db.execute(_SETTINGS_SCHEMA)
-            db.execute(_LOGS_SCHEMA)
+            if version < 3:
+                db.execute(_LOGS_SCHEMA)
             db.execute(f"PRAGMA user_version = {VERSION}")
 
     @contextlib.contextmanager

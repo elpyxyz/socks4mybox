@@ -106,7 +106,7 @@ works)
     if ./deploy/rollback.sh; then fail "it went back twice"; fi
     ;;
 database)
-    sed -i 's/^VERSION = .*/VERSION = 1000/; s/^\( *\)db.execute(_SETTINGS_SCHEMA)/\1pass/' \
+    sed -i 's/^VERSION = .*/VERSION = 1000/' \
         "$origin/socks4mybox/database.py"
     release 2
     ./deploy/update.sh
