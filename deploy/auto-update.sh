@@ -70,10 +70,20 @@ update_now() {
         echo "Not installing $release, because it did not start here or somebody went back from it."
         echo "To try it again: ./deploy/update.sh $release"
     else
+        installing=$release
         tests_passed "$(commit_at "refs/tags/$release")" ||
             fail "the tests of $release have not passed, or not yet, so nothing has changed."
-        exec ./deploy/update.sh "$release"
+        # If somebody stops this, wait for update.sh to go back.
+        trap : HUP INT TERM
+        ./deploy/update.sh "$release"
     fi
+}
+
+# Pass on what went wrong, and end with the same status, which systemd shows.
+end_look() {
+    status=$?
+    [ "$status" = 0 ] || update_failed "$installing" || true
+    exit "$status"
 }
 
 need_root() {
@@ -158,6 +168,11 @@ switch_off() {
 case $#:${1:-} in
 1:on) switch_on ;;
 1:off) switch_off ;;
-1:now) update_now ;;
+1:now)
+    installing=
+    trap end_look EXIT
+    update_now
+    exit # read nothing more from this file: the update can have changed it
+    ;;
 *) fail "say what to do: on, off or now" ;;
 esac

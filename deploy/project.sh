@@ -87,6 +87,10 @@ after_update() {
     fi
 }
 
+# For auto-update.sh, if it could not install release $1, or not even look for one if that is
+# empty. The control center shows it in its logs; here only the journal has it.
+update_failed() { :; }
+
 # The rest is for install.sh.
 
 # --without-helper does without the container that lets the web UI change addresses and
