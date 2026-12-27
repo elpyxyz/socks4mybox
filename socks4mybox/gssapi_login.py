@@ -40,7 +40,8 @@ class LoginRefused(Exception):
 
 
 class ProtectionError(ConnectionError):
-    """A message was cut off, altered, replayed or not protected as agreed."""
+    """A message was cut off, altered, replayed or not protected as agreed, or
+    could not be protected, such as after the ticket has expired."""
 
 
 class GssapiLogin:
@@ -102,10 +103,11 @@ class GssapiLogin:
         if level == Protection.NONE:
             return principal, reader, writer
         encrypt = level == Protection.CONFIDENTIALITY
+        gss_error = self._gssapi.exceptions.GSSError
         return (
             principal,
-            ProtectedReader(reader, context, encrypt, self._gssapi.exceptions.GSSError),
-            ProtectedWriter(writer, context, encrypt),
+            ProtectedReader(reader, context, encrypt, gss_error),
+            ProtectedWriter(writer, context, encrypt, gss_error),
         )
 
     async def _establish_context(
@@ -202,10 +204,17 @@ class ProtectedReader:
 class ProtectedWriter:
     """The parts of StreamWriter the server uses, wrapping what is written."""
 
-    def __init__(self, writer: asyncio.StreamWriter, context, encrypt: bool) -> None:
+    def __init__(
+        self,
+        writer: asyncio.StreamWriter,
+        context,
+        encrypt: bool,
+        gss_error: type[Exception],
+    ) -> None:
         self._writer = writer
         self._context = context
         self._encrypt = encrypt
+        self._gss_error = gss_error
         self._limit = context.get_wrap_size_limit(MAX_TOKEN, encrypt)
         self.drain = writer.drain
         self.write_eof = writer.write_eof
@@ -215,7 +224,10 @@ class ProtectedWriter:
     def write(self, data: bytes) -> None:
         for start in range(0, len(data), self._limit):
             chunk = data[start : start + self._limit]
-            result = self._context.wrap(chunk, self._encrypt)
+            try:
+                result = self._context.wrap(chunk, self._encrypt)
+            except self._gss_error as error:
+                raise ProtectionError(f"cannot protect a message: {error}") from error
             if self._encrypt and not result.encrypted:
                 raise ProtectionError("the Kerberos library did not encrypt")
             self._writer.write(_encode_message(MessageType.DATA, result.message))
