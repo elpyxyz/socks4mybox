@@ -1,5 +1,6 @@
 import os
 import shutil
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -151,6 +152,45 @@ echo "{{ \\"total_count\\": $count, \\"workflow_runs\\": [] }}\"""",
         self.in_checkout("remote", "set-url", "origin", URL)
         self.in_checkout("checkout", "-q", "--detach")
         self.expect("not a git checkout", status=1)
+
+    def replace_update(self, text):
+        """What update.sh does in the version that is installed."""
+        (self.checkout / "deploy" / "update.sh").write_text(f"#!/bin/sh\n{text}\n")
+
+    def test_an_update_that_fails_is_a_failure(self):
+        self.release("v0.2.0")
+        self.replace_update("echo installing; exit 3")
+        self.expect("installing", status=3)
+
+    def test_when_stopped_it_waits_until_the_old_version_is_back(self):
+        self.release("v0.2.0")
+        self.replace_update("trap 'sleep 0.5; echo back; exit 1' TERM; echo ready; sleep 1")
+        looking = subprocess.Popen(
+            ("./deploy/auto-update.sh", "now"),
+            cwd=self.checkout,
+            env=self.environment,
+            stdout=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        self.assertEqual(looking.stdout.readline(), "ready\n")
+        os.killpg(looking.pid, signal.SIGTERM)  # all of it, as systemd does
+        output, _ = looking.communicate(timeout=10)
+        self.assertEqual((output, looking.returncode), ("back\n", 1))
+
+    def test_an_update_may_change_the_script_that_runs_it(self):
+        self.release("v0.2.0")
+        for status in (0, 3):
+            script = self.checkout / "deploy" / "auto-update.sh"
+            before = script.read_text()
+            # In place, which is worse than what git does.
+            self.replace_update(
+                "yes 'echo the new one' | head -n 2000 >deploy/auto-update.sh"
+                f"; echo installing; exit {status}"
+            )
+            actual, output = self.look()
+            self.assertEqual((actual, output), (status, "installing\n"))
+            script.write_text(before)
 
     def test_unknown_action(self):
         status, output = self.look("maybe")
