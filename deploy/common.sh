@@ -149,8 +149,18 @@ start_all() {
 # rollback.sh reads. As refs, git also keeps the commits.
 before_ref=refs/deploy/before-update
 after_ref=refs/deploy/after-update
+# The version that somebody went back from last, or that did not start. auto-update.sh
+# does not install it again.
+skip_ref=refs/deploy/skip
+
+# What a release is called, such as v0.3.0 or v0.3.0-alpha.
+# shellcheck disable=SC2034 # update.sh and auto-update.sh use it
+version_pattern='v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?'
 
 commit_at() { as_owner git rev-parse -q --verify "$1^{commit}"; }
+
+# Whether version $2 has everything that version $1 has.
+is_in() { as_owner git merge-base --is-ancestor "$1" "$2"; }
 
 # The name of the image of service $1.
 image_of() { docker compose config --images | grep -- "-$1\$"; }
@@ -165,6 +175,7 @@ forget_update() {
 roll_back() {
     # This keeps changes of your own, or fails and does nothing if they are in the way.
     as_owner git reset -q --keep "$before_ref" || return
+    as_owner git update-ref "$skip_ref" "$after_ref" || return
     missing=
     for service in proxy caddy helper; do
         image=$(image_of "$service") || continue

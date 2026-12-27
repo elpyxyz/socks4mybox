@@ -55,6 +55,15 @@ key. With `CONTROL_CENTER_REPORT=totals` it gets numbers for the whole box only.
 - **A copy of the volume `data` is a copy of the key.** Remove the box in the control center
   if one gets lost. The web UI's export does not have the key.
 
+## Automatic updates
+
+Off unless you [switch them on](docker.md#update-by-itself). Then **whoever can publish a release
+in the GitHub repository controls this machine** the night after, because the new version runs
+here with access to Docker. The machine checks that the release is on the main branch and that
+its tests passed, but somebody who took over the GitHub account could arrange both. So use a
+second factor there, and let nobody push to the main branch without a pull request. The same
+goes for updates by hand, only that you could look first.
+
 ## Logs
 
 The logs page and the proxy's own log show who connected to what, who failed to log in and

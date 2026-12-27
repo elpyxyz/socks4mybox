@@ -33,6 +33,7 @@ On a phone, the dashboard is split into tabs. A login lasts 12 hours.
 | --- | --- |
 | `install.sh` | sets everything up: runs `git pull`, builds and starts |
 | `update.sh` | gets the newest version, and goes back by itself if that does not start |
+| `auto-update.sh` | installs new releases [by itself](#update-by-itself), every night |
 | `rollback.sh` | goes back to the version before the last `update.sh` |
 | `build.sh` | builds the images, without touching what is running |
 | `run.sh` | starts everything, or restarts what a new build or `.env` changed |
@@ -150,6 +151,41 @@ and run the script again.
 
 `install.sh` updates too, but cannot go back. To install the files as they are now,
 without updating, run `./deploy/install.sh --without-pull`.
+
+To get a release instead of the newest version, name it: `./deploy/update.sh v0.3.0`. It has
+to be newer than what is installed.
+
+### Update by itself
+
+```sh
+sudo ./deploy/auto-update.sh on
+```
+
+From then on, this machine looks for a new release every night after 4:00. Installing one ends
+all open connections. It is off until you switch it on, and `off` in place of `on` switches it
+off again. It needs `git`, `curl` and systemd.
+
+```mermaid
+flowchart TD
+    M["Merge into main"] --> T["GitHub runs all tests"]
+    T --> R["You publish a release, such as v0.3.0"]
+    R -.->|"the machine asks, every night"| N{"New here, and<br>all tests passed?"}
+    N -->|no| K["Nothing changes"]
+    N -->|yes| U["update.sh builds it, keeps the old version<br>and a copy of the database, and starts it"]
+    U --> S{"Does it start?"}
+    S -->|yes| D["Done"]
+    S -->|no| B["The old version comes back,<br>and this release is not tried again"]
+```
+
+- **Only releases count:** tags such as `v0.3.0` or `v0.3.0-alpha`, on the main branch. What is
+  merged but not released waits.
+- **After `rollback.sh`** it leaves out the release that you went back from, and installs the
+  next one.
+- **Nothing connects to this machine,** so it works behind a router too, and GitHub has no key
+  to it. [Security](security.md#automatic-updates) says whom you trust instead.
+- **To look now:** `./deploy/auto-update.sh now`. Without systemd, run that from cron.
+- **To see what it did:** `journalctl -u socks4mybox-update`. Nobody is told if an update
+  failed.
 
 ### Go back
 
