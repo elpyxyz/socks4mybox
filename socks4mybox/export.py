@@ -8,7 +8,7 @@ from collections.abc import Iterable
 
 from .database import Database
 from .logs import LogEntry
-from .server import Event
+from .records import Event
 
 
 def activity(events: Iterable[Event]) -> bytes:

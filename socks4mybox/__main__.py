@@ -364,7 +364,7 @@ async def _run(
     agent = None
     if args.control_center_keys:
         code = os.environ.get(JOIN_CODE_VARIABLE, "")
-        orders = Orders(server, control)
+        orders = Orders(server, control.accounts if control else None)
         agent = Agent(server, args.control_center_keys, code, database, orders, logs)
         reporting = asyncio.create_task(agent.run())
 

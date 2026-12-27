@@ -11,7 +11,7 @@ from socks4mybox.__main__ import open_database
 from socks4mybox.database import Database, DatabaseError
 from socks4mybox.logs import KEPT_PER_EVENT, LogEntry
 from socks4mybox.passwords import NOBODY, Secret, hash_password
-from socks4mybox.server import Event, Usage
+from socks4mybox.records import Event, Usage
 from tests.test_server import ServerTestCase
 
 

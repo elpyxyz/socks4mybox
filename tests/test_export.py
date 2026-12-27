@@ -4,7 +4,7 @@ import logging
 import sqlite3
 
 from socks4mybox.export import activity
-from socks4mybox.server import Event, Usage
+from socks4mybox.records import Event, Usage
 from tests.test_control import PASSWORD, ControlTestCase
 
 

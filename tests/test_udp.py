@@ -173,6 +173,10 @@ class RelayTests(UdpTestCase):
             for name in names:
                 await self.send(sock, datagram(name.encode(), port, b"?"), relay)
             await self.assert_echo(sock, relay, port)
+            # On a busy machine the last one may still wait for its thread.
+            async with asyncio.timeout(5):
+                while len(lookups) < len(names):
+                    await asyncio.sleep(0.01)
         self.assertCountEqual(lookups, names)
 
     async def test_one_socket_talks_to_many_destinations(self):

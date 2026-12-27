@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from .local import Network
 
 # So that all connections together fit in the 512 MB the container may use by default;
-# see server.py for how much one can take.
+# see streams.py for how much one can take.
 MOST_CONNECTIONS = 750
 FEWEST_WRONG_PASSWORDS, MOST_WRONG_PASSWORDS = 3, 100
 # Every address a client asks for is compared with each of them.

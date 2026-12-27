@@ -21,11 +21,14 @@ With plain Python there is only the proxy.
 | In `socks4mybox/` | |
 | --- | --- |
 | `server.py`, `protocol.py` | the SOCKS5 server and its messages |
+| `streams.py`, `records.py` | connecting and copying, and what is counted on the way |
 | `udp.py`, `udp_ports.py` | UDP |
 | `resolver.py`, `local.py` | looking up names, and keeping programs out of your network |
 | `users.py`, `passwords.py`, `gssapi_login.py` | logins |
 | `limits.py`, `settings.py` | limits, and the settings that need no restart |
-| `control.py`, `database.py`, `export.py`, `public_address.py` | what the web UI needs |
+| `control.py`, `web.py`, `sessions.py` | the web UI's API, reading its requests, and its login |
+| `accounts.py`, `recorder.py`, `database.py` | changing users, and saving them and the traffic |
+| `export.py`, `public_address.py` | what else the web UI needs |
 | `logs.py` | what the logs page shows |
 | `restart.py` | changes that need a restart, which `deploy/apply-settings.sh` makes in the helper |
 | `agent.py`, `identity.py`, `orders.py` | the [control center](control-center.md): reports, keys, and what it may change |

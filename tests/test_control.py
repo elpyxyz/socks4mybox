@@ -9,14 +9,14 @@ import stat
 import tempfile
 from unittest import mock
 
-from socks4mybox import control, public_address
+from socks4mybox import public_address, recorder
 from socks4mybox.control import ControlServer
 from socks4mybox.public_address import PublicAddress
 from socks4mybox.database import Database
 from socks4mybox.limits import LoginThrottle
 from socks4mybox.logs import LogBook
 from socks4mybox.passwords import Secret
-from socks4mybox.server import Usage
+from socks4mybox.records import Usage
 from socks4mybox.users import check_user
 from tests.test_public_address import answering
 from tests.test_server import NO_AUTH_HELLO, ServerTestCase, free_port, ipv4_request
@@ -190,7 +190,7 @@ class ControlTests(ControlTestCase):
         self.assertEqual((await self.try_password(PASSWORD))[0], 200)
 
     async def test_a_strong_password_works_while_others_guess(self):
-        self.control._password = Secret(password="Vr3xkQ9ztLm2yBw8nHc5")
+        self.control._sessions.password = Secret(password="Vr3xkQ9ztLm2yBw8nHc5")
         for _ in range(12):
             await self.try_password("wrong")
         self.assertEqual((await self.try_password("wrong"))[0], 429)
@@ -204,7 +204,7 @@ class ControlTests(ControlTestCase):
         self.assertEqual((codes.count(403), codes.count(429)), (100, 5))
 
     async def test_long_guesses_from_made_up_addresses_are_limited_too(self):
-        self.control._wrong_in_total = LoginThrottle(2)
+        self.control._sessions._wrong_in_total = LoginThrottle(2)
         codes = [
             (await self.try_password(f"Password12345678-{n}", f"192.0.2.{n}"))[0]
             for n in range(25)
@@ -469,7 +469,7 @@ class ControlTests(ControlTestCase):
     async def test_traffic_is_kept_until_it_can_be_saved(self):
         await self.open_connection(await self.start_echo())
         self.database._db.execute("PRAGMA query_only = ON")
-        with self.assertLogs("socks4mybox.control", "ERROR"):
+        with self.assertLogs("socks4mybox.recorder", "ERROR"):
             await self.control.save()
         self.assertEqual(self.database.usage(), {})
         self.database._db.execute("PRAGMA query_only = OFF")
@@ -481,11 +481,11 @@ class ControlTests(ControlTestCase):
         broken = mock.patch.object(
             self.database, "usage", side_effect=sqlite3.OperationalError("disk I/O error")
         )
-        with mock.patch.object(control, "SAVE_SECONDS", 0.05):
+        with mock.patch.object(recorder, "SAVE_SECONDS", 0.05):
             await self.control.close()
             await self.control.start(self.socket)
             await self.log_in()
-            with broken, self.assertLogs("socks4mybox.control", "ERROR"):
+            with broken, self.assertLogs("socks4mybox.recorder", "ERROR"):
                 await self.open_connection(await self.start_echo())
                 async with asyncio.timeout(5):
                     while self.proxy.usage:
