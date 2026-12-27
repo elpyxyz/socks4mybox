@@ -114,6 +114,20 @@ class Usage:
     received: int = 0
 
 
+@dataclass(frozen=True)
+class Session:
+    """A client that got past the login, if there is one, and what it has sent so far."""
+
+    reader: Reader
+    writer: Writer
+    peer: str
+    username: str | None
+    # Whose limits it counts towards: the user, or the client's network without one.
+    owner: str
+    # Raises RequestError if the login has become invalid since.
+    check_login: Callable[[], None]
+
+
 class Socks5Server:
     """A SOCKS5 server supporting the CONNECT and UDP ASSOCIATE commands.
 
@@ -347,21 +361,17 @@ class Socks5Server:
                 raise RequestError(Reply.NOT_ALLOWED, "login no longer valid")
 
             owner = client if username is None else username
+            session = Session(reader, writer, peer, username, owner, check_login)
             try:
                 with (
                     self._sessions.hold(owner, self.settings.connections_per_user),
                     self._sessions.hold(None, self.settings.connections_in_total),
                 ):
                     if command == Command.UDP_ASSOCIATE:
-                        requested = host, port
                         with self._relays.hold(owner, self._relays_per_user):
-                            await self._serve_udp(
-                                reader, writer, peer, username, owner, check_login, requested
-                            )
+                            await self._serve_udp(session, (host, port))
                     else:
-                        await self._serve_connect(
-                            reader, writer, peer, username, owner, check_login, host, port
-                        )
+                        await self._serve_connect(session, host, port)
             except LimitReached:
                 raise RequestError(
                     Reply.GENERAL_FAILURE,
@@ -382,25 +392,16 @@ class Socks5Server:
                 "%s: too many clients that do not log in; closing the oldest", peer
             )
 
-    async def _serve_connect(
-        self,
-        reader: Reader,
-        writer: Writer,
-        peer: str,
-        username: str | None,
-        owner: str,
-        check_login: Callable[[], None],
-        host: str,
-        port: int,
-    ) -> None:
-        upstream_reader, upstream_writer = await self._connect(host, port, owner)
+    async def _serve_connect(self, session: Session, host: str, port: int) -> None:
+        writer = session.writer
+        upstream_reader, upstream_writer = await self._connect(host, port, session.owner)
         _limit_buffers(upstream_writer)
         try:
-            check_login()
+            session.check_login()
             connection = Connection(
                 next(self._ids),
-                peer,
-                username,
+                session.peer,
+                session.username,
                 host,
                 port,
                 asyncio.current_task(),
@@ -408,14 +409,14 @@ class Socks5Server:
             )
             with self._track(connection):
                 # %r keeps control characters in a client-supplied name out of the log.
-                log.info("%s: connected to %r port %d", peer, host, port)
+                log.info("%s: connected to %r port %d", session.peer, host, port)
                 bound = upstream_writer.get_extra_info("sockname")
                 writer.write(protocol.encode_reply(Reply.SUCCEEDED, *bound[:2]))
                 _enable_keepalive(writer)
                 _enable_keepalive(upstream_writer)
                 await _relay(
                     _copy(
-                        reader,
+                        session.reader,
                         upstream_writer,
                         lambda size: self._count(connection, sent=size),
                     ),
@@ -433,16 +434,8 @@ class Socks5Server:
         finally:
             upstream_writer.close()
 
-    async def _serve_udp(
-        self,
-        reader: Reader,
-        writer: Writer,
-        peer: str,
-        username: str | None,
-        owner: str,
-        check_login: Callable[[], None],
-        requested: tuple[str, int],
-    ) -> None:
+    async def _serve_udp(self, session: Session, requested: tuple[str, int]) -> None:
+        writer, peer, username = session.writer, session.peer, session.username
         client_host = writer.get_extra_info("peername")[0]
         connection = Connection(
             next(self._ids), peer, username, "", 0, asyncio.current_task(), udp=True
@@ -466,7 +459,7 @@ class Socks5Server:
             requested,
             self._udp_ports,
             self._resolver,
-            owner,
+            session.owner,
             count_sent,
             lambda size: self._count(connection, received=size),
             end_disputed,
@@ -475,7 +468,7 @@ class Socks5Server:
         try:
             family = writer.get_extra_info("socket").family
             await relay.open(family, local)
-            check_login()
+            session.check_login()
             with self._track(connection):
                 log.info("%s: relaying UDP on port %d", peer, relay.port)
                 address = self.settings.udp_address or local[0]
@@ -483,7 +476,7 @@ class Socks5Server:
                 # A vanished client would otherwise keep its port for hours.
                 _enable_keepalive(writer, idle=60)
                 # The relay lasts as long as this connection, which carries no more.
-                while await reader.read(CHUNK_SIZE):
+                while await session.reader.read(CHUNK_SIZE):
                     pass
         finally:
             relay.close()
