@@ -23,7 +23,7 @@ try:
 except ImportError:
     gssapi = None
 
-from socks4mybox.gssapi_login import GssapiLogin
+from socks4mybox.gssapi_login import GssapiLogin, ProtectedWriter, ProtectionError
 
 GSSAPI_HELLO = b"\x05\x01\x01"
 ABORT = b"\x01\xff"
@@ -33,6 +33,23 @@ AUTHENTICATE, PROTECTION, DATA = 1, 2, 3
 
 def message(kind, token):
     return struct.pack("!BBH", 1, kind, len(token)) + token
+
+
+class ProtectedWriterTests(unittest.TestCase):
+    """Without the gssapi package or a KDC."""
+
+    def test_a_message_that_cannot_be_protected(self):
+        class ExpiredError(Exception):
+            pass
+
+        context = mock.Mock()
+        context.get_wrap_size_limit.return_value = 1000
+        context.wrap.side_effect = ExpiredError("the context has expired")
+        raw = mock.Mock()
+        writer = ProtectedWriter(raw, context, True, ExpiredError)
+        with self.assertRaisesRegex(ProtectionError, "has expired"):
+            writer.write(b"hello")
+        raw.write.assert_not_called()
 
 
 @unittest.skipUnless(gssapi, "the gssapi package is not installed")

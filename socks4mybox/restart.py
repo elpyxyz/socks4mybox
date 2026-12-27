@@ -14,7 +14,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from .settings import LABEL, parse_port
+from .settings import LABEL, parse_port, without_brackets
 
 DEFAULT_MEMORY = 512
 LEAST_MEMORY, MOST_MEMORY = 256, 4096
@@ -54,7 +54,7 @@ def check_memory(text: str) -> str:
 def check_host(text: str) -> str:
     """Return the address as Docker wants it, with IPv6 in brackets."""
     try:
-        address = ipaddress.ip_address(text.strip().removeprefix("[").removesuffix("]"))
+        address = ipaddress.ip_address(without_brackets(text.strip()))
         if getattr(address, "scope_id", None):
             raise ValueError
     except ValueError:

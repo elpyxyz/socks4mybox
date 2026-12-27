@@ -14,9 +14,11 @@
         <about>The first page, until the browser has logged in.</about>
         <holds>
             <item>The web UI password</item>
+            <item>Log out, at the top of the pages behind it, leads back here</item>
         </holds>
         <calls>
             <call method="POST" path="/api/login" />
+            <call method="POST" path="/api/logout" />
         </calls>
     </page>
     <page name="Now" at="#now">
@@ -79,6 +81,7 @@
             <call method="GET" path="/api/settings" />
             <call method="POST" path="/api/settings/save" />
             <call method="POST" path="/api/restart" />
+            <call method="POST" path="/api/restart/cancel" />
             <call method="GET" path="/api/export/…" />
             <call method="POST" path="/api/password" />
         </calls>

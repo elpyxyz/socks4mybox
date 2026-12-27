@@ -73,7 +73,7 @@ npm run build    # checks the types, then builds into dist/
 | In `webui/src/` | |
 | --- | --- |
 | `pages/` | one file for each page |
-| `dashboard/`, `settings/` | the parts of those two pages |
+| `dashboard/`, `settings/`, `user/` | the parts of those three pages |
 | `components/` | what several pages use, such as buttons, tables and charts |
 | `useProxy.ts`, `api.ts` | the calls to the proxy, whose side is `socks4mybox/control.py` |
 | `styles/` | the colors and sizes |
