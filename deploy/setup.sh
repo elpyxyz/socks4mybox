@@ -43,7 +43,9 @@ install_packages() {
         # A new server is often still installing its first updates. Wait for that.
         export DEBIAN_FRONTEND=noninteractive
         apt-get -q -o DPkg::Lock::Timeout=300 update &&
-            apt-get -q -y -o DPkg::Lock::Timeout=300 install --no-install-recommends "$@"
+            # Without ca-certificates, curl and git can check nobody's certificate.
+            apt-get -q -y -o DPkg::Lock::Timeout=300 install --no-install-recommends \
+                ca-certificates "$@"
     else
         dnf -q -y install "$@"
     fi || fail "could not install these. The reason is above."
