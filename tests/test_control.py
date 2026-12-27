@@ -494,13 +494,12 @@ class ControlTests(ControlTestCase):
             await self.control.close()
             await self.control.start(self.socket)
             await self.log_in()
-            with broken, self.assertLogs("socks4mybox.recorder", "ERROR"):
+            with broken, self.assertLogs("socks4mybox.recorder", "ERROR") as logged:
                 await self.open_connection(await self.start_echo())
+                # The second time, there is nothing new to save.
                 async with asyncio.timeout(5):
-                    while self.proxy.usage:
+                    while len(logged.records) < 2:
                         await asyncio.sleep(0.01)
-                # Another round, in which there is nothing new to save.
-                await asyncio.sleep(0.1)
             async with asyncio.timeout(5):
                 while not (usage := (await self.state())["usage"]):
                     await asyncio.sleep(0.01)
