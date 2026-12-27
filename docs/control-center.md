@@ -415,6 +415,9 @@ every hour until it has moved there.
 back the answer until there is an order, for up to 25 seconds, so that orders arrive at once.
 After orders the box reports at once, with what came of each one in `done`.
 
+A box has one request open at a time. If a command ends while it waits for orders, it hangs up and
+reports, then asks again. So keep the orders if it has hung up before your answer.
+
 ```json
 {"orders": [
   {"id": 7, "signed": "-----BEGIN CMS-----\n..."}

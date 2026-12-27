@@ -19,7 +19,7 @@ from socks4mybox import agent
 from socks4mybox.agent import Agent
 from socks4mybox.machine import Machine, who
 from socks4mybox.settings import Settings
-from tests.control_center import Authority, sign
+from tests.control_center import HOLD_SECONDS, Authority, sign
 from tests.test_wireguard import MovingTestCase
 
 ROOT = Path(__file__).parent.parent
@@ -250,6 +250,7 @@ class CommandsTests(StandIns, MovingTestCase):
         await super().asyncSetUp()
         self.stand_in()
         self.keys = self.data / "control-center"
+        self.center.hold_seconds = HOLD_SECONDS
         for name, seconds in (
             ("ASK_SECONDS", 0.05), ("NOTICE_SECONDS", 0.05), ("RESULT_SECONDS", 0.05),
         ):  # fmt: skip

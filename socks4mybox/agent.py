@@ -9,7 +9,6 @@ identity.py, and moving into WireGuard to wireguard.py.
 """
 
 import asyncio
-import contextlib
 import dataclasses
 import itertools
 import json
@@ -154,22 +153,16 @@ class Agent:
     async def _wait(self, address: tuple[str, int], failures: int) -> None:
         """Until the next report is due, or the address in the settings changes.
 
-        Orders are carried out meanwhile, after which the next report is due at once.
+        Orders are carried out meanwhile. After them, or once a command has ended, the next
+        report is due at once.
         """
-        reporting = asyncio.create_task(self._report_results(address))
-        try:
-            await self._wait_for_orders(address, failures)
-        finally:
-            reporting.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await reporting
-
-    async def _wait_for_orders(self, address: tuple[str, int], failures: int) -> None:
         seconds = min(REPORT_SECONDS * 2 ** min(failures, 10), MOST_SECONDS)
         # So that many boxes do not all come back at once after an outage.
         until = time.monotonic() + seconds * random.uniform(0.8, 1)
         asks = failures == 0
         while (left := until - time.monotonic()) > 0 and self._address == address:
+            if failures == 0 and self._has_results():
+                return
             if not (asks and self._identity and self._takes_orders):
                 await asyncio.sleep(min(left, NOTICE_SECONDS))
                 continue
@@ -211,25 +204,36 @@ class Agent:
             return self._machine.results(self._identity)
         return []
 
-    async def _report_results(self, address: tuple[str, int]) -> None:
-        """Report what came of a command as soon as it has ended, until cancelled.
+    def _has_results(self) -> bool:
+        try:
+            return bool(self._results())
+        except (OSError, ValueError):  # a file is damaged, which reports complain about too
+            return False
 
-        Asking for orders goes on meanwhile: an order in an answer that nobody waits for
-        any more would be lost.
+    async def _ask_for_orders(self, address: tuple[str, int], identity: Identity) -> bytes | None:
+        """The answer, or None if a command has ended meanwhile.
+
+        The control center takes one request at a time, so this one has to end before the
+        report. It keeps its orders if the box hangs up before it has answered.
         """
-        while self._machine:
-            await asyncio.sleep(RESULT_SECONDS)
-            try:
-                if self._identity and self._results():
-                    await self._send(address, self._identity)
-            except Exception as error:
-                self._say(logging.WARNING, _reason(error))
-                return  # they are in the next report
+        tls = await asyncio.to_thread(identity.tls)
+        asking = asyncio.create_task(self._ask(address, identity, tls, "/v1/orders", {}))
+        try:
+            while not (await asyncio.wait([asking], timeout=RESULT_SECONDS))[0]:
+                if self._has_results():
+                    return None
+            return await asking
+        finally:
+            if not asking.done():
+                asking.cancel()
+                await asyncio.wait([asking])
 
     async def _follow_orders(self, address: tuple[str, int], identity: Identity) -> bool:
-        """Ask for orders and carry them out. Return whether there were any."""
-        tls = await asyncio.to_thread(identity.tls)
-        answer = json.loads(await self._ask(address, identity, tls, "/v1/orders", {}))
+        """Ask for orders and carry them out. Return whether there is something to report."""
+        given = await self._ask_for_orders(address, identity)
+        if given is None:
+            return True
+        answer = json.loads(given)
         orders = answer.get("orders") if isinstance(answer, dict) else None
         if not isinstance(orders, list):
             raise center.Refused("it did not send a list of orders")
