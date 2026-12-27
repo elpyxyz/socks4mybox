@@ -21,6 +21,7 @@ With plain Python there is only the proxy.
 | In `socks4mybox/` | |
 | --- | --- |
 | `server.py`, `protocol.py` | the SOCKS5 server and its messages |
+| `streams.py`, `records.py` | connecting and copying, and what is counted on the way |
 | `udp.py`, `udp_ports.py` | UDP |
 | `resolver.py`, `local.py` | looking up names, and keeping programs out of your network |
 | `users.py`, `passwords.py`, `gssapi_login.py` | logins |

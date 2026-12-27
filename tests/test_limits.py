@@ -13,7 +13,7 @@ from socks4mybox.limits import LoginThrottle, Throttle, allowance, network
 from socks4mybox.local import is_own_address, local_networks
 from socks4mybox.passwords import Secret
 from socks4mybox.resolver import is_public
-from socks4mybox.server import _open_first
+from socks4mybox.streams import open_first
 from tests.test_server import (
     ServerTestCase,
     domain_request,
@@ -418,7 +418,7 @@ class UnreadDataTests(ServerTestCase):
                 self.assertEqual((await self.connect(proxy, ipv4_request(port)))[1], 0)
 
     async def test_ends_if_nothing_is_read_for_long(self):
-        with mock.patch("socks4mybox.server.STALLED_AFTER", 0.5):
+        with mock.patch("socks4mybox.streams.STALLED_AFTER", 0.5):
             proxy = await self.start_proxy()
             sock = await self.finished_but_unread(proxy)
             self.assertEqual(len(proxy.connections), 1)
@@ -529,10 +529,10 @@ class FallbackTests(ServerTestCase):
         addresses = [(socket.AF_INET, f"8.8.8.{number}") for number in range(40)]
         with (
             mock.patch("asyncio.open_connection", open_connection),
-            mock.patch("socks4mybox.server.HAPPY_EYEBALLS_DELAY", 0.001),
+            mock.patch("socks4mybox.streams.HAPPY_EYEBALLS_DELAY", 0.001),
             self.assertRaises(OSError),
         ):
-            await _open_first(addresses, 80)
+            await open_first(addresses, 80)
         self.assertEqual((len(tried), most), (8, 3))
 
     async def test_next_address_is_tried(self):

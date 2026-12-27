@@ -31,7 +31,8 @@ from .identity import (
 )
 from .logs import LogBook
 from .orders import Orders
-from .server import Event, Socks5Server, format_address
+from .records import Event, format_address
+from .server import Socks5Server
 
 log = logging.getLogger(__name__)
 

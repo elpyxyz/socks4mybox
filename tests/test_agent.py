@@ -18,7 +18,7 @@ from socks4mybox.agent import Agent
 from socks4mybox.database import Database, day_of
 from socks4mybox.logs import PRIVATE, LogBook
 from socks4mybox.identity import IdentityError, JoinCode, KeyFolder, NewKey
-from socks4mybox.server import Event, Usage
+from socks4mybox.records import Event, Usage
 from socks4mybox.settings import Settings
 from tests.control_center import DAY, Authority, ControlCenter
 from tests.test_server import ServerTestCase, ipv4_request

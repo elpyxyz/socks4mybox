@@ -16,7 +16,7 @@ from socks4mybox.database import Database
 from socks4mybox.limits import LoginThrottle
 from socks4mybox.logs import LogBook
 from socks4mybox.passwords import Secret
-from socks4mybox.server import Usage
+from socks4mybox.records import Usage
 from socks4mybox.users import check_user
 from tests.test_public_address import answering
 from tests.test_server import NO_AUTH_HELLO, ServerTestCase, free_port, ipv4_request

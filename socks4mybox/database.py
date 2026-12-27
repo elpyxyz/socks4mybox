@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 
 from .logs import KEPT_PER_EVENT, LogEntry
 from .passwords import Secret, hash_password
-from .server import Event, Usage
+from .records import Event, Usage
 
 VERSION = 3
 DAYS_KEPT = 365
