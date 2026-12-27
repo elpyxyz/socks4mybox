@@ -330,6 +330,8 @@ class CommandsTests(StandIns, MovingTestCase):
         self.assertIn("does not allow", second["error"])
         self.assertNotIn("s3cret", str(logs.output))
         self.assertEqual((await joined.report())["machine"], "allow")
+        # The box only forgets them once it has the answer to its report.
+        await self.until(lambda: not joined._done)
         self.assertEqual((await joined.report())["done"], [])
 
     async def test_a_result_waits_until_the_control_center_has_it(self):
