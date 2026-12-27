@@ -100,10 +100,14 @@ flowchart LR
 | WireGuard worked, but fails later | it reports nothing until WireGuard works again. **It never goes back to the other way.** The proxy goes on working |
 | the control center moves, or its address or WireGuard key changes | nothing gets through. Set the new address, and join with a new code |
 | you go back to a version of the proxy from before this | the control center refuses it. Update again, or join with a new code |
+| the control center goes back to its database from before the move | it does not know the box's place in the network any more. Join with a new code |
 
 A new join code always starts from the beginning, over the address in the settings. After the
 move, changing `CONTROL_CENTER_HOST` or its port alone has no effect, but emptying the address
 still stops the reports.
+
+Once all your boxes have moved, the control center can close TCP port 7443 or 2222 again, until the
+next box joins that way.
 
 If it does not work, look at `docker compose logs proxy tunnel`.
 
@@ -112,7 +116,10 @@ root. Use [the script below](#wireguard) before it joins.
 
 ## Ways to the control center
 
-This is how a box joins, and with plain Python also how it reports.
+This is how a box joins, and with plain Python also how it reports. A box in Docker needs UDP 51820
+open as well, whichever way it joins, to [move to WireGuard](#only-through-wireguard-once-it-has-joined).
+It does that by itself. The steps under [WireGuard](#wireguard) are only for joining that way, and for
+plain Python.
 
 | | HTTPS | WireGuard | SSH |
 | --- | --- | --- | --- |
