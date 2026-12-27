@@ -27,9 +27,14 @@ def most_connections(megabytes: int) -> int:
     return max(1, (megabytes - 112) * MOST_CONNECTIONS // 400)
 
 
+def without_brackets(host: str) -> str:
+    """In .env and Docker's settings, IPv6 addresses are in brackets."""
+    return host.removeprefix("[").removesuffix("]")
+
+
 def parse_address(text: str) -> str:
-    """An IP address; Docker's settings write IPv6 ones in brackets."""
-    return str(ipaddress.ip_address(text.strip().removeprefix("[").removesuffix("]")))
+    """An IP address, which may be in brackets."""
+    return str(ipaddress.ip_address(without_brackets(text.strip())))
 
 
 def parse_host(text: str) -> str:
@@ -38,7 +43,7 @@ def parse_host(text: str) -> str:
     if not host:
         return ""
     try:
-        address = ipaddress.ip_address(host.removeprefix("[").removesuffix("]"))
+        address = ipaddress.ip_address(without_brackets(host))
     except ValueError:
         if len(host) <= 253 and _HOST_NAME.fullmatch(host):
             return host

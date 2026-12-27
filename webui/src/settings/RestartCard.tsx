@@ -26,7 +26,7 @@ export function RestartCard({ settings: { answer, load } }: { settings: Settings
       note="These need a restart, which ends all connections and logs you out. It takes a few seconds. If the proxy does not start with them, the old ones come back."
     >
       {answer.restart.request ? (
-        <Waiting docker={answer.docker} restart={answer.restart} load={load} />
+        <Restarting docker={answer.docker} restart={answer.restart} load={load} />
       ) : (
         <RestartForm answer={answer} error={answer.restart.error} load={load} ask={ask} />
       )}
@@ -169,14 +169,14 @@ function Field({ id, label, note, onChange, className, ...rest }: FieldProps) {
   );
 }
 
-interface WaitingProps {
+interface RestartingProps {
   docker: DockerSettings;
   restart: Restart;
   load: () => Promise<void>;
 }
 
 /** After the proxy has been asked to restart. */
-function Waiting({ docker, restart: { request, watched }, load }: WaitingProps) {
+function Restarting({ docker, restart: { request, watched }, load }: RestartingProps) {
   const { act, latest } = useProxy();
   const toast = useToast();
   const [busy, run] = useBusy();

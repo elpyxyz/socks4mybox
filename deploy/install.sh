@@ -21,8 +21,8 @@
 # password only in a terminal, not in a log.
 #
 # It also starts a helper container, which lets the web UI change its domain, the
-# addresses, the ports and the memory limit. That container controls Docker, and so the whole machine; the web UI's
-# does not. To do without the helper, now and later:
+# addresses, the ports and the memory limit. That container controls Docker, and so the
+# whole machine; the web UI's does not. To do without the helper, now and later:
 #
 #   ./deploy/install.sh --without-helper
 #

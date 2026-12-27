@@ -26,6 +26,7 @@ from .settings import (
     parse_host,
     parse_networks,
     parse_port,
+    without_brackets,
 )
 from .users import load_users, read_users
 
@@ -38,9 +39,7 @@ def _is_loopback(host: str) -> bool:
     if host == "localhost":
         return True
     try:
-        # In .env, IPv6 addresses are in brackets.
-        host = host.removeprefix("[").removesuffix("]")
-        return ipaddress.ip_address(host).is_loopback
+        return ipaddress.ip_address(without_brackets(host)).is_loopback
     except ValueError:
         return False
 

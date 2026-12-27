@@ -116,7 +116,7 @@ class Usage:
 
 @dataclass(frozen=True)
 class Session:
-    """A client that got past the login, if there is one, and what it has sent so far."""
+    """A client that got past the login, if it needed one."""
 
     reader: Reader
     writer: Writer
