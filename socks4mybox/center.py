@@ -22,11 +22,13 @@ async def ask(
     method: str,
     path: str,
     data: dict | None = None,
+    through: str | None = None,
 ) -> bytes:
     """Send a request and return the body of the answer.
 
     In HTTP/1.0, in which an answer is simply all there is until the end. It ignores
-    the system's proxy settings, and follows no redirects.
+    the system's proxy settings, and follows no redirects. ``through`` is a Unix socket
+    that leads there.
     """
     host, port = address
     body = b"" if data is None else json.dumps(data).encode()
@@ -35,8 +37,10 @@ async def ask(
         f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n\r\n"
     )
     async with asyncio.timeout(REQUEST_TIMEOUT):
-        reader, writer = await asyncio.open_connection(
-            host, port, ssl=tls, server_hostname=host
+        reader, writer = await (
+            asyncio.open_unix_connection(through, ssl=tls, server_hostname=host)
+            if through
+            else asyncio.open_connection(host, port, ssl=tls, server_hostname=host)
         )
         try:
             writer.write(head.encode() + body)

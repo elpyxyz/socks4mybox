@@ -10,7 +10,8 @@ starts again by itself after a reboot. Run the script again after changing `.env
 keeps your settings, users and data. To get a newer version, see [Update](#update).
 
 It also starts a small helper container, so that the web UI can
-[change what needs a restart](#change-settings-from-the-web-ui).
+[change what needs a restart](#change-settings-from-the-web-ui), and a tunnel container, which does
+nothing until this machine joins a [control center](control-center.md).
 
 Programs on this machine need no login, also when there are users. A user is for telling
 programs apart. To have every program log in, choose that under **Use without a login** on

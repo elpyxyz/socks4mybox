@@ -19,6 +19,7 @@ from .passwords import SHORTEST_PASSWORD
 from .restart import RestartRequests
 from .server import Socks5Server
 from .users import read_users
+from .wireguard import WireGuard
 
 DOCKER_PREFIX = "SOCKS4MYBOX_SHOW_"
 # What the logs page calls the start; see logs.py.
@@ -95,7 +96,11 @@ async def _run(
         # Before the first client too, as this decides what the logs keep private.
         code = os.environ.get(JOIN_CODE_VARIABLE, "")
         orders = Orders(server, control.accounts if control else None)
-        agent = Agent(server, args.control_center_keys, code, database, orders, logs)
+        tunnel = args.control_center_tunnel
+        wireguard = WireGuard(tunnel) if tunnel else None
+        agent = Agent(
+            server, args.control_center_keys, code, database, orders, logs, wireguard
+        )
 
     await server.start()
     for address in server.addresses:

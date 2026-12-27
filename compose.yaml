@@ -1,4 +1,4 @@
-# The proxy, Caddy, which serves the proxy's web UI, and a helper. Start them with
+# The proxy, Caddy, which serves the proxy's web UI, a tunnel and a helper. Start them with
 # deploy/install.sh, or copy .env.example to .env, set UI_PASSWORD, then:
 #
 #   docker compose up -d --build --remove-orphans
@@ -20,7 +20,7 @@ services:
   proxy:
     <<: *hardened
     mem_limit: ${PROXY_MEMORY:-512}m
-    build: .
+    build: { context: ., target: proxy }
     command:
       - --host=0.0.0.0
       # On 127.0.0.1, programs need no login, unless ANONYMOUS says otherwise.
@@ -37,6 +37,7 @@ services:
       - --control-center-report=${CONTROL_CENTER_REPORT:-all}
       - --control-center-orders=${CONTROL_CENTER_ORDERS:-refuse}
       - --control-center-keys=/data/control-center
+      - --control-center-tunnel=/run/tunnel
       - --database=/data/socks4mybox.db
       # From before there was a database. Its users are moved over once.
       - --users-file=/data/users.txt
@@ -61,6 +62,7 @@ services:
     volumes:
       - data:/data
       - control:/run/socks4mybox
+      - way:/run/tunnel
     networks: [proxy]
     healthcheck:
       test:
@@ -105,6 +107,22 @@ services:
       start_interval: 1s
     cap_add: [NET_BIND_SERVICE]
 
+  # Leads the proxy's reports to the control center through WireGuard. That takes the right
+  # to change a network, so it has one of its own, and the proxy reaches it only through a
+  # Unix socket. It does nothing until this box has joined a control center.
+  tunnel:
+    <<: *hardened
+    build: { context: ., target: tunnel }
+    mem_limit: 128m
+    cap_add: [NET_ADMIN]
+    # Nothing from the WireGuard network gets any further than this container.
+    sysctls: { net.ipv4.ip_forward: 0 }
+    volumes:
+      - tunnel:/tunnel
+      - way:/run/tunnel
+    networks: [tunnel]
+    init: true
+
   # Writes the domain, addresses, ports and memory limit chosen in the web UI to .env,
   # and has Docker start the other two again. Docker's socket gives control of the whole
   # machine, so only this container gets it. Nothing can connect to this container: it
@@ -133,8 +151,11 @@ services:
 networks:
   proxy:
   webui:
+  tunnel:
 
 volumes:
   data: # the database: users, traffic and recent activity
   control: # the socket between the proxy and Caddy
+  tunnel: # this box's private key for WireGuard
+  way: # the socket between the proxy and the tunnel
   caddy: # HTTPS certificates and their keys

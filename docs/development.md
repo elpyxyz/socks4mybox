@@ -9,14 +9,17 @@ flowchart LR
     subgraph Docker
         C[caddy<br>serves the web UI] -->|Unix socket| S[proxy<br>Python]
         S --- D[(volume data<br>users, traffic, key)]
+        T[tunnel<br>its own network]
         H[helper<br>no network] -->|asks for changes| S
     end
     H -->|Docker's socket| E[Docker and .env]
     S -->|TCP and UDP| I[Internet]
-    S -.->|reports, mutual TLS, if set up| M[Control center]
+    S -->|Unix socket| T
+    T -.->|reports, mutual TLS in WireGuard, if set up| M[Control center]
 ```
 
-With plain Python there is only the proxy.
+With plain Python there is only the proxy, which then reports to the control center itself. With
+Docker it does so only to join.
 
 | In `socks4mybox/` | |
 | --- | --- |
@@ -34,6 +37,7 @@ With plain Python there is only the proxy.
 | `logs.py` | what the logs page shows |
 | `restart.py` | changes that need a restart, which `deploy/apply-settings.sh` makes in the helper |
 | `agent.py`, `center.py`, `identity.py`, `orders.py` | the [control center](control-center.md): reports, requests, keys, and what it may change |
+| `wireguard.py`, `tunnel.py` | the way there once the box has joined; the second one runs in the tunnel's container |
 
 ## Tests
 
@@ -53,7 +57,7 @@ Two more need Docker:
 
 - `./tests/update.sh` updates and rolls back real installations, next to one that you
   already have.
-- `sudo ./tests/wireguard.sh` has a box join a control center through WireGuard. **Run it
+- `sudo ./tests/wireguard.sh` has a box join a control center, and move into WireGuard. **Run it
   only on a machine to spare:** it changes `.env` and the running proxy, and at the end
   removes the machine's own tunnel to a control center.
 

@@ -20,6 +20,9 @@ sequenceDiagram
     B->>B: Make a private key, which never leaves the box
     B->>C: Join: a certificate request, and proof of having the code
     C-->>B: Certificate for this box only
+    B->>C: My WireGuard key, signed
+    C-->>B: Your place in the WireGuard network, signed
+    B->>B: Try it. From here on only through WireGuard
     loop Every minute, over mutual TLS
         B->>C: Users, connections, activity, traffic, latest logs
     end
@@ -53,7 +56,8 @@ one computer, and what the box's log means if it does not show up.
    address goes in the first line depends on [the way the box takes](#ways-to-the-control-center).
 
 3. `docker compose logs proxy` now says `control center: joined`. The code is used up, so
-   you can delete it from `.env`.
+   you can delete it from `.env`. A moment later it says `from now on only through WireGuard`,
+   see [below](#only-through-wireguard-once-it-has-joined).
 
 With plain Python, the code goes in the environment, where other users cannot see it:
 
@@ -74,7 +78,41 @@ code.
 makes its own key and gets its own code. If several boxes shared one, whoever opened one
 box could pose as all of them. The key is in the volume `data`, in `control-center/`.
 
+## Only through WireGuard, once it has joined
+
+With Docker, a box can join any way you like. Then it sets up WireGuard by itself, tries it,
+and from then on reaches the control center **only** that way. You need to install nothing, and
+boxes that joined before do the same after an update. UDP port 51820 of the control center has to
+be reachable.
+
+```mermaid
+flowchart LR
+    subgraph Box
+        P["proxy"] -->|Unix socket| T["tunnel<br>a container of its own"]
+    end
+    P -->|"join, once"| G["Control center<br>port 7443"]
+    T -->|"everything after that,<br>WireGuard, UDP 51820"| G
+```
+
+| What happens | What the box does |
+| --- | --- |
+| WireGuard does not work, or the control center is too old for it | it stays on the way it joined, says why in its log, and tries again every hour |
+| WireGuard worked, but fails later | it reports nothing until WireGuard works again. **It never goes back to the other way.** The proxy goes on working |
+| the control center moves, or its address or WireGuard key changes | nothing gets through. Set the new address, and join with a new code |
+| you go back to a version of the proxy from before this | the control center refuses it. Update again, or join with a new code |
+
+A new join code always starts from the beginning, over the address in the settings. After the
+move, changing `CONTROL_CENTER_HOST` or its port alone has no effect, but emptying the address
+still stops the reports.
+
+If it does not work, look at `docker compose logs proxy tunnel`.
+
+**With plain Python** the box stays on the way you chose, because setting up WireGuard takes
+root. Use [the script below](#wireguard) before it joins.
+
 ## Ways to the control center
+
+This is how a box joins, and with plain Python also how it reports.
 
 | | HTTPS | WireGuard | SSH |
 | --- | --- | --- | --- |
@@ -273,6 +311,7 @@ redirects, and tries again after 2 minutes, then 4, up to 15.
 | `POST /v1/report` | **required** | the report above | anything, ignored |
 | `POST /v1/orders` | **required** | `{}` | `{"orders": [...]}`, see below |
 | `POST /v1/renew` | **required** | `{"signed"}` | `{"certificate"}` |
+| `POST /v1/wireguard` | **required** | `{"signed"}` | `{"signed"}` or `{}`, see below |
 
 `request` is a certificate request (PKCS #10) and `certificate` the certificate, both PEM. No
 part that is open to the internet has to be trusted with either:
@@ -291,6 +330,29 @@ in lowercase hex, and 22 to 128 characters of `A-Za-z0-9_-`. The secret starts w
 the box, as in `box-12-<random>`, and the box takes no certificate for another one, whose
 orders it would follow. Codes with `s4mb1-` are from before the proof. Boxes from then would send
 the secret, so give out no such codes any more.
+
+**WireGuard.** A box in Docker asks for its place in the network before its first report, and
+every hour until it has moved there.
+
+```json
+{"wireguard_key": "<the box's public key>", "time": 1798223162.25}
+{"box": "box-12", "time": 1798223162.5, "action": "wireguard",
+ "address": "10.77.0.16", "center_address": "10.77.0.1", "center_port": 7443,
+ "center_key": "<your public key>", "center_endpoint": "control.example.com:51820"}
+```
+
+- The first is what the box signs, in the same way as a request to renew. Check it like that, and
+  refuse one that is not newer than the last from this box. A new key replaces the old one, and the
+  same key gets the same address again.
+- The second is the answer, signed like an order. Both addresses are private IPv4 addresses, and the
+  key has to work within seconds.
+- Answer `{}` if the box is in the network already, because it was added with WireGuard. Any other
+  status than 200, such as 404 from before this, means that it is not possible.
+- The box tries `GET /v1/ca` there for up to 20 seconds. Only then does it switch, and it reports
+  there at once.
+- **From the first report that comes from the box's address in the network, refuse all requests of
+  that box from elsewhere,** with 403. Do not count the try: if the answer to it got lost, the box is
+  still on its old way. Lift this when the box joins with a new code.
 
 **Orders.** A box asks for them only while its settings allow them, between two reports. Hold
 back the answer until there is an order, for up to 25 seconds, so that orders arrive at once.
@@ -336,7 +398,7 @@ The control center must:
    `serverAuth` only, and keys for orders `emailProtection` only. Otherwise a box could pose as
    the control center, or the server could give orders.
 3. **Name every address of the server** in its certificate (`subjectAltName`): the domain,
-   and with WireGuard also the IP address in the tunnel.
+   and the IP address in the WireGuard network.
 4. **Decide itself which box it is.** It puts its own id for the box in the certificate and
    ignores the name in the request. The certificate's common name is the box and a number for
    each of its certificates, such as `box-12-3`. A box takes no certificate for another box

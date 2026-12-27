@@ -310,7 +310,7 @@ class SignatureTests(AgentTestCase):
         with mock.patch.dict(os.environ, {"PATH": ""}):
             self.refused(signed, "openssl")
         with self.assertLogs("socks4mybox.identity", "ERROR"):
-            with mock.patch("socks4mybox.identity._replace", side_effect=OSError("disk full")):
+            with mock.patch("socks4mybox.identity.replace_file", side_effect=OSError("disk full")):
                 self.refused(self.sign(), "cannot store")
             (self.identity.folder / "order").write_text("")
             self.refused(self.sign(), "cannot store")

@@ -149,6 +149,8 @@ start_all() {
     find_socket
     stop_helper
     start "$@" proxy caddy || return
+    docker compose up -d "$@" tunnel ||
+        echo "The tunnel did not start, so this box cannot use WireGuard to its control center." >&2
     docker compose up -d --remove-orphans "$@" helper ||
         echo "The helper did not start, so the web UI cannot restart it with other settings." >&2
 }
@@ -173,6 +175,9 @@ is_in() { as_owner git merge-base --is-ancestor "$1" "$2"; }
 # The name of the image of service $1.
 image_of() { docker compose config --images | grep -- "-$1\$"; }
 
+# Whether the proxy works without service $1.
+is_optional() { [ "$1" = helper ] || [ "$1" = tunnel ]; }
+
 forget_update() {
     as_owner git update-ref -d "$before_ref" && as_owner git update-ref -d "$after_ref"
 }
@@ -185,10 +190,10 @@ roll_back() {
     as_owner git reset -q --keep "$before_ref" || return
     as_owner git update-ref "$skip_ref" "$after_ref" || return
     missing=
-    for service in proxy caddy helper; do
+    for service in proxy caddy tunnel helper; do
         image=$(image_of "$service") || continue
         docker tag "$image:before-update" "$image" 2>/dev/null ||
-            [ "$service" = helper ] || missing="$missing $service"
+            is_optional "$service" || missing="$missing $service"
     done
     # Somebody may have removed the old images.
     # shellcheck disable=SC2086 # it is a list

@@ -43,6 +43,12 @@ key. With `CONTROL_CENTER_REPORT=totals` it gets numbers for the whole box only.
 
 - **Both sides prove who they are** (mutual TLS 1.3). The box trusts only the authority from
   its join code, not those that browsers trust.
+- **Once a box in Docker has joined, it reports only through WireGuard,** if that works, and
+  never goes back to the way it joined. Mutual TLS stays the same inside. Until it works, the box
+  stays on its old way, and says so in its log.
+- **A container of its own does that, the tunnel.** It has the right to change its own network, and
+  no other. It cannot read what it passes on, and the proxy does not get that right. Nothing
+  listens in it, so the control center gets no further.
 - **Every box has a key of its own,** which it makes itself and replaces with each renewal. Only
   who has the old key can renew, and the join code never leaves the box.
 - **The control center can only watch, unless you allow more on the box,** on its settings page
@@ -79,7 +85,7 @@ and database exports safe.
   has the same limit.
 - A user can have 500 connections open, and all users together 750.
 - With Docker, the proxy and the web server may each use up to 512 MB of memory, and the
-  helper 256 MB.
+  helper 256 MB. The tunnel may use 128 MB.
 
 With Docker, you can change these on the web UI's settings page, except the memory of
-the web server and the helper. More than 750 connections need more memory.
+the web server, the helper and the tunnel. More than 750 connections need more memory.

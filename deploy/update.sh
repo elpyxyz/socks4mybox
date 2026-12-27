@@ -40,12 +40,12 @@ check_password
 
 # The images that are running, one "service image" on each line.
 running=
-for service in proxy caddy helper; do
+for service in proxy caddy tunnel helper; do
     container=$(docker compose ps -q --status running "$service")
     if [ -n "$container" ]; then
         running="$running$service $(docker inspect -f '{{.Image}}' "$container")
 "
-    elif [ "$service" != helper ]; then
+    elif ! is_optional "$service"; then
         fail "$service is not running, so there is no working version to go back to. Start it
 with ./deploy/run.sh first, or update without a way back: ./deploy/install.sh"
     fi
@@ -59,7 +59,7 @@ name_images() {
 }
 
 forget_images() {
-    for service in proxy caddy helper; do
+    for service in proxy caddy tunnel helper; do
         docker image rm "$(image_of "$service")$1" >/dev/null 2>&1 || true
     done
 }
