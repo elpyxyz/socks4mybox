@@ -214,6 +214,10 @@ if os.path.exists(old):
         if version(before) != version(current):
             with open_db(undone) as kept:
                 current.backup(kept)
+                # Clear what was deleted, as update.sh does. Going back matters more.
+                with contextlib.suppress(sqlite3.Error):
+                    kept.execute("PRAGMA temp_store = MEMORY")
+                    kept.execute("VACUUM")
             before.backup(current)
             print("The old version cannot read the new database, so the one from before the update")
             print("is back. Users, settings and traffic since then are only in", undone)

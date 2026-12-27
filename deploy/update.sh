@@ -81,6 +81,10 @@ with (
     contextlib.closing(sqlite3.connect(new)) as copy,
 ):
     db.backup(copy)
+    # What was deleted, such as removed users, is otherwise still in the file. In memory,
+    # as the container has no folder for temporary files.
+    copy.execute("PRAGMA temp_store = MEMORY")
+    copy.execute("VACUUM")
 os.replace(new, "/data/before-update.db")
 END
     as_owner git update-ref "$after_ref" "$new" && as_owner git update-ref "$before_ref" "$old"
