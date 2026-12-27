@@ -37,6 +37,7 @@ Docker it does so only to join.
 | `logs.py` | what the logs page shows |
 | `restart.py` | changes that need a restart, which `deploy/apply-settings.sh` makes in the helper |
 | `agent.py`, `center.py`, `identity.py`, `orders.py` | the [control center](control-center.md): reports, requests, keys, and what it may change |
+| `machine.py` | passing commands on to the machine, where `deploy/machine.py` checks and runs them |
 | `wireguard.py`, `tunnel.py` | the way there once the box has joined; the second one runs in the tunnel's container |
 
 ## Tests
@@ -59,7 +60,8 @@ Three more need Docker:
   other image to try that.
 - `./tests/update.sh` updates and rolls back real installations, next to one that you
   already have.
-- `sudo ./tests/wireguard.sh` has a box join a control center, and move into WireGuard. **Run it
+- `sudo ./tests/wireguard.sh` has a box join a control center, move into WireGuard, and run commands
+  from there. It also needs systemd. **Run it
   only on a machine to spare:** it changes `.env` and the running proxy, and at the end
   removes the machine's own tunnel to a control center.
 
@@ -73,7 +75,8 @@ with [automatic updates](docker.md#update-by-itself) install it in the next nigh
 tag that is out: they would stop updating.
 
 To try a control center by hand, run `python3 -m tests.control_center 127.0.0.1 8443`. It
-prints a join code, then every report.
+prints a join code, then every report. Each line that you type is an order, such as
+`{"action": "disconnect", "connection": 1, "started": 1798223162}`.
 
 ## The web UI
 

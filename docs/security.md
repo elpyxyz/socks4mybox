@@ -53,8 +53,12 @@ key. With `CONTROL_CENTER_REPORT=totals` it gets numbers for the whole box only.
   who has the old key can renew, and the join code never leaves the box.
 - **The control center can only watch, unless you allow more on the box,** on its settings page
   or with `CONTROL_CENTER_ORDERS=allow`. It can then end connections, and add, change and remove
-  users. It can never change settings or run anything. The box checks every order itself, and
-  takes only those that are signed for it.
+  users, but not change settings. The box checks every order itself, and takes only those that are
+  signed for it.
+- **It can run commands on the machine only after root has [switched that on](control-center.md#let-the-control-center-run-commands)
+  there.** Then whoever takes over the control center is root on this machine. The proxy cannot run
+  anything: a service outside Docker checks the signature of each command itself, and commands come
+  only through WireGuard.
 - **Whoever took the control center over** would see what the users of every box do. On boxes
   that allow orders, they could also give themselves a login to the proxy. For that they need
   more than the part that is open to the internet, which cannot sign orders.

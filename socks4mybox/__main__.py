@@ -13,6 +13,7 @@ from .agent import Agent
 from .control import ControlServer
 from .database import Database, DatabaseError
 from .logs import LogBook
+from .machine import Machine
 from .options import JOIN_CODE_VARIABLE, PASSWORD_VARIABLE, parse_args
 from .orders import Orders
 from .passwords import SHORTEST_PASSWORD
@@ -98,8 +99,12 @@ async def _run(
         orders = Orders(server, control.accounts if control else None)
         tunnel = args.control_center_tunnel
         wireguard = WireGuard(tunnel) if tunnel else None
+        # Only in Docker, which is where the way through WireGuard is.
+        data = os.path.dirname(args.database) if tunnel and args.database else None
+        machine = Machine(os.path.join(data, "machine")) if data else None
         agent = Agent(
-            server, args.control_center_keys, code, database, orders, logs, wireguard
+            *(server, args.control_center_keys, code, database, orders, logs),
+            *(wireguard, machine),
         )
 
     await server.start()

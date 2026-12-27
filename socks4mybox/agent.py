@@ -2,12 +2,14 @@
 
 It only ever connects out, and ignores everything in the answers but certificates, its
 place in the WireGuard network and, if the settings allow it, the few orders in orders.py.
+Commands for the whole machine it only passes on, see machine.py.
 It runs if the settings have a control center's address, and does nothing until there is a
 join code. What it says, and how, is in docs/control-center.md. Who is who is up to
 identity.py, and moving into WireGuard to wireguard.py.
 """
 
 import asyncio
+import contextlib
 import dataclasses
 import itertools
 import json
@@ -30,6 +32,7 @@ from .identity import (
     trusting_nobody_yet,
 )
 from .logs import LogBook
+from .machine import ACTIONS, Machine
 from .orders import Orders
 from .records import Event
 from .server import Socks5Server
@@ -55,6 +58,8 @@ LOGS_PER_REPORT = 20
 # This is the least time between two questions, in case it does not.
 ASK_SECONDS = 5
 MOST_ORDERS = 20
+# How soon it notices that a command on the machine has ended.
+RESULT_SECONDS = 0.5
 
 
 class Agent:
@@ -69,6 +74,7 @@ class Agent:
         orders: Orders | None = None,
         logs: LogBook | None = None,
         wireguard: WireGuard | None = None,
+        machine: Machine | None = None,
     ) -> None:
         self._proxy = proxy
         self._orders = orders or Orders(proxy)
@@ -85,6 +91,9 @@ class Agent:
         self._identity: Identity | None = None
         self._wireguard = wireguard
         self._try_wireguard_at = 0.0
+        # Whether the control center says that this box was in its network from the start.
+        self._joined_in_wireguard = False
+        self._machine = machine
         self._said: dict[str, str] = {}
         self._waiting: deque[tuple[int, Event]] = deque()
         self._event_ids = itertools.count(1)
@@ -147,12 +156,21 @@ class Agent:
 
         Orders are carried out meanwhile, after which the next report is due at once.
         """
+        reporting = asyncio.create_task(self._report_results(address))
+        try:
+            await self._wait_for_orders(address, failures)
+        finally:
+            reporting.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await reporting
+
+    async def _wait_for_orders(self, address: tuple[str, int], failures: int) -> None:
         seconds = min(REPORT_SECONDS * 2 ** min(failures, 10), MOST_SECONDS)
         # So that many boxes do not all come back at once after an outage.
         until = time.monotonic() + seconds * random.uniform(0.8, 1)
         asks = failures == 0
         while (left := until - time.monotonic()) > 0 and self._address == address:
-            if not (asks and self._identity and self._orders.allowed):
+            if not (asks and self._identity and self._takes_orders):
                 await asyncio.sleep(min(left, NOTICE_SECONDS))
                 continue
             asked = time.monotonic()
@@ -166,6 +184,36 @@ class Agent:
             else:
                 await asyncio.sleep(max(0, asked + ASK_SECONDS - time.monotonic()))
 
+    @property
+    def _takes_orders(self) -> bool:
+        return self._orders.allowed or self._takes_commands
+
+    @property
+    def _takes_commands(self) -> bool:
+        """Only while root on the machine has switched that on, and only through WireGuard."""
+        if not (self._machine and self._identity):
+            return False
+        try:
+            in_wireguard = self._joined_in_wireguard or self._way(self._identity) is not None
+            return in_wireguard and self._machine.takes_commands_for(self._identity)
+        except (OSError, ValueError):  # a file is damaged, which reports complain about too
+            return False
+
+    async def _report_results(self, address: tuple[str, int]) -> None:
+        """Report what came of a command as soon as it has ended, until cancelled.
+
+        Asking for orders goes on meanwhile: an order in an answer that nobody waits for
+        any more would be lost.
+        """
+        while self._machine:
+            await asyncio.sleep(RESULT_SECONDS)
+            try:
+                if self._identity and self._machine.results():
+                    await self._send(address, self._identity)
+            except Exception as error:
+                self._say(logging.WARNING, _reason(error))
+                return  # they are in the next report
+
     async def _follow_orders(self, address: tuple[str, int], identity: Identity) -> bool:
         """Ask for orders and carry them out. Return whether there were any."""
         tls = await asyncio.to_thread(identity.tls)
@@ -174,20 +222,32 @@ class Agent:
         if not isinstance(orders, list):
             raise center.Refused("it did not send a list of orders")
         for order in orders[:MOST_ORDERS]:
-            if not isinstance(order, dict) or not isinstance(order.get("id"), int):
-                raise center.Refused("it sent an order without a number")
-            error = await self._carry_out(order.get("signed"), identity)
-            self._done.append({"id": order["id"], "error": error})
+            match order:
+                case {"id": int(number)} if 0 <= number < 2**53:
+                    pass
+                case _:
+                    raise center.Refused("it sent an order without a number")
+            error = await self._carry_out(number, order.get("signed"), identity)
+            if error is not None:
+                self._done.append({"id": number, "error": error})
         return bool(orders)
 
-    async def _carry_out(self, signed: object, identity: Identity) -> str:
-        """Return what went wrong, or ""."""
+    async def _carry_out(self, number: int, signed: object, identity: Identity) -> str | None:
+        """Return what went wrong, or "". None if the machine will say that later."""
         try:
             order = await asyncio.to_thread(identity.open_order, signed)
         except IdentityError as error:
             log.warning("control center: refused an order: %s", error)
             return str(error)
-        return await self._orders.carry_out(order)
+        if order.get("action") not in ACTIONS:
+            return await self._orders.carry_out(order)
+        if not self._machine or not self._takes_commands:
+            log.warning("control center: refused a command for the machine")
+            return "This box does not take commands for its machine."
+        # Without its text, as the control center gets these logs too.
+        log.info("control center: passed on an order to the machine")
+        await asyncio.to_thread(self._machine.pass_on, number, str(signed))
+        return None
 
     def _say(self, level: int, message: str, about: str = "reports") -> None:
         """Log it, unless it is what was said last about the same."""
@@ -209,19 +269,7 @@ class Agent:
             raise IdentityError("this box's certificate has expired; it needs a new join code")
         tls = await asyncio.to_thread(self._identity.tls)
         await self._move_into_wireguard(address, self._identity, tls)
-        while True:
-            today = day_of(time.time())
-            report = await self.report()
-            await self._ask(address, self._identity, tls, "/v1/report", report)
-            # Only now, so that what a failed report had is in the next one too.
-            del self._done[: len(report["done"])]
-            if "traffic" in report:
-                self._reported_day = today
-            sent = report.get("events", [])
-            while sent and self._waiting and self._waiting[0][0] <= sent[-1]["id"]:
-                self._waiting.popleft()
-            if len(sent) < EVENTS_PER_REPORT:
-                break
+        await self._send(address, self._identity)
         if way := self._way(self._identity):
             self._say(logging.INFO, f"reporting to {way.center_address} through WireGuard")
         else:
@@ -236,6 +284,25 @@ class Agent:
                 self._keys.renew, self._identity, key, center.certificate_in(answer)
             )
             log.info("control center: certificate renewed")
+
+    async def _send(self, address: tuple[str, int], identity: Identity) -> None:
+        """Send reports until all that waits has been sent."""
+        tls = await asyncio.to_thread(identity.tls)
+        while True:
+            today = day_of(time.time())
+            report = await self.report()
+            await self._ask(address, identity, tls, "/v1/report", report)
+            # Only now, so that what a failed report had is in the next one too.
+            self._done = [done for done in self._done if done not in report["done"]]
+            if self._machine:
+                self._machine.forget(report["done"])
+            if "traffic" in report:
+                self._reported_day = today
+            sent = report.get("events", [])
+            while sent and self._waiting and self._waiting[0][0] <= sent[-1]["id"]:
+                self._waiting.popleft()
+            if len(sent) < EVENTS_PER_REPORT:
+                break
 
     def _way(self, identity: Identity) -> Way | None:
         """Through WireGuard, or None as long as this box has not moved there."""
@@ -270,6 +337,7 @@ class Agent:
             problem = f"WireGuard does not work, so not using it yet: {_reason(error)}"
             self._say(logging.WARNING, problem, about="wireguard")
         else:
+            self._joined_in_wireguard = not moved
             if moved:
                 log.info("control center: from now on only through WireGuard")
             else:
@@ -299,6 +367,7 @@ class Agent:
         their hashes, keys and codes must never be in here.
         """
         proxy = self._proxy
+        results = self._machine.results() if self._machine else []
         traffic = []
         if self._database and not self._totals_only:
             since = self._reported_day or day_of(time.time() - DAYS_SHOWN * 24 * 60 * 60)
@@ -315,7 +384,8 @@ class Agent:
             "needs_login": proxy.needs_login,
             "local": proxy.local,
             "orders": proxy.settings.control_center_orders,
-            "done": self._done[:MOST_ORDERS],
+            "machine": "allow" if self._takes_commands else "refuse",
+            "done": (results + self._done)[:MOST_ORDERS],
         }
         if self._totals_only:
             self._waiting.clear()

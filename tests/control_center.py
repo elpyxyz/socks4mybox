@@ -7,6 +7,8 @@ website. To try it by hand, which prints a join code and then every report:
 
 It can also give the box a place in a WireGuard network, whose interface here is wg0. For
 that, add the public key of that and where the box finds it, such as 192.0.2.1:51820.
+
+Each line that you type is an order, such as {"action": "run_command", "command": "id"}.
 """
 
 import asyncio
@@ -20,6 +22,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -243,6 +246,11 @@ class WireGuardCenter(ControlCenter):
         subprocess.run(command, check=True)
 
 
+def read_orders(center):
+    for number, line in enumerate(sys.stdin, 1):
+        center.orders.append(center.order(number, **json.loads(line)))
+
+
 async def main(host, port, key=None, endpoint=None):
     with tempfile.TemporaryDirectory() as folder:
         center = (WireGuardCenter if key else ControlCenter)(folder, host)
@@ -251,6 +259,8 @@ async def main(host, port, key=None, endpoint=None):
             center.way["center_port"] = int(port)
         await center.start("0.0.0.0" if key else host, int(port))
         print(center.add_box("box-1"), flush=True)
+        # A thread, as it cannot be interrupted while it waits for a line.
+        threading.Thread(target=read_orders, args=(center,), daemon=True).start()
         shown = 0
         while True:
             await asyncio.sleep(0.2)

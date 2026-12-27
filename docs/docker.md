@@ -59,6 +59,7 @@ On a phone, the dashboard is split into tabs. A login lasts 12 hours.
 | `run.sh` | starts everything, or restarts what a new build or `.env` changed |
 | `restart.sh` | restarts everything, which ends all open connections |
 | `stop.sh` | stops everything until you use `run.sh`, and keeps settings and data |
+| `machine-control.sh` | lets the control center [run commands](control-center.md#let-the-control-center-run-commands) on this machine, as root; off by default |
 
 ## Settings
 

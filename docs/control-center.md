@@ -3,7 +3,8 @@
 A **box** is a machine that runs this proxy. The **control center** is a separate website
 that watches many boxes. A box reports to it once a minute. The control center never
 connects to a box, so a box needs no open port. It cannot change anything on a box either,
-unless you [allow that on the box](#let-the-control-center-change-things).
+unless you [allow that on the box](#let-the-control-center-change-things), and it cannot run
+commands on the machine unless you [switch that on as root](#let-the-control-center-run-commands).
 
 Nothing is sent until you do the steps below.
 
@@ -198,7 +199,8 @@ If the two differ, the later change counts. What you saved in the web UI stays u
 in `.env` changes. So if you allowed it in the web UI while `.env` says `refuse`, take it back in
 the web UI: `.env` says `refuse` already, and running `./deploy/run.sh` again changes nothing.
 
-The control center can then do these four things, and nothing else:
+The control center can then do these four things, and nothing else.
+[Commands for the machine](#let-the-control-center-run-commands) have a switch of their own:
 
 | Order | What the box does |
 | --- | --- |
@@ -223,6 +225,54 @@ The control center can then do these four things, and nothing else:
 
 With plain Python and a users file, only `disconnect` works.
 
+## Let the control center run commands
+
+**Any command, as root, on the whole machine.** Off unless root switches it on, on the machine
+itself. The page of the box in the control center shows the command for that:
+
+```sh
+sudo ./deploy/machine-control.sh on box-12 <fingerprint>
+sudo ./deploy/machine-control.sh off
+```
+
+**Whoever takes over the control center then has this machine too.** So switch it on only where you
+need it, and protect the control center: turn on its second factor.
+
+```mermaid
+sequenceDiagram
+    participant C as Control center
+    participant P as Proxy, in Docker
+    participant S as Service on the machine, root
+    P->>C: Any orders? (only through WireGuard)
+    C-->>P: A command, signed
+    S->>P: Anything for me?
+    P-->>S: The command, still signed
+    S->>S: Check signature, box and time, and that it is new
+    S->>S: Write it to the machine's log, then run it
+    S->>P: How it ended, and what it printed
+    P->>C: The same, at once (only through WireGuard)
+```
+
+- **Commands come only through WireGuard.** A box that has [not moved there](#only-through-wireguard-once-it-has-joined)
+  takes none.
+- **The service trusts nobody but the control center.** It checks each order itself, with a copy of
+  the control center's certificate that the fingerprint has proved to be the right one. Whoever took
+  over the proxy, or the part of the control center that is open to the internet, can run nothing.
+- **One command at a time, for at most 30 minutes.** The control center can stop it before. You see
+  the last 64 KB of what it printed when it has ended. There is no live terminal, and a command that
+  asks something gets no answer.
+- **When a command ends, so does all that it started in the background.** Start what is to stay with
+  `systemctl` or `systemd-run`.
+- **Restarting Docker or updating the proxy works.** The result comes once the proxy is back. After a
+  restart of the machine, the box says that the command was interrupted.
+- **The machine's log has every command in full:** `journalctl -u socks4mybox-machine`. Do not put
+  passwords in commands: they would be in there, and in the control center.
+- **A new join code switches it off.** Neither an update nor a setting in the web UI can switch it on.
+
+It needs systemd, Python 3.9 or later and OpenSSL 3 on the machine, and Docker that belongs to root.
+It does not work with plain Python. The service is a copy of `deploy/machine.py` that only root can
+change, so an update leaves it as it is. If there is a new version, `update.sh` says so.
+
 ## What a box sends
 
 What the web UI shows: users, open connections, recent activity, traffic, settings and a
@@ -244,7 +294,7 @@ user by day. The preview of the logs then shows when something was logged, but n
 {
   "report": "all", "version": "0.2.0", "started": 1798223162, "needs_login": true, "local": false,
   "opened": 340, "open": 1, "sent": 1048576, "received": 73400320, "user_count": 2,
-  "orders": "allow", "done": [{"id": 7, "error": ""}],
+  "orders": "allow", "machine": "refuse", "done": [{"id": 7, "error": ""}],
 
   "users": ["alice", "bob"],
   "settings": {"anonymous": "local", "private_network": "block", "...": "..."},
@@ -277,7 +327,8 @@ user by day. The preview of the logs then shows when something was logged, but n
 | `open`, `user_count` | how many connections are open now, and how many users there are |
 | `local` | whether only the box itself can reach the proxy |
 | `orders` | `allow` if the control center may change things, otherwise `refuse` |
-| `done` | what came of the orders since the last report; `error` is empty if it worked |
+| `machine` | `allow` if the control center may run commands, otherwise `refuse`. Older boxes do not send it, and take none |
+| `done` | what came of the orders since the last report; `error` is empty if it worked. [Commands](#commands) have more |
 | `settings` | those of the web UI's settings page that need no restart, but not its password |
 | `connections` | the ones open now, all of them |
 | `events` | what ended since the last report, oldest first: `closed` connections, `failed` requests and refused `login`s |
@@ -360,7 +411,7 @@ every hour until it has moved there.
   that box from elsewhere,** with 403. Do not count the try: if the answer to it got lost, the box is
   still on its old way. Lift this when the box joins with a new code.
 
-**Orders.** A box asks for them only while its settings allow them, between two reports. Hold
+**Orders.** A box asks for them only while `orders` or `machine` is `allow`, between two reports. Hold
 back the answer until there is an order, for up to 25 seconds, so that orders arrive at once.
 After orders the box reports at once, with what came of each one in `done`.
 
@@ -395,6 +446,37 @@ After orders the box reports at once, with what came of each one in `done`.
 - At most 20 at once, and 64 KB, which is enough for about 12. Send each one **only once**, and none
   that is older than a minute: whoever gave it has given up on it by then.
 - Boxes from before this do not ask, and their reports have no `orders`.
+
+<a id="commands"></a>**Commands** are orders too, with these two actions:
+
+```json
+{"box": "box-12", "time": 1798223162.25, "action": "run_command", "command": "systemctl status docker"}
+{"box": "box-12", "time": 1798223170.5, "action": "stop_command"}
+```
+
+- Give them only to a box whose last report has `"machine": "allow"`, and only if it asks **from its
+  address in the WireGuard network**. The box refuses them otherwise, but the service that runs them
+  cannot tell which way an order came.
+- `command` is text for `/bin/sh` of at most 4000 bytes in UTF-8. Line breaks and tabs are the only
+  control characters in it. Send one at a time: a second one is refused while the first is running.
+- Show the command that switches this on with the name of the box and the SHA-256 of the CA
+  certificate, as in the join code.
+
+What came of `run_command` is in `done` once it has ended, which can be after more than 30 minutes, if
+the proxy was away. That of `stop_command` has only `id` and `error`.
+
+```json
+{"id": 7, "error": "", "exit": 0, "output": "...", "cut": false}
+```
+
+| Field | What it is |
+| --- | --- |
+| `error` | empty if the command ended by itself, whatever its exit status |
+| `exit` | the exit status, 0 to 255, or `null` if it did not end by itself |
+| `output` | the last 64 KB that it printed, errors included. It can hold anything: show it as text only |
+| `cut` | whether there was more |
+
+An order that was refused has only `id` and `error`, also if it was a command.
 
 The control center must:
 

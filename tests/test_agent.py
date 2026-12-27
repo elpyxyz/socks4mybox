@@ -101,6 +101,7 @@ class AgentTests(AgentTestCase):
                 "logs": [],
                 "traffic": [],
                 "orders": "refuse",
+                "machine": "refuse",
                 "done": [],
             },
         )
@@ -209,8 +210,8 @@ class AgentTests(AgentTestCase):
         self.assertEqual(
             sorted(report),
             [
-                "done", "local", "needs_login", "open", "opened", "orders", "received",
-                "report", "sent", "started", "user_count", "version",
+                "done", "local", "machine", "needs_login", "open", "opened", "orders",
+                "received", "report", "sent", "started", "user_count", "version",
             ],
         )  # fmt: skip
         self.assertEqual((report["report"], report["user_count"]), ("totals", 1))
