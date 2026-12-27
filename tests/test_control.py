@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 import sqlite3
 import stat
@@ -13,6 +14,7 @@ from socks4mybox.control import ControlServer
 from socks4mybox.public_address import PublicAddress
 from socks4mybox.database import Database
 from socks4mybox.limits import LoginThrottle
+from socks4mybox.logs import LogBook
 from socks4mybox.passwords import Secret
 from socks4mybox.server import Usage
 from socks4mybox.users import check_user
@@ -96,6 +98,8 @@ class ControlTests(ControlTestCase):
         self.assertEqual((await self.call("health"))[0], 200)
         self.assertEqual((await self.call("state"))[0], 401)
         self.assertEqual((await self.call("settings"))[0], 401)
+        self.assertEqual((await self.call("logs"))[0], 401)
+        self.assertEqual((await self.call("export/logs"))[0], 401)
         for path in (
             "logout",
             "users/save",
@@ -111,6 +115,43 @@ class ControlTests(ControlTestCase):
                 self.assertEqual((await self.call(path, {}))[0], 401)
         self.cookie = "socks4mybox=guess"
         self.assertEqual((await self.call("state"))[0], 401)
+
+    async def test_logs_show_what_was_done_and_outlast_a_restart(self):
+        logger = logging.getLogger("socks4mybox")
+        self.addCleanup(logger.setLevel, logger.level)
+        logger.setLevel(logging.INFO)
+        book = self.control._logs
+        logger.addHandler(book)
+        self.addCleanup(logger.removeHandler, book)
+        await self.try_password("wr0ng-password")
+        await self.log_in()
+        await self.call("users/save", {"name": "bob", "password": "b0b-secret-pass"})
+        await self.call("users/remove", {"name": "bob"})
+        logger.removeHandler(book)
+
+        status, _, answer = await self.call("logs")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [(e["severity"], e["event"], e["message"]) for e in answer["logs"]],
+            [
+                ("info", "Users changed", "web UI: removed user 'bob'"),
+                ("info", "Users changed", "web UI: added user 'bob'"),
+                ("info", "Web UI login", "web UI: login from ''"),
+                ("warning", "Web UI login", "web UI: wrong password from '192.0.2.1'"),
+            ],
+        )
+        self.assertNotIn("wr0ng-password", json.dumps(answer))
+        self.assertNotIn("b0b-secret-pass", json.dumps(answer))
+
+        await self.control.save()
+        await self.control.save()  # nothing twice
+        later = LogBook()
+        later.handle(logging.makeLogRecord({"msg": "listening", "levelno": logging.INFO}))
+        ControlServer(self.proxy, self.database, PASSWORD, logs=later)
+        self.assertEqual(
+            [entry.message for entry in later.entries()],
+            [*(e["message"] for e in reversed(answer["logs"])), "listening"],
+        )
 
     async def test_wrong_password(self):
         for password in ("", "wrong", "\ud800"):

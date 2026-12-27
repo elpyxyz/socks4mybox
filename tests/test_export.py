@@ -1,5 +1,6 @@
 import csv
 import io
+import logging
 import sqlite3
 
 from socks4mybox.export import activity
@@ -16,7 +17,7 @@ class ExportTests(ControlTestCase):
         return await self.control._export(what)
 
     async def test_needs_a_login(self):
-        for what in ("database", "activity", "traffic"):
+        for what in ("database", "activity", "traffic", "logs"):
             self.assertEqual((await self.call(f"export/{what}"))[0], 401)
         await self.log_in()
         self.assertEqual((await self.call("export/passwd"))[0], 404)
@@ -46,7 +47,7 @@ class ExportTests(ControlTestCase):
         self.addCleanup(copy.close)
         copy.deserialize(content)
         self.assertEqual(copy.execute("PRAGMA integrity_check").fetchall(), [("ok",)])
-        self.assertEqual(copy.execute("PRAGMA user_version").fetchone(), (2,))
+        self.assertEqual(copy.execute("PRAGMA user_version").fetchone(), (3,))
         self.assertEqual(copy.execute("SELECT name FROM users").fetchall(), [("alice",)])
         self.assertEqual(
             copy.execute("SELECT name FROM settings").fetchall(), [("connections_per_user",)]
@@ -68,6 +69,15 @@ class ExportTests(ControlTestCase):
         self.assertEqual(first[4], "a.example:443")
         self.assertEqual(len(header), len(first))
         self.assertEqual(rows(await self.export("traffic"))[1][1:], ["alice", "1", "20", "30"])
+
+    async def test_logs(self):
+        self.control._logs.handle(
+            logging.makeLogRecord({"msg": "=1+1", "levelno": logging.ERROR, "created": 0})
+        )
+        self.assertEqual(
+            rows(await self.export("logs"))[1:],
+            [["1970-01-01 00:00:00", "error", "Proxy", "'=1+1"]],
+        )
 
     async def test_formulas_and_odd_text(self):
         names = ["+1", "-1", "@SUM(A1)", "\t=1", "ž", "\ud800"]

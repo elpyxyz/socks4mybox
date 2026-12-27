@@ -37,6 +37,16 @@ export interface ProxyEvent extends Traffic {
   time: number;
 }
 
+export interface LogEntry {
+  /** Higher is later. */
+  id: number;
+  severity: "info" | "warning" | "error";
+  /** What kind of thing happened, in a few words. */
+  event: string;
+  time: number;
+  message: string;
+}
+
 export interface ProxyState extends Traffic {
   now: number;
   started: number;

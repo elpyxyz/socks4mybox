@@ -1,6 +1,6 @@
 /* The tables. Every one of them is built the same way, see components/Table.tsx: a wide
    first column, columns of text that may hold a long address, columns of figures, and a
-   last one for a button. Where a table gets too narrow for columns, whatever the size of
+   last one for a button. The logs have columns of short words, and one line of text. Where a table gets too narrow for columns, whatever the size of
    the screen, each row becomes a small block of its own. That takes more than utility
    classes, so it is written here. */
 
@@ -44,6 +44,21 @@
     }
     td.tools {
       width: 0;
+    }
+    /* A text that takes what the other columns leave, and never makes the table wider.
+       The rows are all as high as one with a button. */
+    .line {
+      width: 100%;
+      max-width: 0;
+    }
+    th.word {
+      padding-right: 1rem;
+    }
+    tbody tr:has(> .line) > td {
+      height: calc(var(--control-small) + 1.3rem + 1px);
+    }
+    tbody tr:has(> .line):has([aria-expanded="true"]) > td {
+      vertical-align: baseline;
     }
     td:last-child {
       padding-right: 0;
@@ -146,6 +161,18 @@
         font-weight: 600;
         color: var(--color-text);
       }
+      tbody td.line {
+        flex: 1 0 100%;
+        width: auto;
+        max-width: none;
+      }
+      tbody td.word.title {
+        font-weight: 600;
+        color: var(--color-text);
+      }
+      tbody td.when {
+        flex: 1 0 100%;
+      }
       tbody td[data-label]::before {
         content: attr(data-label) " ";
       }
@@ -175,6 +202,17 @@
         top: 50%;
         translate: 0 -50%;
         width: auto;
+      }
+      /* A line of text needs all of the width, so there the button is above it. */
+      tbody tr:has(> .line):has(td.tools button) {
+        padding-right: 0;
+      }
+      tbody tr:has(> .line) > td {
+        height: auto;
+      }
+      tbody tr:has(> .line) > td.tools {
+        top: 0.8rem;
+        translate: none;
       }
       tbody tr.details {
         display: block;

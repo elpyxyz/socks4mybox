@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./App";
-import type { Connection, ProxyState } from "./types";
+import type { Connection, LogEntry, ProxyState } from "./types";
 
 // Stands in for the proxy, with one password and a login that is on or off.
 let loggedIn: boolean;
@@ -11,6 +11,7 @@ let daysError: string;
 let down: boolean;
 let users: string[];
 let connections: Connection[];
+let logs: LogEntry[];
 let posted: { path: string; type: string | null; body: unknown }[];
 
 const SITE_MAP = readFileSync("public/sitemap.xml", "utf8");
@@ -94,6 +95,8 @@ async function fakeProxy(address: string, options: RequestInit = {}) {
         local: true,
         restart: { request: null, watched: true, error: "" },
       });
+    case "logs":
+      return answer(200, { logs });
     case "logout":
       loggedIn = false;
       return answer(200, {});
@@ -118,6 +121,7 @@ beforeEach(() => {
   down = false;
   users = ["alice"];
   connections = [];
+  logs = [];
   posted = [];
   location.hash = "";
   vi.stubGlobal("fetch", vi.fn(fakeProxy));
@@ -317,4 +321,48 @@ test("the dashboard is up to date again after another page was open", async () =
   await waitFor(() => expect(location.hash).toBe("#settings"));
   history.back();
   await screen.findByText("No connections open");
+});
+
+const entry = (id: number, severity: LogEntry["severity"], message: string): LogEntry => ({
+  id,
+  severity,
+  event: `Event ${id}`,
+  time: NOW + id,
+  message,
+});
+
+test("the logs sort by severity, and a text that is cut off expands", async () => {
+  // There is no layout here, so every text of more than 20 letters counts as cut off.
+  vi.spyOn(Element.prototype, "scrollWidth", "get").mockImplementation(function (
+    this: Element,
+  ) {
+    return this.textContent.length;
+  });
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(20);
+  const long = "a long text, <b>shown</b> as it is";
+  logs = [entry(3, "info", "short"), entry(2, "error", long), entry(1, "info", "first")];
+  await open();
+  press("Logs");
+  await screen.findByText("short");
+  expect(location.hash).toBe("#logs");
+  const events = () => screen.getAllByText(/^Event \d$/).map(({ textContent }) => textContent);
+  expect(events()).toEqual(["Event 3", "Event 2", "Event 1"]);
+  press("Severity");
+  expect(events()).toEqual(["Event 2", "Event 3", "Event 1"]);
+
+  expect(screen.getAllByRole("button", { name: /^Expand/ })).toHaveLength(1);
+  press(/^Expand: Event 2/);
+  expect(screen.getByText(long).className).not.toContain("truncate");
+  press(/^Collapse: Event 2/);
+  expect(screen.getByText(long).className).toContain("truncate");
+  vi.restoreAllMocks();
+});
+
+test("many logs come in parts", async () => {
+  logs = Array.from({ length: 130 }, (_, index) => entry(130 - index, "info", "text"));
+  await open("#logs");
+  await waitFor(() => expect(screen.getAllByText("text")).toHaveLength(100));
+  press("Show more");
+  expect(screen.getAllByText("text")).toHaveLength(130);
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });

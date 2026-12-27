@@ -22,6 +22,7 @@ the settings page.
 | --- | --- |
 | Dashboard | traffic now and in the last 30 days, open connections, recent activity, users, and what to type into a program |
 | A user, by clicking the name | their connections, activity, addresses and traffic in the last year |
+| Logs | what the proxy did and what went wrong: starts, logins, failed requests, changes and errors. It keeps the latest 100 entries of each kind of event, and **Download** saves them as a CSV table |
 | Settings | everything under [Settings](#settings) that the web UI can change, the limits, and [exports](#back-up) |
 
 On a phone, the dashboard is split into tabs. A login lasts 12 hours.
@@ -198,13 +199,14 @@ To only check that the images build, run `./deploy/build.sh`. It needs no `.env`
 On the web UI's settings page, **Export** downloads:
 
 - **Database:** one SQLite file with the users and their hashed passwords, settings, the
-  latest 100 activities and one year of traffic per user. The web UI's own password is
+  latest 100 activities, the logs and one year of traffic per user. The web UI's own password is
   not in it.
 - **Recent activity** and **Traffic:** the same data as CSV tables. Text that a
   spreadsheet could take for a formula starts with a `'`.
 
-The files show who used the proxy and what they connected to, so keep them safe. They do
-not include the containers' own logs. For those, run
+The files show who used the proxy and what they connected to, so keep them safe. The same
+goes for the download on the logs page. Neither has all that the containers wrote to their
+own logs, such as the details of unexpected errors. For those, run
 `docker compose logs --no-color > logs.txt`.
 
 To go back to an exported database:

@@ -39,6 +39,7 @@
         <holds>
             <item>The last 30 days</item>
             <item>Recent activity, grouped by user</item>
+            <item>On a phone, a button to the logs; elsewhere it is in the header</item>
         </holds>
         <calls>
             <call method="GET" path="/api/state" />
@@ -84,6 +85,18 @@
             <call method="POST" path="/api/restart/cancel" />
             <call method="GET" path="/api/export/…" />
             <call method="POST" path="/api/password" />
+        </calls>
+    </page>
+    <page name="Logs" at="#logs">
+        <about>What the proxy has written to its log.</about>
+        <holds>
+            <item>Each entry's severity, event, date and time, and what happened, sortable</item>
+            <item>Expand, for a text that is longer than its line</item>
+            <item>Download, as a CSV table</item>
+        </holds>
+        <calls>
+            <call method="GET" path="/api/logs" />
+            <call method="GET" path="/api/export/logs" />
         </calls>
     </page>
     <page name="Site map" at="#sitemap">

@@ -55,10 +55,14 @@ class Orders:
                 replace = action == "change_password"
                 await self._users().save_user(name, hashed=hashed, replace=replace)
                 done = "changed the password of" if replace else "added"
-                log.info("control center: %s user %r", done, name)
+                log.info(
+                    "control center: %s user %r", done, name, extra={"event": "Users changed"}
+                )
             case {"action": "remove_user", "user": str(name)}:
                 await self._users().remove_user(name)
-                log.info("control center: removed user %r", name)
+                log.info(
+                    "control center: removed user %r", name, extra={"event": "Users changed"}
+                )
             case _:
                 raise ValueError("This box does not know that action. It may need an update.")
 

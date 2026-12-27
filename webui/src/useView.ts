@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from "react";
 
-const PAGES = ["now", "activity", "users", "connect", "settings", "sitemap"] as const;
+const PAGES = ["now", "activity", "users", "connect", "settings", "logs", "sitemap"] as const;
 
 /** On a wide screen, the first four are parts of one page, the dashboard. */
 export type Page = (typeof PAGES)[number] | "user";

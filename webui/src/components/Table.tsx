@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { choose, type Columns, type Sorting } from "../sorting";
+import { choose, type Column, type Columns, type Sorting } from "../sorting";
 import { Button } from "./Button";
 
 // Roles are written out because styles/table.css changes how tables are laid out, which
@@ -92,8 +92,9 @@ export function Row({ className, children }: { className?: string; children: Rea
 
 interface CellProps {
   /** How it is laid out: "main" for the first and widest column, "text" for one that may
-      hold a long address, "number" for figures, "tools" for a button. */
-  kind: "main" | "text" | "number" | "tools";
+      hold a long address, "number" for figures, "word" for something short, "line" for a long text that takes
+      the rest of the width, "tools" for a button. */
+  kind: Column<unknown>["kind"] | "tools";
   /** Names its column where the rows become blocks. */
   label?: string;
   className?: string;

@@ -21,7 +21,7 @@ sequenceDiagram
     B->>C: Join: a certificate request, and proof of having the code
     C-->>B: Certificate for this box only
     loop Every minute, over mutual TLS
-        B->>C: Users, connections, activity, traffic
+        B->>C: Users, connections, activity, traffic, latest logs
     end
     opt If you allow orders on the box
         B->>C: Any orders?
@@ -181,13 +181,14 @@ With plain Python and a users file, only `disconnect` works.
 
 ## What a box sends
 
-What the web UI shows: users, open connections, recent activity, traffic and settings.
+What the web UI shows: users, open connections, recent activity, traffic, settings and a
+preview of the logs.
 **So the control center knows who connected to what, on every box.** Tell the people who
 use the proxy, and protect the control center accordingly.
 
 Passwords, their hashes, keys and join codes never leave the box. Neither does the name of
 a refused login if the box has no user of that name, as it may be a password typed in the
-wrong place.
+wrong place. In the logs, the text of such an entry is replaced.
 
 To send **only totals**, choose that on the settings page, or set
 `CONTROL_CENTER_REPORT=totals` in `.env`. The control center then gets only the first three
@@ -214,6 +215,10 @@ user by day.
      "seconds": 2.5, "time": 1798223498.7}
   ],
   "dropped": 0,
+  "logs": [
+    {"severity": "warning", "event": "Login refused", "time": 1798223490.2,
+     "message": "192.0.2.7:50310: login failed for 'alice': wrong login"}
+  ],
   "traffic": [
     {"day": "2026-12-25", "user": "alice", "opened": 300, "sent": 900000, "received": 70000000}
   ]
@@ -233,6 +238,7 @@ user by day.
 | `connections` | the ones open now, all of them |
 | `events` | what ended since the last report, oldest first: `closed` connections, `failed` requests and refused `login`s |
 | `dropped` | how many events were lost since `started`, see below |
+| `logs` | the latest 20 log entries, oldest first; `severity` is `info`, `warning` or `error`. Boxes before this was added do not send it |
 | `traffic` | totals by day (UTC) and user |
 
 `user` is `null` for programs that did not log in, and for refused logins with a name that
@@ -245,6 +251,8 @@ no user has.
 - A row in `traffic` replaces an earlier one for the same day and user. The first report
   after a start has the last 30 days, later ones the days that may have changed. Plain
   Python has no database, so there it is empty.
+- `logs` is a preview, which replaces the one before. The box's own web UI has more of them.
+  `message` can hold text from strangers, such as the name of a host: show it as text only.
 - A report has at most 2000 events. If more wait, the next report follows at once.
 - While it cannot reach the control center, a box keeps the latest 10,000 events, and counts
   the others in `dropped`. When the proxy stops, it tries once to send the rest. What cannot

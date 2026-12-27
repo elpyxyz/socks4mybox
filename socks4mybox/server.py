@@ -31,6 +31,11 @@ if sys.platform == "linux":
     import termios
 
 log = logging.getLogger(__name__)
+# What the logs page calls these; see logs.py.
+HANDSHAKE = {"event": "Handshake failed"}
+LOGIN_REFUSED = {"event": "Login refused"}
+REQUEST_FAILED = {"event": "Request failed"}
+OPENED = {"event": "Connection opened"}
 
 # How much a connection may hold in memory for a side that does not read: per
 # direction about two chunks waiting to be handled and two waiting to be sent.
@@ -292,13 +297,13 @@ class Socks5Server:
             _abort(writer)
             raise
         except TimeoutError:
-            log.info("%s: handshake timed out", peer)
+            log.info("%s: handshake timed out", peer, extra=HANDSHAKE)
         except ProtocolError as error:
-            log.info("%s: not a valid SOCKS5 client: %s", peer, error)
+            log.info("%s: not a valid SOCKS5 client: %s", peer, error, extra=HANDSHAKE)
         except (asyncio.IncompleteReadError, OSError) as error:
             log.debug("%s: connection lost: %s", peer, error)
         except Exception:
-            log.exception("%s: unexpected error", peer)
+            log.exception("%s: unexpected error", peer, extra={"event": "Unexpected error"})
         finally:
             self._clients.discard(task)
             writer.close()
@@ -378,7 +383,7 @@ class Socks5Server:
                     f"too many connections open, by {owner!r} or by all users",
                 ) from None
         except RequestError as error:
-            log.info("%s: request failed: %s", peer, error)
+            log.info("%s: request failed: %s", peer, error, extra=REQUEST_FAILED)
             reason = error.reason.name.replace("_", " ").lower()
             self._add(Event("failed", peer, username, target, reason))
             writer.write(protocol.encode_reply(error.reply))
@@ -389,7 +394,9 @@ class Socks5Server:
         if now - self._crowd_logged >= CROWD_LOGGED_EVERY:
             self._crowd_logged = now
             log.warning(
-                "%s: too many clients that do not log in; closing the oldest", peer
+                "%s: too many clients that do not log in; closing the oldest",
+                peer,
+                extra={"event": "Too many clients"},
             )
 
     async def _serve_connect(self, session: Session, host: str, port: int) -> None:
@@ -409,7 +416,7 @@ class Socks5Server:
             )
             with self._track(connection):
                 # %r keeps control characters in a client-supplied name out of the log.
-                log.info("%s: connected to %r port %d", peer, host, port)
+                log.info("%s: connected to %r port %d", peer, host, port, extra=OPENED)
                 bound = upstream_writer.get_extra_info("sockname")
                 writer.write(protocol.encode_reply(Reply.SUCCEEDED, *bound[:2]))
                 _enable_keepalive(writer)
@@ -448,7 +455,12 @@ class Socks5Server:
             self._count(connection, sent=size)
 
         def end_disputed() -> None:
-            log.warning("%s: UDP port %d used by someone else", peer, relay.port)
+            log.warning(
+                "%s: UDP port %d used by someone else",
+                peer,
+                relay.port,
+                extra=REQUEST_FAILED,
+            )
             self._add(
                 Event("failed", peer, username, "UDP", "UDP port used by someone else")
             )
@@ -470,7 +482,7 @@ class Socks5Server:
             await relay.open(family, local)
             session.check_login()
             with self._track(connection):
-                log.info("%s: relaying UDP on port %d", peer, relay.port)
+                log.info("%s: relaying UDP on port %d", peer, relay.port, extra=OPENED)
                 address = self.settings.udp_address or local[0]
                 writer.write(protocol.encode_reply(Reply.SUCCEEDED, address, relay.port))
                 # A vanished client would otherwise keep its port for hours.
@@ -535,7 +547,9 @@ class Socks5Server:
                 writer.write(bytes([protocol.VERSION, method]))
                 await writer.drain()
                 return method
-        log.info("%s: offered no acceptable authentication method", peer)
+        log.info(
+            "%s: offered no acceptable authentication method", peer, extra=LOGIN_REFUSED
+        )
         self._add(Event("login", peer, detail="did not offer a login"))
         writer.write(bytes([protocol.VERSION, Method.NONE_ACCEPTABLE]))
         await writer.drain()
@@ -548,7 +562,13 @@ class Socks5Server:
         try:
             return await self._gssapi.accept(reader, writer)
         except LoginRefused as error:
-            log.warning("%s: GSSAPI login failed for %r: %s", peer, error.principal, error)
+            log.warning(
+                "%s: GSSAPI login failed for %r: %s",
+                peer,
+                error.principal,
+                error,
+                extra=LOGIN_REFUSED | {"private": True},
+            )
             self._add(
                 Event("login", peer, error.principal, detail="GSSAPI login refused")
             )
@@ -581,8 +601,15 @@ class Socks5Server:
         await writer.drain()
         if not accepted:
             detail = "too many wrong logins" if blocked else "wrong login"
-            log.warning("%s: login failed for %r: %s", peer, username, detail)
             name = username.decode(errors="replace")
+            log.warning(
+                "%s: login failed for %r: %s",
+                peer,
+                name,
+                detail,
+                # The name can be anything, such as a password typed in the wrong place.
+                extra=LOGIN_REFUSED | {"private": username not in self._users},
+            )
             self._add(Event("login", peer, name, detail=detail))
         return (username, secret) if accepted else None
 

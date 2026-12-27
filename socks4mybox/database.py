@@ -8,10 +8,11 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 
+from .logs import KEPT_PER_EVENT, LogEntry
 from .passwords import Secret, hash_password
 from .server import Event, Usage
 
-VERSION = 2
+VERSION = 3
 DAYS_KEPT = 365
 DAYS_SHOWN = 30
 
@@ -35,6 +36,11 @@ _SETTINGS_SCHEMA = (
     "CREATE TABLE settings "
     "(name TEXT PRIMARY KEY, value TEXT NOT NULL, instead_of TEXT NOT NULL) STRICT"
 )
+# Added in version 3: the entries of logs.py.
+_LOGS_SCHEMA = """CREATE TABLE logs (
+    id INTEGER PRIMARY KEY, severity TEXT NOT NULL, event TEXT NOT NULL,
+    time REAL NOT NULL, message TEXT NOT NULL, private INTEGER NOT NULL
+) STRICT"""
 _EVENT_FIELDS = ", ".join(field.name for field in dataclasses.fields(Event))
 
 
@@ -48,7 +54,8 @@ def day_of(when: float) -> str:
 
 
 class Database:
-    """Users with hashed passwords, settings, recent events, and traffic by day and user.
+    """Users with hashed passwords, settings, recent events, logs, and traffic by day and
+    user.
 
     Safe to use from several threads.
     """
@@ -89,7 +96,10 @@ class Database:
                     "INSERT INTO users VALUES (?, ?)",
                     ((name, hash_password(word)) for name, word in first_users().items()),
                 )
-            db.execute(_SETTINGS_SCHEMA)
+            if version < 2:
+                db.execute(_SETTINGS_SCHEMA)
+            if version < 3:
+                db.execute(_LOGS_SCHEMA)
             db.execute(f"PRAGMA user_version = {VERSION}")
 
     @contextlib.contextmanager
@@ -143,6 +153,28 @@ class Database:
                 f"SELECT {_EVENT_FIELDS} FROM events ORDER BY rowid"
             ).fetchall()
         return [Event(*row) for row in rows]
+
+    def logs(self) -> list[LogEntry]:
+        """The log entries saved, oldest first."""
+        with self._lock:
+            rows = self._db.execute(
+                "SELECT id, severity, event, time, message, private FROM logs ORDER BY id"
+            ).fetchall()
+        return [LogEntry(*row, private=bool(private)) for *row, private in rows]
+
+    def add_logs(self, entries: Sequence[LogEntry]) -> None:
+        """Add these, and forget the oldest of each event."""
+        with self._transaction() as db:
+            db.executemany(
+                "INSERT INTO logs VALUES (?, ?, ?, ?, ?, ?)",
+                (dataclasses.astuple(entry) for entry in entries),
+            )
+            db.execute(
+                """DELETE FROM logs WHERE id IN (SELECT id FROM (
+                    SELECT id, row_number() OVER (PARTITION BY event ORDER BY id DESC)
+                    AS place FROM logs) WHERE place > ?)""",
+                (KEPT_PER_EVENT,),
+            )
 
     def record(
         self,
