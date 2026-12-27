@@ -2,7 +2,7 @@
 # Connects this box to the control center through a WireGuard tunnel. Run it twice:
 #
 #   sudo ./deploy/wireguard.sh      # shows this box's public key, for the control center
-#   sudo ./deploy/wireguard.sh --address 10.77.0.2 --center-address 10.77.0.1 \
+#   sudo ./deploy/wireguard.sh --address 10.77.0.16 --center-address 10.77.0.1 \
 #       --center-key <the control center's public key> \
 #       --center-endpoint control.example.com:51820
 #
