@@ -1,5 +1,6 @@
 #!/bin/sh
-# Installs new releases by itself, every night. Off until you switch it on:
+# Installs new releases by itself, every night. install.sh switches it on for new
+# installations, unless AUTO_UPDATE=0 is in .env. These change that setting too:
 #
 #   sudo ./deploy/auto-update.sh on
 #   sudo ./deploy/auto-update.sh off
@@ -17,10 +18,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
+. ./deploy/project.sh
 
-unit=socks4mybox-update
-when=04:00
-units=/etc/systemd/system
+unit=$project-update
 
 need_programs() {
     for program in git curl; do
@@ -28,7 +28,7 @@ need_programs() {
     done
 }
 
-# The repository on GitHub, such as elpyxyz/socks4mybox.
+# The repository on GitHub, as owner/name.
 repository() {
     as_owner git config remote.origin.url | sed -n -E \
         's#^(https://([^/@]*@)?|ssh://git@|git@)github\.com[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$#\3#p' |
@@ -94,6 +94,9 @@ switch_on() {
     need_env
     need_programs
     need_checkout
+    updates_on || [ ! -e "$units/$unit.timer" ] ||
+        fail "another folder has them on already: $(sed -n '1s/^# Made by //p' "$units/$unit.timer")
+Switch them off first: sudo ./deploy/auto-update.sh off"
     matches "$PWD" '[A-Za-z0-9/._-]+' ||
         fail "the path of this folder may only have letters, digits and / . _ -"
     owner=$(ls -ld . | awk '{ print $3 }')
@@ -102,7 +105,7 @@ switch_on() {
         need_docker
     fi
     cat >"$units/$unit.service" <<END
-# Made by $PWD/deploy/auto-update.sh
+$made_by
 [Unit]
 Description=Install a new release from $PWD
 Wants=network-online.target
@@ -117,12 +120,12 @@ TimeoutStartSec=1h
 TimeoutStopSec=10min
 END
     cat >"$units/$unit.timer" <<END
-# Made by $PWD/deploy/auto-update.sh
+$made_by
 [Unit]
 Description=Look for a new release every night
 
 [Timer]
-OnCalendar=*-*-* $when
+OnCalendar=*-*-* $updates_at
 RandomizedDelaySec=30min
 Persistent=true
 
@@ -131,7 +134,8 @@ WantedBy=timers.target
 END
     systemctl daemon-reload
     systemctl enable --now "$unit.timer"
-    echo "On. Every night after $when, $owner installs the newest release if there is a new one."
+    set_value AUTO_UPDATE 1 || fail "could not write .env"
+    echo "On. Every night after $updates_at, $owner installs the newest release if there is a new one."
     echo "When it looks next:  systemctl list-timers $unit.timer"
     echo "What it did:         journalctl -u $unit"
     [ "$owner" != root ] || warn_of_other_owners
@@ -139,6 +143,7 @@ END
 
 switch_off() {
     need_root
+    [ ! -e .env ] || set_value AUTO_UPDATE 0 || fail "could not write .env"
     [ -e "$units/$unit.timer" ] || {
         echo "It is off already."
         return

@@ -24,7 +24,7 @@ class SameEverywhereTests(unittest.TestCase):
             ("webui/src/settings/PasswordCard.tsx", r"minLength=\{(\d+)\}", SHORTEST_PASSWORD),
             ("webui/src/settings/PasswordCard.tsx", r"At least (\d+) char", SHORTEST_PASSWORD),
             ("webui/src/settings/PasswordCard.tsx", r"maxLength=\{(\d+)\}", LONGEST_PASSWORD),
-            ("deploy/common.sh", r'"\$\{#password\}" -ge (\d+)', SHORTEST_PASSWORD),
+            ("deploy/project.sh", r'"\$\{#password\}" -ge (\d+)', SHORTEST_PASSWORD),
             ("webui/src/settings/RestartCard.tsx", r"\bmin=\{(\d+)\}", LEAST_MEMORY),
             ("webui/src/settings/RestartCard.tsx", r"\bmax=\{(\d+)\}", MOST_MEMORY),
             ("deploy/apply-settings.sh", r'PROXY_MEMORY\).* -ge (\d+)', LEAST_MEMORY),

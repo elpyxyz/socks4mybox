@@ -67,7 +67,8 @@ key. With `CONTROL_CENTER_REPORT=totals` it gets numbers for the whole box only.
 
 ## Automatic updates
 
-Off unless you [switch them on](docker.md#update-by-itself). Then **whoever can publish a release
+On in new installations made with `install.sh`, unless you [leave them out or switch them
+off](docker.md#update-by-itself). With them, **whoever can publish a release
 in the GitHub repository controls this machine** the night after, because the new version runs
 here with access to Docker. The machine checks that the release is on the main branch and that
 its tests passed, but somebody who took over the GitHub account could arrange both. So use a

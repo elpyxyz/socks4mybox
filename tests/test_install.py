@@ -34,7 +34,7 @@ class UpdateTests(unittest.TestCase):
 
         self.origin = self.folder / "origin"
         (self.origin / "deploy").mkdir(parents=True)
-        for name in ("install.sh", "common.sh"):
+        for name in ("install.sh", "common.sh", "project.sh", "auto-update.sh"):
             shutil.copy(DEPLOY / name, self.origin / "deploy")
         (self.origin / ".env.example").write_text("UI_PASSWORD=\n")
         (self.origin / ".gitignore").write_text(".env\n")
@@ -52,9 +52,9 @@ class UpdateTests(unittest.TestCase):
             capture_output=True,
         )
 
-    def release(self, version):
+    def release(self, version, status=3):
         build = self.origin / "deploy" / "run.sh"
-        build.write_text(f"#!/bin/sh\necho building {version}\nexit 3\n")
+        build.write_text(f"#!/bin/sh\necho building {version}\nexit {status}\n")
         build.chmod(0o755)
         self.git("add", ".")
         self.git("commit", "-q", "-m", version)
@@ -124,6 +124,31 @@ class UpdateTests(unittest.TestCase):
         for options in (("--without-helper",), ()):
             self.install(*options)
             self.assertIn("\nRESTART_HELPER=0\n", (self.checkout / ".env").read_text())
+
+    def test_says_how_it_is_updated(self):
+        # Not root, and nobody to ask, so it cannot switch automatic updates on.
+        user = self.folder / "bin" / "id"
+        user.write_text("#!/bin/sh\necho 1000\n")
+        user.chmod(0o755)
+        self.release("new", status=0)
+        env = self.checkout / ".env"
+        command = "sudo ./deploy/auto-update.sh on"
+
+        for before, options, after, shown in (
+            ("UI_PASSWORD=mine-and-long\nAUTO_UPDATE=1\n", (), "AUTO_UPDATE=1\n", True),
+            # From before there was that setting.
+            ("UI_PASSWORD=mine-and-long\n", (), "UI_PASSWORD=mine-and-long\n", True),
+            ("AUTO_UPDATE=1\n", ("--without-auto-update",), "AUTO_UPDATE=0\n", False),
+            ("AUTO_UPDATE=0\n", (), "AUTO_UPDATE=0\n", False),
+        ):
+            with self.subTest(before=before, options=options):
+                env.write_text(before)
+                status, output = self.install(*options)
+                self.assertEqual(status, 0, output)
+                self.assertIn("Updates:  by hand", output)
+                self.assertEqual(command in output, shown, output)
+                self.assertIn(after, env.read_text())
+                self.assertEqual("AUTO_UPDATE" in before, "AUTO_UPDATE" in env.read_text())
 
     def test_takes_settings_from_the_environment(self):
         env = self.checkout / ".env"

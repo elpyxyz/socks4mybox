@@ -9,6 +9,11 @@ the web UI, and shows it. Open <http://localhost:8088> and log in with it. The p
 starts again by itself after a reboot. Run the script again after changing `.env`: it
 keeps your settings, users and data. To get a newer version, see [Update](#update).
 
+A new installation also [updates itself](#update-by-itself). That takes root: in a terminal, the
+script asks for `sudo` once; elsewhere, its last lines show the command.
+[SOCKS4MyBOXES](https://github.com/elpyxyz/socks4myboxes), the control center, has the same scripts,
+which work the same way.
+
 ## A fresh machine
 
 ```sh
@@ -51,7 +56,7 @@ On a phone, the dashboard is split into tabs. A login lasts 12 hours.
 | Script in `deploy/` | What it does |
 | --- | --- |
 | `setup.sh` | installs what [a fresh machine](#a-fresh-machine) is missing, such as Docker and WireGuard |
-| `install.sh` | sets everything up: runs `git pull`, builds and starts |
+| `install.sh` | sets everything up: runs `git pull`, builds, starts and switches on automatic updates |
 | `update.sh` | gets the newest version, and goes back by itself if that does not start |
 | `auto-update.sh` | installs new releases [by itself](#update-by-itself), every night |
 | `rollback.sh` | goes back to the version before the last `update.sh` |
@@ -82,13 +87,14 @@ Change them on the web UI's settings page, or in `.env`, then run `./deploy/run.
 | `CONTROL_CENTER_JOIN_CODE` | none | the code from the control center that lets this proxy join, once |
 | `PROXY_MEMORY` ** | `512` | how many MB of memory the proxy may use, 256 to 4096 |
 | `RESTART_HELPER` | `1` | `0` does without the helper container described below |
+| `AUTO_UPDATE` | `1` | whether `install.sh` switches [automatic updates](#update-by-itself) on (`1`) or off (`0`); without this line, it leaves them as they are |
 
 \* The web UI changes these without a restart. The later change counts.
 
 \*\* The web UI changes these with the restart below, which writes them to `.env`.
 
 The web UI cannot change `RESTART_HELPER`, as switching it off there could not be undone
-there, or `CONTROL_CENTER_JOIN_CODE`.
+there, `AUTO_UPDATE`, which takes root, or `CONTROL_CENTER_JOIN_CODE`.
 
 If you forget a password you set in the web UI, put a different `UI_PASSWORD` in `.env`
 and run `./deploy/run.sh`.
@@ -178,13 +184,18 @@ to be newer than what is installed.
 
 ### Update by itself
 
+Every night after 4:00, this machine looks for a new release. Installing one ends all open
+connections. `install.sh` switches this on for new installations. For one from before
+December 28, 2026, and to switch it off:
+
 ```sh
 sudo ./deploy/auto-update.sh on
+sudo ./deploy/auto-update.sh off
 ```
 
-From then on, this machine looks for a new release every night after 4:00. Installing one ends
-all open connections. It is off until you switch it on, and `off` in place of `on` switches it
-off again. It needs `git`, `curl` and systemd.
+It needs `git`, `curl`, systemd and a git checkout that follows a branch on GitHub. If something
+is missing, `install.sh` works all the same and its last lines say what. To never have it, install
+with `./deploy/install.sh --without-auto-update`.
 
 ```mermaid
 flowchart TD

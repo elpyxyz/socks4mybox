@@ -74,6 +74,10 @@ branch have passed, and publish a release on GitHub with a new tag such as `v0.3
 with [automatic updates](docker.md#update-by-itself) install it in the next night. Never move a
 tag that is out: they would stop updating.
 
+**The scripts in `deploy/`** that install, start, stop and update are the same files here and in
+[socks4myboxes](https://github.com/elpyxyz/socks4myboxes). What differs is in `deploy/project.sh`,
+which each has its own of. Change the others in both: GitHub's checks warn if they differ.
+
 To try a control center by hand, run `python3 -m tests.control_center 127.0.0.1 8443`. It
 prints a join code, then every report. Each line that you type is an order, such as
 `{"action": "disconnect", "connection": 1, "started": 1798223162}`.

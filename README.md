@@ -37,8 +37,9 @@ curl --proxy socks5h://127.0.0.1:1080 https://example.com
 ```
 
 With Docker, the web UI is at <http://localhost:8088>. The first start shows its
-password and saves it in `.env`. Later, `./deploy/update.sh` gets the newest version, and
-`./deploy/rollback.sh` goes back if you do not like it.
+password and saves it in `.env`. It also has the machine install new releases by itself, every
+night, unless you add `--without-auto-update`. `./deploy/update.sh` gets the newest version now,
+and `./deploy/rollback.sh` goes back if you do not like it.
 
 ## Guides
 

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Updates the proxy and its web UI to the newest version, and goes back to the one that
-# is running now if the new one does not start:
+# Updates to the newest version, and goes back to the one that is running now if the new
+# one does not start:
 #
 #   ./deploy/update.sh
 #
@@ -12,7 +12,7 @@
 # Then it keeps the old images and a copy of the database, and starts the new version,
 # which ends all open connections. To go back later, use rollback.sh.
 #
-# It keeps .env, the users and the rest of the data. Settings in the environment do not
+# It keeps .env and the rest of the data. Settings in the environment do not
 # count here; give those to install.sh.
 #
 # It asks nothing, and ends with a status other than 0 if the update fails, also when
@@ -20,6 +20,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
+. ./deploy/project.sh
 
 [ $# -le 1 ] || fail "give one version at most, such as v0.3.0"
 version=${1:-}
@@ -33,17 +34,19 @@ as_owner git rev-parse '@{upstream}' >/dev/null ||
 update from. To install the version that is here: ./deploy/install.sh --without-pull"
 
 # They would count more than .env, also when going back.
-for name in $(sed -n 's/^\([A-Z_]*\)=.*/\1/p' .env.example); do
+for name in $(setting_names); do
     unset "$name"
 done
-check_password
+check_settings
 
-# The images that are running, one "service image" on each line.
+# The images by name, and those that are running, one "name image" on each line. The new
+# version may have others.
+names=$(docker compose config --images)
 running=
-for service in proxy caddy tunnel helper; do
+for service in $(docker compose config --services); do
     container=$(docker compose ps -q --status running "$service")
     if [ -n "$container" ]; then
-        running="$running$service $(docker inspect -f '{{.Image}}' "$container")
+        running="$running$(image_of "$service") $(docker inspect -f '{{.Image}}' "$container")
 "
     elif ! is_optional "$service"; then
         fail "$service is not running, so there is no working version to go back to. Start it
@@ -53,14 +56,14 @@ done
 
 # Name the images that were running $1, such as :before-update.
 name_images() {
-    printf %s "$running" | while read -r service image; do
-        docker tag "$image" "$(image_of "$service")$1" || exit
+    printf %s "$running" | while read -r name image; do
+        docker tag "$image" "$name$1" || exit
     done
 }
 
 forget_images() {
-    for service in proxy caddy tunnel helper; do
-        docker image rm "$(image_of "$service")$1" >/dev/null 2>&1 || true
+    for name in $names; do
+        docker image rm "$name$1" >/dev/null 2>&1 || true
     done
 }
 
@@ -69,22 +72,16 @@ save_version() {
     forget_update || return
     forget_images :before-update
     name_images :before-update || return
-    docker compose exec -T proxy python - <<'END' || return
-import contextlib, os, sqlite3
+    docker compose exec -T "$database_service" python - "$database" <<'END' || return
+import contextlib, os, sqlite3, sys
 
 os.umask(0o077)
 new = "/data/before-update.db.new"
 with contextlib.suppress(FileNotFoundError):
     os.remove(new)
-with (
-    contextlib.closing(sqlite3.connect("/data/socks4mybox.db")) as db,
-    contextlib.closing(sqlite3.connect(new)) as copy,
-):
-    db.backup(copy)
-    # What was deleted, such as removed users, is otherwise still in the file. In memory,
-    # as the container has no folder for temporary files.
-    copy.execute("PRAGMA temp_store = MEMORY")
-    copy.execute("VACUUM")
+with contextlib.closing(sqlite3.connect(sys.argv[1])) as db:
+    # Unlike a backup, this leaves out what was deleted, such as removed users.
+    db.execute("VACUUM INTO ?", (new,))
 os.replace(new, "/data/before-update.db")
 END
     as_owner git update-ref "$after_ref" "$new" && as_owner git update-ref "$before_ref" "$old"
@@ -100,7 +97,7 @@ run: ./deploy/rollback.sh"
     else
         # The old version is still running.
         as_owner git reset -q --keep "$old" && { [ "$step" = pull ] || name_images ""; } ||
-            fail "could not undo the update. The proxy still runs, but this folder may have
+            fail "could not undo the update. The old version still runs, but this folder may have
 the new version."
     fi
     forget_images :running
@@ -161,8 +158,4 @@ echo
 echo "Updated from $(as_owner git rev-parse --short "$old") to $(as_owner git rev-parse --short "$new"):"
 as_owner git --no-pager log --oneline --no-decorate --first-parent -n 20 "$old..$new"
 echo "To go back: ./deploy/rollback.sh"
-machine=/opt/socks4mybox-machine.py
-if [ -e "$machine" ] && ! cmp -s deploy/machine.py "$machine"; then
-    echo "The service that runs the control center's commands has a new version too. To install it,"
-    echo "switch it on again with the command from the page of this box: ./deploy/machine-control.sh"
-fi
+after_update

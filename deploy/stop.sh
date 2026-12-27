@@ -1,11 +1,11 @@
 #!/bin/sh
-# Stops the proxy and its web UI until you use run.sh, also after a reboot. Settings,
-# users, the rest of the data and HTTPS certificates are kept.
+# Stops everything until you use run.sh, also after a reboot. Settings, passwords, keys and
+# the rest of the data are kept.
 set -eu
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
+. ./deploy/project.sh
 
 need_docker
-need_env
-stop_helper
-docker compose down --remove-orphans
+need_env_or_none
+stop_all

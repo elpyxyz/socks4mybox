@@ -1,5 +1,9 @@
-# shellcheck shell=sh
+# shellcheck shell=sh disable=SC2154 # what is not set here comes from project.sh
 # What the scripts in this folder share. The Docker ones run in the main folder.
+#
+# These files are the same in socks4mybox and socks4myboxes: build.sh, run.sh, restart.sh,
+# stop.sh, install.sh, setup.sh, update.sh, rollback.sh, auto-update.sh and this one. What is
+# different there is in project.sh. Change these in both, or GitHub's checks warn.
 
 PATH=$PATH:/usr/local/bin # cron leaves it out, and Docker is there on a Mac
 
@@ -21,12 +25,18 @@ Elsewhere, see https://docs.docker.com/engine/install/"
         fail "Docker Compose is missing. See https://docs.docker.com/compose/install/"
     docker info >/dev/null 2>&1 ||
         fail "cannot reach Docker. Start it. Or, if your user may not use it, put sudo in front of
-the whole command, also before any settings: sudo UI_PORT=8089 ./deploy/install.sh"
+the whole command, also before any settings: sudo UI_PORT=9000 ./deploy/install.sh"
 }
 
 need_env() {
     [ -e .env ] || fail "there is no .env. Run ./deploy/install.sh first."
     [ -r .env ] && [ -w .env ] || fail "your user may not change .env. Run this script with sudo."
+    update_env
+}
+
+# For what also works before there is an .env, or once it is lost.
+need_env_or_none() {
+    if [ -e .env ]; then need_env; else without_env; fi
 }
 
 # The value of $1 in .env as Compose reads it: the last one, without quotes or comment.
@@ -36,20 +46,8 @@ value_now() {
     case $value in
     \"*\"*) value=${value#\"} && echo "${value%%\"*}" ;;
     \'*\'*) value=${value#\'} && echo "${value%%\'*}" ;;
-    *) printf '%s\n' "$value" | sed -E 's/(^|[[:space:]]+)#.*//; s/[[:space:]]+$//' ;;
+    *) printf '%s\n' "$value" | sed -E 's/[[:space:]]+#.*//; s/[[:space:]]+$//' ;;
     esac
-}
-
-# End if the web UI's password is too short. The proxy would refuse to start with it, so
-# say so while the old one still runs. One with a $ may stand for something else, which
-# only Compose knows.
-check_password() {
-    password=${UI_PASSWORD:-$(value_now UI_PASSWORD)}
-    case $password in
-    '' | *'$'*) return ;;
-    esac
-    [ "${#password}" -ge 12 ] || fail "UI_PASSWORD, the web UI's password, needs at least 12
-characters. Nothing was started or stopped. Make one with: openssl rand -hex 16"
 }
 
 # With sudo, run git as the folder's owner. Otherwise root would own the new files, and
@@ -85,12 +83,15 @@ set_value() {
         END { if (!done) print line }' .env) && [ -n "$text" ] && write_env "$text"
 }
 
-# Put the settings that are in the environment in .env, where the helper and later runs
-# find them. Compose would otherwise use them for this run only. An empty one counts as
-# not set, because that is what many CI systems make of a missing secret.
+# What can be in .env.
+setting_names() { sed -n 's/^\([A-Z_]*\)=.*/\1/p' .env.example; }
+
+# Put the settings that are in the environment in .env, where later runs find them.
+# Compose would otherwise use them for this run only. An empty one counts as not set,
+# because that is what many CI systems make of a missing secret.
 take_environment() {
     taken=
-    for name in $(sed -n 's/^\([A-Z_]*\)=.*/\1/p' .env.example); do
+    for name in $(setting_names); do
         eval "value=\${$name:-}"
         if [ -z "$value" ]; then
             unset "$name"
@@ -107,29 +108,14 @@ take_environment() {
     [ -z "$taken" ] || echo "Put these from the environment in .env:$taken"
 }
 
-# Tell compose.yaml where Docker's socket is, if it is not in the usual place, as with
-# rootless Docker. Docker Desktop has it in the usual place for containers.
-find_socket() {
-    host=${DOCKER_HOST:-$(docker context inspect -f '{{.Endpoints.docker.Host}}' 2>/dev/null || true)}
-    case $host in
-    '' | *"/.docker/"*) ;;
-    unix://*) export DOCKER_SOCKET="${host#unix://}" ;;
-    *) export RESTART_HELPER=0 ;; # Docker is on another machine, and .env is here
-    esac
-}
+random_password() { od -An -N16 -tx1 /dev/urandom | tr -d ' \n'; }
+
+# Whether somebody is there to answer.
+can_ask() { [ -t 0 ] && [ -t 1 ]; }
 
 # Start what is not running or has changed: everything, or the services given.
 start() {
-    rm -f .stopped
     docker compose up -d --wait --wait-timeout 180 "$@"
-}
-
-# Stop the helper. If it is just applying a change, .stopped has it undo that and not
-# start anything.
-stop_helper() {
-    rm -f .stopped # it may be root's, from a run with sudo
-    touch .stopped
-    docker compose stop helper
 }
 
 # End because the containers did not start. A CI job's machine may be gone before
@@ -140,20 +126,6 @@ start_failed() {
         docker compose logs --no-color --tail 50 >&2 || true
     fi
     fail "the $1 failed. The reason is above, or in: docker compose logs"
-}
-
-# Start everything, with the helper last, so that it does not start the others at the
-# same time. --remove-orphans stops containers that older versions had and this one
-# does not.
-# shellcheck disable=SC2120 # other scripts pass options
-start_all() {
-    find_socket
-    stop_helper
-    start "$@" proxy caddy || return
-    docker compose up -d "$@" tunnel ||
-        echo "The tunnel did not start, so this box cannot use WireGuard to its control center." >&2
-    docker compose up -d --remove-orphans "$@" helper ||
-        echo "The helper did not start, so the web UI cannot restart it with other settings." >&2
 }
 
 # update.sh marks two commits, the versions before and after the last update, which
@@ -176,12 +148,23 @@ is_in() { as_owner git merge-base --is-ancestor "$1" "$2"; }
 # The name of the image of service $1.
 image_of() { docker compose config --images | grep -- "-$1\$"; }
 
-# Whether the proxy works without service $1.
-is_optional() { [ "$1" = helper ] || [ "$1" = tunnel ]; }
+# Whether the rest works without service $1.
+is_optional() {
+    case " $optional_services " in
+    *" $1 "*) ;;
+    *) return 1 ;;
+    esac
+}
 
 forget_update() {
     as_owner git update-ref -d "$before_ref" && as_owner git update-ref -d "$after_ref"
 }
+
+# Where auto-update.sh puts the timer that runs it, and how that starts, which tells whether
+# it is for this folder.
+units=/etc/systemd/system
+made_by="# Made by $PWD/deploy/auto-update.sh"
+updates_on() { grep -qxF "$made_by" "$units/$project-update.timer" 2>/dev/null; }
 
 # Go back to the version before the last update, and start it. That version cannot read
 # a database that the update has changed the format of. Only then the copy from before
@@ -190,24 +173,26 @@ roll_back() {
     # This keeps changes of your own, or fails and does nothing if they are in the way.
     as_owner git reset -q --keep "$before_ref" || return
     as_owner git update-ref "$skip_ref" "$after_ref" || return
+    services=$(docker compose config --services) || return
     missing=
-    for service in proxy caddy tunnel helper; do
-        image=$(image_of "$service") || continue
+    for service in $services; do
+        image=$(image_of "$service") || return
         docker tag "$image:before-update" "$image" 2>/dev/null ||
             is_optional "$service" || missing="$missing $service"
     done
     # Somebody may have removed the old images.
     # shellcheck disable=SC2086 # it is a list
     [ -z "$missing" ] || docker compose build $missing || return
-    find_socket
-    # Without Caddy too: it may be unhealthy because of the new proxy, and Compose would
-    # give up on it before its next check.
-    stop_helper && docker compose rm -sf proxy caddy || return
-    docker compose run --rm -T --no-deps --entrypoint python proxy - <<'END' || return
-import contextlib, os, sqlite3
+    # Everything, so that nothing uses the database, and nothing is unhealthy because of the
+    # new version, which Compose would give up on. The volumes stay.
+    stop_all || return
+    docker compose run --rm -T --no-deps --entrypoint python "$database_service" \
+        - "$database" "$restored_note" <<'END' || return
+import contextlib, os, sqlite3, sys
 
 os.umask(0o077)
-old, now, undone = "/data/before-update.db", "/data/socks4mybox.db", "/data/undone-update.db"
+now, note = sys.argv[1:]
+old, undone = "/data/before-update.db", "/data/undone-update.db"
 
 def open_db(path):
     return contextlib.closing(sqlite3.connect(path))
@@ -218,15 +203,19 @@ def version(db):
 if os.path.exists(old):
     with open_db(old) as before, open_db(now) as current:
         if version(before) != version(current):
-            with open_db(undone) as kept:
-                current.backup(kept)
-                # Clear what was deleted, as update.sh does. Going back matters more.
-                with contextlib.suppress(sqlite3.Error):
-                    kept.execute("PRAGMA temp_store = MEMORY")
-                    kept.execute("VACUUM")
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(undone)
+            try:
+                # Unlike a backup, this leaves out what was deleted.
+                current.execute("VACUUM INTO ?", (undone,))
+            except sqlite3.Error:
+                # Going back matters more.
+                with open_db(undone) as kept:
+                    current.backup(kept)
             before.backup(current)
             print("The old version cannot read the new database, so the one from before the update")
-            print("is back. Users, settings and traffic since then are only in", undone)
+            print("is back. What changed since then is only in", undone)
+            print(note)
 END
     start_all && forget_update
 }
