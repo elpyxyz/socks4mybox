@@ -79,6 +79,7 @@ class ControlServer:
         self._saved_event = proxy.events[-1] if proxy.events else None
         self._days = database.days()
         self._usage = database.usage()
+        self._totals_outdated = False
         self._docker = docker
         self._restarts = restarts
         self._memory = int(docker.get("PROXY_MEMORY") or DEFAULT_MEMORY)
@@ -192,6 +193,8 @@ class ControlServer:
         usage = proxy.usage.copy()
         if latest is self._saved_event:
             if not usage:
+                if self._totals_outdated:
+                    await self._read_totals()
                 return
             events = None  # they are in the database already
         proxy.usage.clear()
@@ -208,8 +211,19 @@ class ControlServer:
                 total.received += used.received
             return
         self._saved_event = latest
-        self._days = await asyncio.to_thread(self._database.days)
-        self._usage = await asyncio.to_thread(self._database.usage)
+        await self._read_totals()
+
+    async def _read_totals(self) -> None:
+        """Have the web UI show what is saved. If that fails, it shows the old totals
+        until the next save."""
+        self._totals_outdated = True
+        try:
+            self._days = await asyncio.to_thread(self._database.days)
+            self._usage = await asyncio.to_thread(self._database.usage)
+        except sqlite3.Error as error:
+            log.error("cannot read the saved traffic: %s", error)
+        else:
+            self._totals_outdated = False
 
     async def _sample(self) -> None:
         sent, received = self._proxy.sent, self._proxy.received

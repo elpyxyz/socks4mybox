@@ -3,11 +3,12 @@
 import asyncio
 import json
 import os
+import sqlite3
 import stat
 import tempfile
 from unittest import mock
 
-from socks4mybox import public_address
+from socks4mybox import control, public_address
 from socks4mybox.control import ControlServer
 from socks4mybox.public_address import PublicAddress
 from socks4mybox.database import Database
@@ -422,6 +423,30 @@ class ControlTests(ControlTestCase):
         await self.control.save()
         await self.control.save()
         self.assertEqual(self.database.usage()["alice"]["opened"], 1)
+
+    async def test_saving_goes_on_after_the_totals_could_not_be_read(self):
+        broken = mock.patch.object(
+            self.database, "usage", side_effect=sqlite3.OperationalError("disk I/O error")
+        )
+        with mock.patch.object(control, "SAVE_SECONDS", 0.05):
+            await self.control.close()
+            await self.control.start(self.socket)
+            await self.log_in()
+            with broken, self.assertLogs("socks4mybox.control", "ERROR"):
+                await self.open_connection(await self.start_echo())
+                async with asyncio.timeout(5):
+                    while self.proxy.usage:
+                        await asyncio.sleep(0.01)
+                # Another round, in which there is nothing new to save.
+                await asyncio.sleep(0.1)
+            async with asyncio.timeout(5):
+                while not (usage := (await self.state())["usage"]):
+                    await asyncio.sleep(0.01)
+            self.assertEqual(usage["alice"]["opened"], 1)
+            await self.open_connection(await self.start_echo())
+            async with asyncio.timeout(5):
+                while self.database.usage()["alice"]["opened"] < 2:
+                    await asyncio.sleep(0.01)
 
     async def test_what_a_new_login_cannot_have(self):
         good = "twelve-chars"
