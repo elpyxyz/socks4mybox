@@ -1,8 +1,11 @@
 #!/bin/sh
-# Installs what is in this checkout with Docker Compose. Run it again after changing .env.
-# To update, update.sh is better, as it can be undone:
+# Installs what is in this checkout with Docker Compose. On a fresh Linux machine, it first
+# installs what is missing, such as Docker. That takes root:
 #
-#   ./deploy/install.sh
+#   sudo ./deploy/install.sh
+#
+# If Docker is there and your user may use it, leave out sudo. Run it again after changing
+# .env. To update, update.sh is better, as it can be undone.
 #
 # It first gets the newest version with git pull. If that fails, it stops and leaves
 # everything as it was. To install the version that is already here instead:
@@ -32,6 +35,7 @@ set -eu
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
 . ./deploy/project.sh
+. ./deploy/packages.sh
 
 pull=yes
 auto_update=yes
@@ -94,7 +98,6 @@ set_updates() {
 }
 
 before_install
-need_docker
 
 if [ "$pull" = yes ]; then
     update || fail "could not update, so nothing has changed. Solve what git says above, or
@@ -102,6 +105,12 @@ install the version that is already here: ./deploy/install.sh --without-pull"
     # Go on with the new version of this script.
     exec ./deploy/install.sh --without-pull "$@"
 fi
+
+# Not at updates: those should change nothing else on this machine.
+if [ ! -e .env ] || ! command -v docker >/dev/null; then
+    prepare_machine
+fi
+need_docker
 
 new=
 if [ ! -e .env ]; then

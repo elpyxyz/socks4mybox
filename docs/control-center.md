@@ -89,9 +89,9 @@ box could pose as all of them. The key is in the volume `data`, in `control-cent
 ## Only through WireGuard, once it has joined
 
 With Docker, a box can join any way you like. Then it sets up WireGuard by itself, tries it,
-and from then on reaches the control center **only** that way. [`setup.sh`](docker.md#a-fresh-machine)
-checks whether the machine can do WireGuard. Boxes that joined before do the same after an update. UDP port 51820 of the control center has to
-be reachable.
+and from then on reaches the control center **only** that way. On a new machine,
+[`install.sh`](docker.md#a-fresh-machine) says if it cannot do WireGuard. Boxes that joined before do the
+same after an update. UDP port 51820 of the control center has to be reachable.
 
 ```mermaid
 flowchart LR
@@ -149,8 +149,7 @@ do not replace it.
 ### WireGuard
 
 ```sh
-sudo ./deploy/setup.sh        # once: installs WireGuard, nftables and what else is missing
-sudo ./deploy/wireguard.sh    # shows the box's public key, for the control center
+sudo ./deploy/wireguard.sh    # installs WireGuard and nftables if missing, and shows the box's public key
 sudo ./deploy/wireguard.sh --address 10.77.0.16 --center-address 10.77.0.1 \
     --center-key '<its public key>' --center-endpoint control.example.com:51820
 ```

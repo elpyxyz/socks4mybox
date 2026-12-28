@@ -10,12 +10,6 @@ database=/data/socks4mybox.db
 # what newer boxes send.
 updates_at=04:00
 
-# For setup.sh: what the machine needs besides git, curl and Docker, as program:package, and
-# what it says at the end.
-more_programs="wg:wireguard-tools nft:nftables"
-without_wireguard="The proxy works without it, and can report to a control center over HTTPS or SSH."
-setup_note=
-
 # For rollback.sh, if an older database comes back.
 restored_note="That includes users, settings and traffic."
 
@@ -123,6 +117,12 @@ take_option() {
 
 # Before anything changes.
 before_install() { :; }
+
+# If this machine cannot do WireGuard.
+no_wireguard() {
+    echo "This machine cannot do WireGuard. The proxy works without it, and can report to a control"
+    echo "center over HTTPS or SSH."
+}
 
 # Older versions ran the helper on the machine, as a systemd service or from the crontab.
 remove_old_helper() {

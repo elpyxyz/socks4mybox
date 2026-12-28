@@ -7,6 +7,10 @@ from pathlib import Path
 
 DEPLOY = Path(__file__).parent.parent / "deploy"
 
+DOCKER = """#!/bin/sh
+[ "$1" != version ] || echo 29.0.0
+"""
+
 
 @unittest.skipUnless(shutil.which("git"), "needs git")
 class UpdateTests(unittest.TestCase):
@@ -19,8 +23,13 @@ class UpdateTests(unittest.TestCase):
         programs = self.folder / "bin"
         programs.mkdir()
         docker = programs / "docker"
-        docker.write_text("#!/bin/sh\n")
+        docker.write_text(DOCKER)
         docker.chmod(0o755)
+        # Nothing here may change the machine that runs the tests.
+        self.changes = self.folder / "changes"
+        for name in ("apt-get", "dnf", "ip"):
+            (programs / name).write_text(f"#!/bin/sh\necho {name} >>'{self.changes}'\n")
+            (programs / name).chmod(0o755)
         self.environment = os.environ | {
             "PATH": f"{programs}:{os.environ['PATH']}",
             "GIT_CONFIG_GLOBAL": os.devnull,
@@ -34,7 +43,7 @@ class UpdateTests(unittest.TestCase):
 
         self.origin = self.folder / "origin"
         (self.origin / "deploy").mkdir(parents=True)
-        for name in ("install.sh", "common.sh", "project.sh", "auto-update.sh"):
+        for name in ("install.sh", "common.sh", "project.sh", "packages.sh", "auto-update.sh"):
             shutil.copy(DEPLOY / name, self.origin / "deploy")
         (self.origin / ".env.example").write_text("UI_PASSWORD=\n")
         (self.origin / ".gitignore").write_text(".env\n")
@@ -210,6 +219,43 @@ class UpdateTests(unittest.TestCase):
         self.assertIn("from your crontab", self.install()[1])
         self.assertEqual(jobs.read_text(), "0 1 * * * mine\n")
         self.assertFalse((self.checkout / ".helper").exists())
+
+    def test_leaves_a_docker_that_will_not_do_as_it_is(self):
+        docker = self.folder / "bin" / "docker"
+        too_old = [
+            (f'[ "$1" = compose ] || echo "{version}"', "has to be 25 or newer")
+            for version in ("24.0.7", "9.1", "", "dev")
+        ]
+        for script, reason in (('[ "$1" != compose ]', "without Compose"), *too_old):
+            with self.subTest(script):
+                docker.write_text(f"#!/bin/sh\n{script}\n")
+                status, output = self.install()
+                self.assertEqual(status, 1, output)
+                self.assertIn(reason, output)
+                self.assertFalse(self.changes.exists())
+                self.assertFalse((self.checkout / ".env").exists())
+
+    def test_an_update_changes_nothing_else_on_the_machine(self):
+        """Also not if Docker is older than a new installation needs."""
+        (self.folder / "bin" / "docker").write_text("#!/bin/sh\n")
+        (self.checkout / ".env").write_text("UI_PASSWORD=mine-and-long\n")
+        status, output = self.install("--without-pull")
+        self.assertEqual(status, 3, output)
+        self.assertFalse(self.changes.exists())
+
+    def test_without_root_it_says_how_to_install_docker(self):
+        # Every program but Docker, which this machine may have.
+        programs = self.folder / "few"
+        programs.mkdir()
+        for name in ("sh", "dirname", "basename", "id", "sed", "grep", "git"):
+            (programs / name).symlink_to(shutil.which(name))
+        (programs / "id").unlink()
+        (programs / "id").write_text("#!/bin/sh\necho 1000\n")
+        (programs / "id").chmod(0o755)
+        status, output = self.install("--without-pull", PATH=str(programs))
+        self.assertEqual(status, 1, output)
+        self.assertIn("sudo ./deploy/install.sh", output)
+        self.assertFalse(self.changes.exists())
 
     def test_unknown_option(self):
         status, output = self.install("--without-help")

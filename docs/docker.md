@@ -1,28 +1,25 @@
 # Run it with Docker
 
 ```sh
-./deploy/install.sh
+sudo ./deploy/install.sh
 ```
 
-This one script does everything. The first run creates `.env` with a random password for
-the web UI, and shows it. Open <http://localhost:8088> and log in with it. The proxy
+This one script does everything. It also installs Docker, if [that is missing](#a-fresh-machine). If your
+user may use Docker already, leave out `sudo`, here and for the other scripts. The first run creates
+`.env` with a random password for the web UI, and shows it. Open <http://localhost:8088> and log in with it. The proxy
 starts again by itself after a reboot. Run the script again after changing `.env`: it
 keeps your settings, users and data. To get a newer version, see [Update](#update).
 
-A new installation also [updates itself](#update-by-itself). That takes root: in a terminal, the
-script asks for `sudo` once; elsewhere, its last lines show the command.
+A new installation also [updates itself](#update-by-itself). That takes root: without `sudo`, the
+script asks for it once in a terminal; elsewhere, its last lines show the command.
 [SOCKS4MyBOXES](https://github.com/elpyxyz/socks4myboxes), the control center, has the same scripts,
 which work the same way.
 
 ## A fresh machine
 
-```sh
-sudo ./deploy/setup.sh
-```
-
-Run this once before `install.sh` if Docker is not there yet, or if the machine will join a
-[control center](control-center.md). It installs only what is missing: `git`, `curl`, the WireGuard
-tools, nftables and Docker with Compose. Then it checks whether the machine can do WireGuard.
+The first time, `sudo ./deploy/install.sh` also installs what is missing: `git`, `curl` and Docker with
+Compose. Then it checks whether the machine can do WireGuard, which a
+[control center](control-center.md) needs. Updates change nothing else on the machine.
 
 - It works on **Debian, Ubuntu, Fedora, RHEL** and systems made from them.
 - Docker comes from Docker's own packages, and only if their key is the one written in the script.
@@ -59,8 +56,7 @@ button on the connections page. A login lasts 12 hours.
 
 | Script in `deploy/` | What it does |
 | --- | --- |
-| `setup.sh` | installs what [a fresh machine](#a-fresh-machine) is missing, such as Docker and WireGuard |
-| `install.sh` | sets everything up: runs `git pull`, builds, starts and switches on automatic updates |
+| `install.sh` | sets everything up: installs Docker if [it is missing](#a-fresh-machine), runs `git pull`, builds, starts and switches on automatic updates |
 | `update.sh` | gets the newest version, builds and starts it, and goes back by itself if that does not start |
 | `auto-update.sh` | installs new releases [by itself](#update-by-itself), every night |
 | `rollback.sh` | goes back to the version before the last `update.sh` |
