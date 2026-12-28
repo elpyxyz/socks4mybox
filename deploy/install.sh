@@ -106,10 +106,9 @@ fi
 new=
 if [ ! -e .env ]; then
     new=yes
-    # Only the owner may read it, because of what may be in it.
-    (umask 077 && cp .env.example .env)
-    # With sudo, let the person who ran it still edit the file.
-    [ -z "${SUDO_UID:-}" ] || chown "$SUDO_UID:$SUDO_GID" .env
+    # Only the folder's owner may read it, because of what may be in it. Nobody else may change
+    # it either: it can have Docker Compose, and so root, start something else.
+    as_owner sh -c 'umask 077 && cp .env.example .env'
     echo "Created .env from .env.example."
 fi
 

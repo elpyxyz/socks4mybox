@@ -72,6 +72,19 @@ class UpdateTests(unittest.TestCase):
         )
         return result.returncode, result.stdout
 
+    def test_only_the_owner_of_the_folder_can_change_the_settings(self):
+        """Or whoever ran it with sudo could have root start something else at the next
+        update."""
+        env = self.checkout / ".env"
+        given = self.folder / "given"
+        chown = self.folder / "bin" / "chown"
+        chown.write_text(f"#!/bin/sh\necho \"$@\" >>'{given}'\n")
+        chown.chmod(0o755)
+        self.install("--without-pull", SUDO_UID="12345", SUDO_GID="12345")
+        self.assertEqual(env.stat().st_uid, self.checkout.stat().st_uid)
+        self.assertEqual(env.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(given.exists(), "it gave the file to somebody else")
+
     def test_goes_on_with_the_new_version_of_itself(self):
         script = self.origin / "deploy" / "install.sh"
         script.write_text(
