@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from socks4mybox import agent, center, identity
+from socks4mybox import __version__, agent, center, identity
 from socks4mybox.agent import Agent
 from socks4mybox.database import Database, day_of
 from socks4mybox.logs import PRIVATE, LogBook
@@ -89,7 +89,7 @@ class AgentTests(AgentTestCase):
             report,
             {
                 "report": "all",
-                "version": "0.2.0",
+                "version": __version__,
                 "open": 0,
                 "user_count": 1,
                 "opened": 3,
