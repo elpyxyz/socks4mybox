@@ -180,8 +180,8 @@ data.
 Either way it ends with a status other than 0 if it fails. If you changed a file that the
 update changes too, put your changes aside with `git stash` and run it again.
 
-**If `update.sh` itself fails** in a version from before December 29, 2026, for example with "the
-images that are running are gone", get the new script first:
+**In v0.3.0-alpha and before, `update.sh` itself can fail,** for example with "the images that are
+running are gone". Then get the new script first:
 
 ```sh
 git fetch origin
@@ -192,14 +192,14 @@ git pull && ./deploy/update.sh
 `install.sh` updates too, but cannot go back. To install the files as they are now,
 without updating, run `./deploy/install.sh --without-pull`.
 
-To get a release instead of the newest version, name it: `./deploy/update.sh v0.3.0`. It has
-to be newer than what is installed.
+To get a release instead of the newest version, name it: `./deploy/update.sh v0.5.0-alpha`.
+It cannot be older than what is installed.
 
 ### Update by itself
 
 Every night after 4:00, this machine looks for a new release. Installing one ends all open
-connections. `install.sh` switches this on for new installations. For one from before
-December 28, 2026, and to switch it off:
+connections. `install.sh` switches this on for new installations, from v0.2.0-alpha on. To switch it
+on for an older one, or off:
 
 ```sh
 sudo ./deploy/auto-update.sh on
@@ -210,13 +210,14 @@ It needs `git`, `curl`, systemd and a git checkout from GitHub without commits o
 something is missing, `install.sh` works all the same and its last lines say what. To never have it,
 install with `./deploy/install.sh --without-auto-update`.
 
-A folder that is at a release, as after `git checkout v0.3.0`, gets newer releases too: it follows
-`main` again from then on. To stay at that version, switch automatic updates off.
+A folder that is at a release, as after `git checkout v0.5.0-alpha`, gets newer releases too: it
+follows `main` again from then on. One that is at v0.4.0-alpha or before needs `./deploy/update.sh`
+once by hand for that. To stay at a version, switch automatic updates off.
 
 ```mermaid
 flowchart TD
     M["Merge into main"] --> T["GitHub runs all tests"]
-    T --> R["You publish a release, such as v0.3.0"]
+    T --> R["A new release is published"]
     R -.->|"the machine asks, every night"| N{"New here, and<br>all tests passed?"}
     N -->|no| K["Nothing changes"]
     N -->|yes| U["update.sh builds it, copies<br>the database, and starts it"]
@@ -225,7 +226,7 @@ flowchart TD
     S -->|no| B["The old version comes back,<br>and this release is not tried again"]
 ```
 
-- **Only releases count:** tags such as `v0.3.0` or `v0.3.0-alpha`, on the main branch. What is
+- **Only releases count:** tags such as `v0.5.0` or `v0.5.0-alpha`, on the main branch. What is
   merged but not released waits.
 - **After `rollback.sh`** it leaves out the release that you went back from, and installs the
   next one.
@@ -247,7 +248,7 @@ This also ends all open connections. It goes back one update, not more, and only
 with `update.sh`. It builds the old version again, which needs the internet. `update.sh` then
 gets the newest version again.
 
-If this proxy reports to a control center through WireGuard, a version from before December 27, 2026
+If this proxy reports to a control center through WireGuard, a version before v0.2.0-alpha
 [cannot report any more](control-center.md#only-through-wireguard-once-it-has-joined).
 
 Users, settings and traffic stay as they are now, with one exception: if the update
