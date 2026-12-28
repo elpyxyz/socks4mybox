@@ -206,9 +206,12 @@ sudo ./deploy/auto-update.sh on
 sudo ./deploy/auto-update.sh off
 ```
 
-It needs `git`, `curl`, systemd and a git checkout that follows a branch on GitHub. If something
-is missing, `install.sh` works all the same and its last lines say what. To never have it, install
-with `./deploy/install.sh --without-auto-update`.
+It needs `git`, `curl`, systemd and a git checkout from GitHub without commits of your own. If
+something is missing, `install.sh` works all the same and its last lines say what. To never have it,
+install with `./deploy/install.sh --without-auto-update`.
+
+A folder that is at a release, as after `git checkout v0.3.0`, gets newer releases too: it follows
+`main` again from then on. To stay at that version, switch automatic updates off.
 
 ```mermaid
 flowchart TD
