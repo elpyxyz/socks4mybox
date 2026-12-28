@@ -54,8 +54,8 @@ value_now() {
     esac
 }
 
-# With sudo, run git as the folder's owner. Otherwise root would own the new files, and
-# git refuses to work in someone else's folder.
+# With sudo, run git and what makes files as the folder's owner. Otherwise root would own the
+# new files, and git refuses to work in someone else's folder.
 as_owner() {
     owner=$(ls -ld . | awk '{ print $3 }')
     if [ "$(id -u)" = 0 ] && [ "$owner" != root ] && command -v sudo >/dev/null; then
@@ -67,7 +67,7 @@ as_owner() {
 
 # For when root runs what is in this folder.
 warn_of_other_owners() {
-    [ -n "$(find . ! -user root ! -name .env ! -path './.git*' 2>/dev/null | head -n 1)" ] || return 0
+    [ -n "$(find . ! -user root ! -path './.git*' 2>/dev/null | head -n 1)" ] || return 0
     echo "Warning:  this folder does not belong to root, but root runs its scripts and"
     echo "          containers. Whoever can change its files can become root. To prevent"
     echo "          that: sudo chown -R root: '$PWD'"
