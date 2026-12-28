@@ -341,7 +341,9 @@ class CommandsTests(StandIns, MovingTestCase):
         self.tunnel.broken = True
         with self.assertLogs("socks4mybox", "WARNING"):
             joined._machine.finish({"joined": now, **result})
-            await self.until(lambda: not joined._said["reports"].startswith("reporting"))
+            # It may not have said anything yet, as it does so after the first report.
+            said = joined._said
+            await self.until(lambda: not said.get("reports", "reporting").startswith("reporting"))
         self.assertEqual(joined._results(), [result])
         self.tunnel.broken = False
         await joined._report(self.address)
