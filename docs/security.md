@@ -39,7 +39,8 @@ nobody has the web UI open, nothing is asked.
 
 Off unless you set one up. Then [it learns](control-center.md#what-a-box-sends) all that the
 web UI shows: also who connects to what, and from where. It never gets a password, hash or
-key. With `CONTROL_CENTER_REPORT=totals` it gets numbers for the whole box only.
+key. With `CONTROL_CENTER_REPORT=totals` it gets only numbers for the whole box, and what kind of
+machine that is: its operating system, architecture and when it started.
 
 - **Both sides prove who they are** (mutual TLS 1.3). The box trusts only the authority from
   its join code, not those that browsers trust.
