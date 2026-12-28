@@ -131,6 +131,11 @@ cp .env "$folder/env"
 
 case $1 in
 works)
+    # An installation from before common.sh switched off attestations: every build made new
+    # images, and the next one deleted those that are running.
+    docker compose build
+    docker compose up -d --wait --force-recreate proxy caddy
+    ./deploy/run.sh
     release 2
     leave_traces
     ./deploy/update.sh
@@ -153,6 +158,12 @@ works)
     expect_version 3
     ./deploy/auto-update.sh now
     expect_version 3
+
+    ./deploy/update.sh # to version 4
+    ./deploy/update.sh # to nothing newer, which must not be in the way of the next update
+    release 5
+    ./deploy/update.sh
+    expect_version 5
     ;;
 database)
     sed -i 's/^VERSION = .*/VERSION = 1000/' \

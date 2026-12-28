@@ -7,6 +7,11 @@
 
 PATH=$PATH:/usr/local/bin # cron leaves it out, and Docker is there on a Mac
 
+# Docker would otherwise put the time of the build next to each image. A build of the same
+# files would then make another image and delete the one that is running, which update.sh keeps
+# for going back.
+export BUILDX_NO_DEFAULT_ATTESTATIONS=1
+
 fail() {
     echo "$(basename "$0"): $*" >&2
     exit 1
