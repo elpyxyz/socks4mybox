@@ -60,6 +60,13 @@ one computer, and what the box's log means if it does not show up.
    you can delete it from `.env`. A moment later it says `from now on only through WireGuard`,
    see [below](#only-through-wireguard-once-it-has-joined).
 
+**If it says `its certificate is not right`,** such as `IP address mismatch`, the box calls the
+control center by a name or address that is not in its certificate. On the control center, set
+`CONTROL_CENTER_HOST` in `.env` to the one that the box calls, and run `./deploy/run.sh`. That
+makes a new certificate and keeps the boxes. The box tries again by itself, but if its join code is
+older than 15 minutes by then, it needs a new one. If that is an address in your own network, have
+the router always give out the same one.
+
 With plain Python, the code goes in the environment, where other users cannot see it:
 
 ```sh
