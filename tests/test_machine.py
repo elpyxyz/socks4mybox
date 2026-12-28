@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from socks4mybox import agent
+from socks4mybox import agent, identity, machine
 from socks4mybox.agent import Agent
 from socks4mybox.machine import Machine, who
 from socks4mybox.settings import Settings
@@ -80,6 +80,18 @@ class StandIns:
         ):
             patch.start()
             self.addCleanup(patch.stop)
+
+
+class SameLimitsTests(unittest.TestCase):
+    """The service is one file on its own, so it repeats some limits of the proxy."""
+
+    def test_an_order_is_as_old_for_both(self):
+        self.assertEqual(service.ORDER_SECONDS, identity.ORDER_SECONDS)
+        self.assertEqual(service.OPENSSL_TIMEOUT, identity.OPENSSL_TIMEOUT)
+
+    def test_each_waits_long_enough_for_the_other(self):
+        self.assertGreater(service.PROXY_TIMEOUT, machine.WAIT_SECONDS)
+        self.assertLess(service.MOST_STOPPING_SECONDS, machine.THERE_SECONDS)
 
 
 @unittest.skipUnless(shutil.which("openssl"), "needs the openssl command")
@@ -331,7 +343,7 @@ class CommandsTests(StandIns, MovingTestCase):
         self.assertNotIn("s3cret", str(logs.output))
         self.assertEqual((await joined.report())["machine"], "allow")
         # The box only forgets them once it has the answer to its report.
-        await self.until(lambda: not joined._done)
+        await self.until(lambda: not joined._reports._done)
         self.assertEqual((await joined.report())["done"], [])
 
     async def test_a_result_waits_until_the_control_center_has_it(self):

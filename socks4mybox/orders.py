@@ -16,6 +16,9 @@ from .users import check_name
 
 log = logging.getLogger(__name__)
 
+# At most so many are taken at once, and a report says what came of at most as many.
+MOST_ORDERS = 20
+
 
 class Orders:
     """``accounts`` are the users. Without a database there are none that can change."""

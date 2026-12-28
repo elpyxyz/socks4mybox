@@ -5,22 +5,19 @@ place in the WireGuard network and, if the settings allow it, the few orders in 
 Commands for the whole machine it only passes on, see machine.py.
 It runs if the settings have a control center's address, and does nothing until there is a
 join code. What it says, and how, is in docs/control-center.md. Who is who is up to
-identity.py, and moving into WireGuard to wireguard.py.
+identity.py, what a report says to report.py, and moving into WireGuard to wireguard.py.
 """
 
 import asyncio
-import dataclasses
-import itertools
 import json
 import logging
 import random
 import sqlite3
 import ssl
 import time
-from collections import deque
 
-from . import __version__, center
-from .database import DAYS_SHOWN, Database, day_of
+from . import center
+from .database import Database, day_of
 from .identity import (
     Identity,
     IdentityError,
@@ -32,8 +29,8 @@ from .identity import (
 )
 from .logs import LogBook
 from .machine import ACTIONS, Machine
-from .orders import Orders
-from .records import Event
+from .orders import MOST_ORDERS, Orders
+from .report import Reports
 from .server import Socks5Server
 from .system import System
 from .wireguard import Way, WireGuard, is_private
@@ -49,15 +46,9 @@ NOTICE_SECONDS = 2
 LAST_TIMEOUT = 5
 # When it tries to move into WireGuard again, if that did not work.
 TRY_AGAIN_SECONDS = 60 * 60
-# Events wait here until the control center has them. At most about 10 MB.
-EVENTS_WAITING = 10_000
-EVENTS_PER_REPORT = 2000
-# How much of the logs it shows the control center: a preview, not all of them.
-LOGS_PER_REPORT = 20
 # The control center holds back its answer until there is an order, for about 25 seconds.
 # This is the least time between two questions, in case it does not.
 ASK_SECONDS = 5
-MOST_ORDERS = 20
 # How soon it notices that a command on the machine has ended.
 RESULT_SECONDS = 0.5
 
@@ -79,13 +70,7 @@ class Agent:
     ) -> None:
         self._proxy = proxy
         self._orders = orders or Orders(proxy)
-        # What came of the orders since the last report.
-        self._done: list[dict] = []
-        proxy.on_event = self._keep
-        self._database = database
-        self._logs = logs or LogBook()
-        # An entry stays private, also after a restart or once everything is sent again.
-        self._logs.all_private = lambda: self._totals_only
+        self._reports = Reports(proxy, database, logs or LogBook(), system or System())
         self._keys = KeyFolder(keys)
         self._join_code = join_code
         self._new_key: NewKey | None = None
@@ -95,26 +80,7 @@ class Agent:
         # The control center's address, if it leads through the machine's own WireGuard.
         self._address_in_wireguard = ""
         self._machine = machine
-        self._system = system or System()
         self._said: dict[str, str] = {}
-        self._waiting: deque[tuple[int, Event]] = deque()
-        self._event_ids = itertools.count(1)
-        self._dropped = 0
-        # The day of the last report, from which on traffic may have changed since.
-        self._reported_day = ""
-
-    def _keep(self, event: Event) -> None:
-        number = next(self._event_ids)
-        if not self._address[0] or self._totals_only:
-            self._waiting.clear()
-            return
-        if event.kind == "login" and event.user not in self._proxy.user_names:
-            # It can be anything, such as a password typed in the wrong place.
-            event = dataclasses.replace(event, user=None)
-        if len(self._waiting) >= EVENTS_WAITING:
-            self._waiting.popleft()
-            self._dropped += 1
-        self._waiting.append((number, event))
 
     async def run(self) -> None:
         """Report until cancelled. No failure here ever stops the proxy."""
@@ -148,10 +114,6 @@ class Agent:
     def _address(self) -> tuple[str, int]:
         settings = self._proxy.settings
         return settings.control_center_host, settings.control_center_port
-
-    @property
-    def _totals_only(self) -> bool:
-        return self._proxy.settings.control_center_report == "totals"
 
     async def _wait(self, address: tuple[str, int], failures: int) -> None:
         """Until the next report is due, or the address in the settings changes.
@@ -248,7 +210,7 @@ class Agent:
                     raise center.Refused("it sent an order without a number")
             error = await self._carry_out(number, order.get("signed"), identity)
             if error is not None:
-                self._done.append({"id": number, "error": error})
+                self._reports.add_done(number, error)
         return bool(orders)
 
     async def _carry_out(self, number: int, signed: object, identity: Identity) -> str | None:
@@ -317,15 +279,9 @@ class Agent:
             report = await self.report()
             await self._ask(address, identity, tls, "/v1/report", report)
             # Only now, so that what a failed report had is in the next one too.
-            self._done = [done for done in self._done if done not in report["done"]]
             if self._machine:
                 self._machine.forget(report["done"])
-            if "traffic" in report:
-                self._reported_day = today
-            sent = report.get("events", [])
-            while sent and self._waiting and self._waiting[0][0] <= sent[-1]["id"]:
-                self._waiting.popleft()
-            if len(sent) < EVENTS_PER_REPORT:
+            if not self._reports.forget(report, today):
                 break
 
     def _way(self, identity: Identity) -> Way | None:
@@ -387,65 +343,7 @@ class Agent:
         return identity
 
     async def report(self) -> dict:
-        """Everything the control center learns: what the web UI shows, but no secrets.
-
-        If the settings say so, only the totals: nothing about any one user. Passwords,
-        their hashes, keys and codes must never be in here.
-        """
-        proxy = self._proxy
-        traffic = []
-        if self._database and not self._totals_only:
-            since = self._reported_day or day_of(time.time() - DAYS_SHOWN * 24 * 60 * 60)
-            traffic = await asyncio.to_thread(self._database.traffic, since)
-        totals = {
-            "report": proxy.settings.control_center_report,
-            "version": __version__,
-            "started": int(proxy.started),
-            "system": self._system.to_json(),
-            "opened": proxy.opened,
-            "sent": proxy.sent,
-            "received": proxy.received,
-            "open": len(proxy.connections),
-            "user_count": len(proxy.user_names),
-            "needs_login": proxy.needs_login,
-            "local": proxy.local,
-            "orders": proxy.settings.control_center_orders,
-            "machine": "allow" if self._takes_commands else "refuse",
-            "done": (self._results() + self._done)[:MOST_ORDERS],
-        }
-        if self._totals_only:
-            self._waiting.clear()
-            return totals
-        return totals | {
-            "users": sorted(proxy.user_names, key=str.casefold),
-            "settings": proxy.settings.to_json(),
-            "connections": [c.to_json() for c in proxy.connections.values()],
-            "events": [
-                {"id": number, **vars(event)}
-                for number, event in itertools.islice(self._waiting, EVENTS_PER_REPORT)
-            ],
-            "dropped": self._dropped,
-            "logs": [
-                {
-                    "severity": entry.severity,
-                    "event": entry.event,
-                    "user": entry.user,
-                    "time": entry.time,
-                    "message": entry.message,
-                }
-                for entry in self._logs.preview(LOGS_PER_REPORT)
-            ],
-            "traffic": [
-                {
-                    "day": day,
-                    "user": user or None,
-                    "opened": opened,
-                    "sent": sent,
-                    "received": received,
-                }
-                for day, user, opened, sent, received in traffic
-            ],
-        }
+        return await self._reports.make(self._takes_commands, self._results())
 
 
 def _reason(error: Exception) -> str:

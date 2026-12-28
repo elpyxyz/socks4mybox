@@ -105,8 +105,15 @@ async def _run(
         machine = Machine(os.path.join(data, "machine")) if data else None
         system = System(os.path.join(data, "os-release")) if data else None
         agent = Agent(
-            *(server, args.control_center_keys, code, database, orders, logs),
-            *(wireguard, machine, system),
+            server,
+            args.control_center_keys,
+            code,
+            database=database,
+            orders=orders,
+            logs=logs,
+            wireguard=wireguard,
+            machine=machine,
+            system=system,
         )
 
     await server.start()
