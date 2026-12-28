@@ -280,7 +280,8 @@ change, so an update leaves it as it is. If there is a new version, `update.sh` 
 ## What a box sends
 
 What the web UI shows: users, open connections, recent activity, traffic, settings and a
-preview of the logs.
+preview of the logs. And about the machine: its operating system, its architecture and when
+it started.
 **So the control center knows who connected to what, on every box.** Tell the people who
 use the proxy, and protect the control center accordingly.
 
@@ -289,16 +290,18 @@ a refused login if the box has no user of that name, as it may be a password typ
 wrong place. In the logs, the text of such an entry is replaced.
 
 To send **only totals**, choose that on the settings page, or set
-`CONTROL_CENTER_REPORT=totals` in `.env`. The control center then gets only the first three
-lines below: nothing about any one user. It keeps what it already has, so delete that there.
-If you choose `all` again, what happened in between is not sent, except the traffic of each
-user by day. The preview of the logs then shows when something was logged, but not the text.
+`CONTROL_CENTER_REPORT=totals` in `.env`. The control center then gets only what is
+above the empty line below: nothing about any one user. It keeps what it already has, so delete
+that there. If you choose `all` again, what happened in between is not sent, except the traffic of
+each user by day. The preview of the logs then shows when something was logged, but not the text.
 
 ```json
 {
   "report": "all", "version": "0.2.0", "started": 1798223162, "needs_login": true, "local": false,
   "opened": 340, "open": 1, "sent": 1048576, "received": 73400320, "user_count": 2,
   "orders": "allow", "machine": "refuse", "done": [{"id": 7, "error": ""}],
+  "system": {"os": "Debian GNU/Linux 13 (trixie)", "os_id": "debian", "os_like": "",
+             "arch": "x86_64", "booted": 1798000000},
 
   "users": ["alice", "bob"],
   "settings": {"anonymous": "local", "private_network": "block", "...": "..."},
@@ -332,6 +335,7 @@ user by day. The preview of the logs then shows when something was logged, but n
 | `local` | whether only the box itself can reach the proxy |
 | `orders` | `allow` if the control center may change things, otherwise `refuse` |
 | `machine` | `allow` if the control center may run commands, otherwise `refuse`. Older boxes do not send it, and take none |
+| `system` | the machine itself, see below. Older boxes do not send it |
 | `done` | what came of the orders since the last report; `error` is empty if it worked. [Commands](#commands) have more |
 | `settings` | those of the web UI's settings page that need no restart, but not its password |
 | `connections` | the ones open now, all of them |
@@ -342,6 +346,23 @@ user by day. The preview of the logs then shows when something was logged, but n
 
 `user` is `null` for programs that did not log in, and for refused logins with a name that
 no user has.
+
+**The machine**, in `system`. What the box does not know is `null`:
+
+| Field | What it is |
+| --- | --- |
+| `os` | the name of the operating system, to show |
+| `os_id` | a short name to choose an icon by, such as `debian`, `ubuntu`, `fedora` or `macos` |
+| `os_like` | the systems it is made from, such as `rhel centos fedora`, for when there is no icon for `os_id`. Empty if it names none |
+| `arch` | as `uname -m` says, such as `x86_64` or `aarch64` |
+| `booted` | when the machine started. It can differ by a second from report to report |
+
+- The first three are `PRETTY_NAME`, `ID` and `ID_LIKE` in the machine's `/etc/os-release`. Texts
+  have at most 100 characters.
+- **In Docker**, the proxy cannot see that file, so `install.sh`, `update.sh`, `run.sh` and
+  `restart.sh` give it a copy. After you upgrade the operating system, run one of them. Until one
+  has run, the first three are `null`.
+- With Docker Desktop, `arch` and `booted` are those of the virtual machine that Docker runs in.
 
 **How to store it**
 

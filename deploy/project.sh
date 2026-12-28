@@ -43,12 +43,30 @@ characters. Nothing was started or stopped. Make one with: openssl rand -hex 16"
 # Tell compose.yaml where Docker's socket is, if it is not in the usual place, as with
 # rootless Docker. Docker Desktop has it in the usual place for containers.
 find_socket() {
+    elsewhere=
     host=${DOCKER_HOST:-$(docker context inspect -f '{{.Endpoints.docker.Host}}' 2>/dev/null || true)}
     case $host in
     '' | *"/.docker/"*) ;;
     unix://*) export DOCKER_SOCKET="${host#unix://}" ;;
-    *) export RESTART_HELPER=0 ;; # Docker is on another machine, and .env is here
+    *) # Docker is on another machine, and .env is here
+        export RESTART_HELPER=0
+        elsewhere=yes
+        ;;
     esac
+}
+
+# Tell the proxy which system this machine has, for the control center. In its container it only
+# sees that of the image. Nothing else needs this, so it is no failure if it does not work.
+tell_system() {
+    if [ -n "$elsewhere" ]; then
+        : # this machine is not the one
+    elif [ -r /etc/os-release ]; then
+        cat /etc/os-release
+    elif command -v sw_vers >/dev/null; then
+        echo "ID=macos"
+        echo "PRETTY_NAME='macOS $(sw_vers -productVersion)'"
+    fi | docker compose exec -T proxy sh -c \
+        'cat >/data/os-release.new && mv /data/os-release.new /data/os-release' || true
 }
 
 # Stop the helper. If it is just applying a change, .stopped has it undo that and not
@@ -68,6 +86,7 @@ start_all() {
     stop_helper
     rm -f .stopped
     start "$@" proxy caddy || return
+    tell_system
     docker compose up -d "$@" tunnel ||
         echo "The tunnel did not start, so this box cannot use WireGuard to its control center." >&2
     docker compose up -d --remove-orphans "$@" helper ||

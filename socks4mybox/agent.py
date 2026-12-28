@@ -35,6 +35,7 @@ from .machine import ACTIONS, Machine
 from .orders import Orders
 from .records import Event
 from .server import Socks5Server
+from .system import System
 from .wireguard import Way, WireGuard, is_private
 
 log = logging.getLogger(__name__)
@@ -74,6 +75,7 @@ class Agent:
         logs: LogBook | None = None,
         wireguard: WireGuard | None = None,
         machine: Machine | None = None,
+        system: System | None = None,
     ) -> None:
         self._proxy = proxy
         self._orders = orders or Orders(proxy)
@@ -93,6 +95,7 @@ class Agent:
         # The control center's address, if it leads through the machine's own WireGuard.
         self._address_in_wireguard = ""
         self._machine = machine
+        self._system = system or System()
         self._said: dict[str, str] = {}
         self._waiting: deque[tuple[int, Event]] = deque()
         self._event_ids = itertools.count(1)
@@ -398,6 +401,7 @@ class Agent:
             "report": proxy.settings.control_center_report,
             "version": __version__,
             "started": int(proxy.started),
+            "system": self._system.to_json(),
             "opened": proxy.opened,
             "sent": proxy.sent,
             "received": proxy.received,

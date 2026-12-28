@@ -71,6 +71,9 @@ class AgentTests(AgentTestCase):
         ((box, report),) = self.center.reports
         self.assertEqual(box, "box-1")
         self.assertGreater(report.pop("started"), 0)
+        self.assertEqual(
+            sorted(report.pop("system")), ["arch", "booted", "os", "os_id", "os_like"]
+        )
         # Anything new, also in the settings, is something more that leaves the box. It
         # must be no secret, and be in docs/control-center.md.
         self.assertEqual(
@@ -211,7 +214,7 @@ class AgentTests(AgentTestCase):
             sorted(report),
             [
                 "done", "local", "machine", "needs_login", "open", "opened", "orders",
-                "received", "report", "sent", "started", "user_count", "version",
+                "received", "report", "sent", "started", "system", "user_count", "version",
             ],
         )  # fmt: skip
         self.assertEqual((report["report"], report["user_count"]), ("totals", 1))
