@@ -140,6 +140,7 @@ after_ref=refs/deploy/after-update
 running_ref=refs/deploy/running
 # The version that somebody went back from last, or that did not start. auto-update.sh
 # does not install it again.
+# shellcheck disable=SC2034 # rollback.sh and auto-update.sh use it
 skip_ref=refs/deploy/skip
 
 # What a release is called, such as v0.3.0 or v0.3.0-alpha.
