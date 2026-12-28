@@ -114,7 +114,9 @@ which passes nothing on between them.
 Once all your boxes have moved, the control center can close TCP port 7443 or 2222 again, until the
 next box joins that way.
 
-If it does not work, look at `docker compose logs proxy tunnel`.
+If it does not work, look at `docker compose logs proxy tunnel`. If the control center
+turned the box away, its **Logs** page can say so, as **Join code refused** or **Box refused**. Its
+guide has [what each message means](https://github.com/elpyxyz/socks4myboxes/blob/main/docs/connectivity.md#if-a-box-does-not-show-up).
 
 **With plain Python** the box stays on the way you chose, because setting up WireGuard takes
 root. Use [the script below](#wireguard) before it joins.
@@ -178,6 +180,11 @@ The control center's guide has more on
 **Update the control center first, then the boxes within a few days.** A box that has joined
 stays joined.
 
+With [automatic updates](docker.md#update-by-itself) on both, this happens by itself: the control
+center looks for a release after 3:00, and the boxes after 4:00, each by its own clock. **So switch
+them on for the control center too.** New installations have them on, but one from before
+December 28, 2026 does not, and new boxes would then get ahead of it.
+
 | | What happens until you update the other one |
 | --- | --- |
 | **Older box**, last updated on December 26, 2026 or before | It cannot renew its certificate, or join with a new code. From 20 days after its last certificate it reports less often and takes no orders. After 30 days it needs a new join code. |
@@ -240,7 +247,8 @@ sudo ./deploy/machine-control.sh off
 ```
 
 **Whoever takes over the control center then has this machine too.** So switch it on only where you
-need it, and protect the control center: turn on its second factor.
+need it. The control center runs no command without its second factor, and asks for a new code after
+15 minutes. That stops somebody with a stolen password, but not somebody who has the whole server.
 
 ```mermaid
 sequenceDiagram
@@ -275,7 +283,8 @@ sequenceDiagram
 
 It needs systemd, Python 3.9 or later and OpenSSL 3 on the machine, and Docker that belongs to root.
 It does not work with plain Python. The service is a copy of `deploy/machine.py` that only root can
-change, so an update leaves it as it is. If there is a new version, `update.sh` says so.
+change, so an update leaves it as it is. If there is a new version, `update.sh` says so. After an
+automatic update, only `journalctl -u socks4mybox-update` has that.
 
 ## What a box sends
 
