@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from socks4mybox import __version__, agent, center, identity
+from socks4mybox import __version__, agent, center, identity, report
 from socks4mybox.agent import Agent
 from socks4mybox.database import Database, day_of
 from socks4mybox.logs import PRIVATE, LogBook
@@ -141,7 +141,7 @@ class AgentTests(AgentTestCase):
         for name in ("alice", "typed-pw", None):
             self.proxy._add(Event("login", "192.0.2.1", name, detail="wrong login"))
         self.assertEqual([event.user for event in self.proxy.events], ["alice", "typed-pw", None])
-        self.assertNotIn("typed-pw", repr(joined._waiting))
+        self.assertNotIn("typed-pw", repr(joined._reports._waiting))
         await joined._report(self.address)
         events = self.center.reports[-1][1]["events"]
         self.assertEqual([event["user"] for event in events], ["alice", None, None])
@@ -153,11 +153,11 @@ class AgentTests(AgentTestCase):
         self.addCleanup(logger.removeHandler, logs)
         self.proxy.configure(Settings(control_center_host="127.0.0.1"))
         reporting = Agent(self.proxy, str(self.keys), logs=logs)
-        for _ in range(agent.LOGS_PER_REPORT):
+        for _ in range(report.LOGS_PER_REPORT):
             await self.socks_login(self.proxy, "alice", "wrong")
         await self.socks_login(self.proxy, "hunter2", "wrong")
         sent = (await reporting.report())["logs"]
-        self.assertEqual(len(sent), agent.LOGS_PER_REPORT)
+        self.assertEqual(len(sent), report.LOGS_PER_REPORT)
         self.assertEqual(sorted(sent[0]), ["event", "message", "severity", "time", "user"])
         self.assertEqual((sent[0]["user"], sent[-1]["user"]), ("alice", None))
         self.assertIn("'alice'", sent[0]["message"])
@@ -244,8 +244,8 @@ class AgentTests(AgentTestCase):
 
     async def test_many_events_take_several_reports_and_have_a_limit(self):
         with (
-            mock.patch.object(agent, "EVENTS_PER_REPORT", 2),
-            mock.patch.object(agent, "EVENTS_WAITING", 5),
+            mock.patch.object(report, "EVENTS_PER_REPORT", 2),
+            mock.patch.object(report, "EVENTS_WAITING", 5),
         ):
             joined = await self.join()
             for number in range(1, 8):
@@ -259,7 +259,7 @@ class AgentTests(AgentTestCase):
         idle = self.agent()
         self.proxy.configure(Settings())
         self.proxy._add(Event("failed", "192.0.2.1"))
-        self.assertFalse(idle._waiting)
+        self.assertFalse(idle._reports._waiting)
 
     async def test_traffic_by_day_and_user(self):
         database = Database(str(self.folder / "proxy.db"))
