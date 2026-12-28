@@ -152,6 +152,26 @@ commit_at() { as_owner git rev-parse -q --verify "$1^{commit}"; }
 # Whether version $2 has everything that version $1 has.
 is_in() { as_owner git merge-base --is-ancestor "$1" "$2"; }
 
+# A folder that is at a release, as after git checkout v0.3.0, follows no branch. Have it
+# follow main, still at that release.
+follow_main() {
+    as_owner git rev-parse -q --verify '@{upstream}' >/dev/null 2>&1 && return
+    if as_owner git symbolic-ref -q HEAD >/dev/null; then
+        echo "This folder is on a branch of your own. Go to main first: git checkout main" >&2
+        return 1
+    fi
+    # A clone of only one release does not know main.
+    commit_at refs/remotes/origin/main >/dev/null || as_owner git remote set-branches origin main || return
+    as_owner git fetch -q origin || return
+    for mine in HEAD $(as_owner git for-each-ref --format='%(refname)' refs/heads/main); do
+        is_in "$mine" refs/remotes/origin/main || {
+            echo "There are commits of your own here, which are not in origin/main." >&2
+            return 1
+        }
+    done
+    as_owner git checkout -q -B main && as_owner git branch -q -u origin/main
+}
+
 forget_update() {
     as_owner git update-ref -d "$before_ref" && as_owner git update-ref -d "$after_ref"
 }

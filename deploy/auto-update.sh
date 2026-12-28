@@ -37,8 +37,8 @@ repository() {
 
 need_checkout() {
     from=$(repository)
-    [ -n "$from" ] && as_owner git rev-parse '@{upstream}' >/dev/null 2>&1 ||
-        fail "this folder is not a git checkout that follows a branch on GitHub."
+    [ -n "$from" ] || fail "this folder is not a git checkout from GitHub."
+    follow_main || fail "this folder cannot get new releases. The reason is above."
 }
 
 # The newest release on the branch that this folder follows. v0.3.0 is newer than v0.3.0-beta.

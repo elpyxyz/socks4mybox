@@ -146,12 +146,28 @@ echo "{{ \\"total_count\\": $count, \\"workflow_runs\\": [] }}\"""",
         self.git("tag", "-f", "v0.1.0")
         self.expect("could not look for a new release", status=1)
 
-    def test_needs_a_branch_on_github(self):
+    def test_needs_a_checkout_from_github(self):
         self.in_checkout("remote", "set-url", "origin", "https://github.com.example.net/a/b")
         self.expect("not a git checkout", status=1)
-        self.in_checkout("remote", "set-url", "origin", URL)
+
+    def test_updates_a_folder_that_is_at_a_release(self):
+        self.in_checkout("checkout", "-q", "v0.1.0")
+        self.in_checkout("branch", "-q", "-D", "main")
+        self.expect("v0.1.0, is installed")
+        self.assertEqual(self.in_checkout("symbolic-ref", "HEAD"), "refs/heads/main")
+        self.in_checkout("checkout", "-q", "v0.1.0")
+        self.release("v0.2.0")
+        self.expect("installing v0.2.0")
+
+    def test_leaves_a_folder_with_your_own_work_as_it_is(self):
+        self.release("v0.2.0")
+        self.in_checkout("checkout", "-q", "-b", "mine")
+        self.expect("on a branch of your own", status=1)
         self.in_checkout("checkout", "-q", "--detach")
-        self.expect("not a git checkout", status=1)
+        self.in_checkout("commit", "-q", "--allow-empty", "-m", "mine")
+        before = self.in_checkout("rev-parse", "HEAD")
+        self.expect("commits of your own", status=1)
+        self.assertEqual(self.in_checkout("rev-parse", "HEAD"), before)
 
     def replace_update(self, text):
         """What update.sh does in the version that is installed."""
