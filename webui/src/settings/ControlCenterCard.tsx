@@ -64,7 +64,7 @@ export function ControlCenterCard({ settings }: { settings: SettingsNow }) {
               id="control-center-report"
               name="control_center_report"
               title="What to send"
-              note="Everything is what you see here: users, who connects to what, traffic, settings and the latest logs, but no passwords. Totals are numbers for the whole proxy, without names, addresses or sites."
+              note="Everything is what you see here: users, who connects to what, traffic, settings and the latest logs, but no passwords. Totals are numbers for the whole proxy, without names, addresses or sites. Both also say which operating system this machine has, and when it started."
               value={fields.control_center_report}
               onChange={(control_center_report) => change({ control_center_report })}
               options={{ all: "Everything", totals: "Only totals" }}

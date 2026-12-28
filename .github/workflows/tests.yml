@@ -165,6 +165,8 @@ jobs:
           test ! -e $units/socks4mybox-helper.service
           if systemctl --user is-active socks4mybox-helper; then exit 1; fi
           $FETCH socks5h://127.0.0.1:1080 https://example.com
+      - name: The proxy knows this machine's system, not only that of its image
+        run: docker compose exec -T proxy cat /data/os-release | diff - /etc/os-release
       - name: The web UI, with a visitor who claims a new address for every guess
         run: |
           curl -sS --fail -D- -o /dev/null http://127.0.0.1:8088/ | grep -i '^content-security-policy:'

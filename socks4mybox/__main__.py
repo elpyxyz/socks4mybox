@@ -19,6 +19,7 @@ from .orders import Orders
 from .passwords import SHORTEST_PASSWORD
 from .restart import RestartRequests
 from .server import Socks5Server
+from .system import System
 from .users import read_users
 from .wireguard import WireGuard
 
@@ -102,9 +103,10 @@ async def _run(
         # Only in Docker, which is where the way through WireGuard is.
         data = os.path.dirname(args.database) if tunnel and args.database else None
         machine = Machine(os.path.join(data, "machine")) if data else None
+        system = System(os.path.join(data, "os-release")) if data else None
         agent = Agent(
             *(server, args.control_center_keys, code, database, orders, logs),
-            *(wireguard, machine),
+            *(wireguard, machine, system),
         )
 
     await server.start()

@@ -37,6 +37,7 @@ Docker it does so only to join.
 | `logs.py` | what the logs page shows |
 | `restart.py` | changes that need a restart, which `deploy/apply-settings.sh` makes in the helper |
 | `agent.py`, `center.py`, `identity.py`, `orders.py` | the [control center](control-center.md): reports, requests, keys, and what it may change |
+| `system.py` | what the control center learns about the machine: operating system, architecture, start |
 | `machine.py` | passing commands on to the machine, where `deploy/machine.py` checks and runs them |
 | `wireguard.py`, `tunnel.py` | the way there once the box has joined; the second one runs in the tunnel's container |
 
