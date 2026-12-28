@@ -61,7 +61,7 @@ button on the connections page. A login lasts 12 hours.
 | --- | --- |
 | `setup.sh` | installs what [a fresh machine](#a-fresh-machine) is missing, such as Docker and WireGuard |
 | `install.sh` | sets everything up: runs `git pull`, builds, starts and switches on automatic updates |
-| `update.sh` | gets the newest version, and goes back by itself if that does not start |
+| `update.sh` | gets the newest version, builds and starts it, and goes back by itself if that does not start |
 | `auto-update.sh` | installs new releases [by itself](#update-by-itself), every night |
 | `rollback.sh` | goes back to the version before the last `update.sh` |
 | `build.sh` | builds the images, without touching what is running |
@@ -167,18 +167,27 @@ web UI only, not for the proxy.
 ./deploy/update.sh
 ```
 
-This gets the newest version with `git pull` and builds it while the old one keeps
-running. Then it starts the new one, which ends all open connections. It keeps `.env` and
-all data.
+This gets the newest version, if there is one, and builds it while the old one keeps
+running. Then it copies the database and starts the new version, which ends all open
+connections. If nothing is new, it builds and starts what is here. It keeps `.env` and all
+data.
 
 | If this fails | Then |
 | --- | --- |
-| `git pull` or the build | the old version keeps running, without a restart |
-| the start of the new version | the old version is started again |
+| getting or building the new version, or copying the database | the old version keeps running, without a restart |
+| the start of the new version | the old version is built and started again |
 
-Either way the script ends with a status other than 0. `git pull` fails without internet,
-or when you changed a file that the update changes too. Then commit or undo your change
-and run the script again.
+Either way it ends with a status other than 0 if it fails. If you changed a file that the
+update changes too, put your changes aside with `git stash` and run it again.
+
+**If `update.sh` itself fails** in a version from before December 29, 2026, for example with "the
+images that are running are gone", get the new script first:
+
+```sh
+git fetch origin
+git checkout main
+git pull && ./deploy/update.sh
+```
 
 `install.sh` updates too, but cannot go back. To install the files as they are now,
 without updating, run `./deploy/install.sh --without-pull`.
@@ -207,7 +216,7 @@ flowchart TD
     T --> R["You publish a release, such as v0.3.0"]
     R -.->|"the machine asks, every night"| N{"New here, and<br>all tests passed?"}
     N -->|no| K["Nothing changes"]
-    N -->|yes| U["update.sh builds it, keeps the old version<br>and a copy of the database, and starts it"]
+    N -->|yes| U["update.sh builds it, copies<br>the database, and starts it"]
     U --> S{"Does it start?"}
     S -->|yes| D["Done"]
     S -->|no| B["The old version comes back,<br>and this release is not tried again"]
@@ -232,8 +241,8 @@ If the new version starts but does not work for you:
 ```
 
 This also ends all open connections. It goes back one update, not more, and only one made
-with `update.sh`. It needs no internet, unless you removed the old images, for example
-with `docker image prune -a`. `update.sh` then gets the newest version again.
+with `update.sh`. It builds the old version again, which needs the internet. `update.sh` then
+gets the newest version again.
 
 If this proxy reports to a control center through WireGuard, a version from before December 27, 2026
 [cannot report any more](control-center.md#only-through-wireguard-once-it-has-joined).

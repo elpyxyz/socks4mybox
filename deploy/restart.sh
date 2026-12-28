@@ -10,4 +10,4 @@ need_docker
 need_env
 check_settings
 docker compose build
-start_all --force-recreate || start_failed restart
+start_version --force-recreate || start_failed restart

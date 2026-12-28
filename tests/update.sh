@@ -131,13 +131,14 @@ cp .env "$folder/env"
 
 case $1 in
 works)
-    # An installation from before common.sh switched off attestations: every build made new
-    # images, and the next one deleted those that are running.
-    docker compose build
-    docker compose up -d --wait --force-recreate proxy caddy
-    ./deploy/run.sh
-    release 2
     leave_traces
+    # From an installation whose images are gone, and that is stopped halfway.
+    docker compose build
+    docker compose stop proxy
+    # At a release, not on a branch.
+    git checkout -q --detach
+    git branch -q -D main
+    release 2
     ./deploy/update.sh
     expect_version 2
     expect_no_traces before-update.db
@@ -195,6 +196,24 @@ broken)
     if ./deploy/update.sh; then fail "it did not say that the update failed"; fi
     [ "$before" = "$(docker compose ps -q proxy caddy)" ] ||
         fail "a build that failed restarted something"
+    # As the helper does for new settings: with the images that are there.
+    docker compose up -d --wait --no-build --force-recreate proxy caddy
+    expect_version 1
+
+    # Once it is solved, the way back is still to what ran. Without a copy of the database
+    # there would be none, so then it does not start the new version.
+    git -C "$origin" checkout -q v1.0.0 -- .
+    release 4
+    before=$(docker compose ps -q proxy caddy)
+    docker compose exec -T proxy mkdir -p /data/before-update.db.new/full
+    if ./deploy/update.sh; then fail "it updated without a way back"; fi
+    [ "$before" = "$(docker compose ps -q proxy caddy)" ] ||
+        fail "a copy that failed restarted something"
+    expect_version 1
+    docker compose exec -T proxy rm -r /data/before-update.db.new
+    ./deploy/update.sh
+    expect_version 4
+    ./deploy/rollback.sh
     expect_version 1
     ;;
 esac
