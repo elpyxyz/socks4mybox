@@ -104,6 +104,14 @@ END
     as_owner git update-ref "$after_ref" "$new" && as_owner git update-ref "$before_ref" "$old"
 }
 
+# End because of $1, while the old version still runs.
+stay() {
+    # Some images may be new already. The next start would use them.
+    as_owner git reset -q --keep "$old" && ./deploy/build.sh >/dev/null 2>&1 ||
+        echo "This folder or its images may be partly new. Run this again before a restart." >&2
+    fail "$1. The reason is above. Nothing was restarted."
+}
+
 # If somebody stops this, that stops what it is doing, and the old version comes back.
 trap : INT TERM
 trap 'exec >/dev/null 2>&1' HUP # the terminal is gone
@@ -118,16 +126,9 @@ if [ "$new" = "$old" ]; then
     exec ./deploy/install.sh --without-pull
 fi
 
-./deploy/build.sh || {
-    # Some images may be new already. The next start would use them.
-    as_owner git reset -q --keep "$old" && ./deploy/build.sh >/dev/null 2>&1 ||
-        echo "This folder or its images may be partly new. Run this again before a restart." >&2
-    fail "the new version could not be built. The reason is above. Nothing was restarted."
-}
-keep_way_back || {
-    forget_update
-    echo "There is no copy of the database, so rollback.sh cannot undo this update." >&2
-}
+./deploy/build.sh || stay "the new version could not be built"
+# Without a way back, a version that does not start would leave nothing running.
+keep_way_back || stay "the database could not be copied, for going back"
 ./deploy/install.sh --without-pull || {
     echo "update.sh: the new version did not start, so the old one comes back" >&2
     ./deploy/rollback.sh || fail "the old version did not come back. The reason is above. Solve it

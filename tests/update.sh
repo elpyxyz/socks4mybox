@@ -200,9 +200,17 @@ broken)
     docker compose up -d --wait --no-build --force-recreate proxy caddy
     expect_version 1
 
-    # Once it is solved, the way back is still to what ran.
+    # Once it is solved, the way back is still to what ran. Without a copy of the database
+    # there would be none, so then it does not start the new version.
     git -C "$origin" checkout -q v1.0.0 -- .
     release 4
+    before=$(docker compose ps -q proxy caddy)
+    docker compose exec -T proxy mkdir -p /data/before-update.db.new/full
+    if ./deploy/update.sh; then fail "it updated without a way back"; fi
+    [ "$before" = "$(docker compose ps -q proxy caddy)" ] ||
+        fail "a copy that failed restarted something"
+    expect_version 1
+    docker compose exec -T proxy rm -r /data/before-update.db.new
     ./deploy/update.sh
     expect_version 4
     ./deploy/rollback.sh

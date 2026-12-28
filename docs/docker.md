@@ -174,7 +174,7 @@ data.
 
 | If this fails | Then |
 | --- | --- |
-| getting or building the new version | the old version keeps running, without a restart |
+| getting or building the new version, or copying the database | the old version keeps running, without a restart |
 | the start of the new version | the old version is built and started again |
 
 Either way it ends with a status other than 0 if it fails. If you changed a file that the
