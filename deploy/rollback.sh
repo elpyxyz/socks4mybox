@@ -4,8 +4,8 @@
 #
 #   ./deploy/rollback.sh
 #
-# It uses the images kept by update.sh, so it needs no internet. It goes back one update,
-# not more. update.sh then gets the newest version again.
+# It builds that version again, so it needs the internet. It goes back one update, not more.
+# update.sh then gets the newest version again.
 #
 # .env and the rest of the data stay as they are now. Only if the update
 # changed the format of the database, the copy from before the update comes back, and the

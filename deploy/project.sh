@@ -6,8 +6,6 @@ project=socks4mybox
 title="The proxy"
 database_service=proxy
 database=/data/socks4mybox.db
-# Services that the rest works without.
-optional_services="tunnel helper"
 # When it looks for new releases. The control center does an hour earlier, as it has to know
 # what newer boxes send.
 updates_at=04:00

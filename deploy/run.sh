@@ -10,4 +10,4 @@ need_docker
 need_env
 check_settings
 docker compose build
-start_all || start_failed start
+start_version || start_failed start

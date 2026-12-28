@@ -1,22 +1,22 @@
 #!/bin/sh
-# Updates to the newest version, and goes back to the one that is running now if the new
-# one does not start:
+# Gets the newest version, if there is one, builds it and starts it:
 #
 #   ./deploy/update.sh
 #
-# Or to a release, which has to be newer than what is installed:
+# Or a release, which cannot be older than what is here:
 #
 #   ./deploy/update.sh v0.3.0
 #
-# It gets the new version with git and builds it while the old one keeps running.
-# Then it keeps the old images and a copy of the database, and starts the new version,
-# which ends all open connections. To go back later, use rollback.sh.
+# The old version runs until the new one is built. The start then ends all open connections.
+# If the new one cannot be built or does not start, the old one comes back. If there is
+# nothing new, this still builds and starts what is here.
 #
-# It keeps .env and the rest of the data. Settings in the environment do not
-# count here; give those to install.sh.
+# It keeps .env and the rest of the data, and a copy of the database from before the update.
+# To go back, use rollback.sh. Settings in the environment do not count here; give those to
+# install.sh.
 #
-# It asks nothing, and ends with a status other than 0 if the update fails, also when
-# the old version is back.
+# It asks nothing, and ends with a status other than 0 if the update fails, also when the
+# old version is back.
 set -eu
 cd "$(dirname "$0")/.."
 . ./deploy/common.sh
@@ -29,100 +29,39 @@ version=${1:-}
 need_docker
 need_env
 command -v git >/dev/null || fail "git is not installed."
-as_owner git rev-parse '@{upstream}' >/dev/null ||
-    fail "this folder is not a git checkout that follows a branch, so there is nothing to
-update from. To install the version that is here: ./deploy/install.sh --without-pull"
-
-# They would count more than .env, also when going back.
 for name in $(setting_names); do
     unset "$name"
 done
 check_settings
 
-# The images by name, and those that are running, one "name image" on each line. The new
-# version may have others.
-names=$(docker compose config --images)
-running=
-
-# The image that container $1 runs. Docker may have deleted it when the same was built again.
-# Then the new one is as good, and Compose has noted its ID on the container.
-running_image() {
-    image=$(docker inspect -f '{{.Image}}' "$1") || return
-    docker image inspect "$image" >/dev/null 2>&1 ||
-        image=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.image"}}' "$1") || return
-    echo "$image"
-}
-
-for service in $(docker compose config --services); do
-    container=$(docker compose ps -q --status running "$service")
-    if [ -n "$container" ]; then
-        running="$running$(image_of "$service") $(running_image "$container")
-"
-    elif ! is_optional "$service"; then
-        fail "$service is not running, so there is no working version to go back to. Start it
-with ./deploy/run.sh first, or update without a way back: ./deploy/install.sh"
+# A folder that is at a release, as after git checkout v0.3.0, follows no branch. Have it
+# follow main, still at that release.
+follow_main() {
+    as_owner git rev-parse -q --verify '@{upstream}' >/dev/null 2>&1 && return
+    if as_owner git symbolic-ref -q HEAD >/dev/null; then
+        echo "This folder is on a branch of your own. Go to main first: git checkout main" >&2
+        return 1
     fi
-done
-
-# Name the images that were running $1, such as :before-update.
-name_images() {
-    printf %s "$running" | while read -r name image; do
-        docker tag "$image" "$name$1" || exit
+    # A clone of only one release does not know main.
+    commit_at refs/remotes/origin/main >/dev/null || as_owner git remote set-branches origin main || return
+    as_owner git fetch -q origin || return
+    for mine in HEAD $(as_owner git for-each-ref --format='%(refname)' refs/heads/main); do
+        is_in "$mine" refs/remotes/origin/main || {
+            echo "There are commits of your own here, which are not in origin/main." >&2
+            return 1
+        }
     done
-}
-
-forget_images() {
-    for name in $names; do
-        docker image rm "$name$1" >/dev/null 2>&1 || true
-    done
-}
-
-# Keep what rollback.sh needs, in place of what it had from the last update.
-save_version() {
-    forget_update || return
-    forget_images :before-update
-    name_images :before-update || return
-    docker compose exec -T "$database_service" python - "$database" <<'END' || return
-import contextlib, os, sqlite3, sys
-
-os.umask(0o077)
-new = "/data/before-update.db.new"
-with contextlib.suppress(FileNotFoundError):
-    os.remove(new)
-with contextlib.closing(sqlite3.connect(sys.argv[1])) as db:
-    # Unlike a backup, this leaves out what was deleted, such as removed users.
-    db.execute("VACUUM INTO ?", (new,))
-os.replace(new, "/data/before-update.db")
-END
-    as_owner git update-ref "$after_ref" "$new" && as_owner git update-ref "$before_ref" "$old"
-}
-
-# Undo what this script has done so far, and end.
-undo() {
-    trap '' HUP INT TERM
-    echo "update.sh: $1, so the old version comes back" >&2
-    if [ "$step" = start ]; then
-        roll_back || fail "the old version did not come back. The reason is above. Solve it and
-run: ./deploy/rollback.sh"
-    else
-        # The old version is still running.
-        as_owner git reset -q --keep "$old" && { [ "$step" = pull ] || name_images ""; } ||
-            fail "could not undo the update. The old version still runs, but this folder may have
-the new version."
-    fi
-    forget_images :running
-    fail "not updated. The old version, $(as_owner git rev-parse --short HEAD), is running."
+    as_owner git checkout -q -B main && as_owner git branch -q -u origin/main
 }
 
 # Get the newest version, or the release that was asked for.
 get_version() {
+    echo "Looking for ${version:-a new version}."
+    follow_main && as_owner git fetch -q --tags || return
     if [ -z "$version" ]; then
-        echo "Getting the newest version with git pull."
-        as_owner git pull --ff-only
+        as_owner git merge --ff-only '@{upstream}'
         return
     fi
-    echo "Getting $version."
-    as_owner git fetch -q --tags || return
     release=$(commit_at "refs/tags/$version") || {
         echo "There is no release $version." >&2
         return 1
@@ -131,38 +70,70 @@ get_version() {
         echo "$version is not on the branch that this folder follows." >&2
         return 1
     }
-    if [ "$release" != "$old" ] && is_in "$release" "$old"; then
-        echo "What is installed is newer than $version. Only rollback.sh goes back." >&2
+    if [ "$release" != "$(commit_at HEAD)" ] && is_in "$release" HEAD; then
+        echo "What is here is newer than $version. Only rollback.sh goes back." >&2
         return 1
     fi
     as_owner git merge -q --ff-only "$release"
 }
 
-old=$(commit_at HEAD)
-step=pull
-trap 'undo "interrupted"' INT TERM
-trap 'exec >/dev/null 2>&1; undo "interrupted"' HUP # the terminal is gone
+# Copy the database, and mark both versions for rollback.sh.
+keep_way_back() {
+    # If this update did not start before, the copy from then is the right one.
+    [ "$(commit_at "$before_ref")" != "$old" ] || {
+        as_owner git update-ref "$after_ref" "$new"
+        return
+    }
+    forget_update || return
+    docker compose run --rm -T --no-deps --entrypoint python "$database_service" \
+        - "$database" <<'END' || return
+import contextlib, os, sqlite3, sys
 
-get_version ||
-    fail "could not update, so nothing has changed. Solve what it says above."
+os.umask(0o077)
+now, copy = sys.argv[1], "/data/before-update.db"
+new = copy + ".new"
+for path in copy, new:
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(path)
+if os.path.exists(now):
+    with contextlib.closing(sqlite3.connect(now)) as db:
+        # Unlike a backup, this leaves out what was deleted, such as removed users.
+        db.execute("VACUUM INTO ?", (new,))
+    os.replace(new, copy)
+END
+    as_owner git update-ref "$after_ref" "$new" && as_owner git update-ref "$before_ref" "$old"
+}
+
+# If somebody stops this, that stops what it is doing, and the old version comes back.
+trap : INT TERM
+trap 'exec >/dev/null 2>&1' HUP # the terminal is gone
+
+# Not always what is here: somebody may have pulled without starting it.
+old=$(commit_at "$running_ref") || old=$(commit_at HEAD)
+get_version || fail "could not update, so nothing was built or restarted. The reason is above.
+If it is about files that you changed here, put them aside: git stash"
 new=$(commit_at HEAD)
 if [ "$new" = "$old" ]; then
-    trap - HUP INT TERM
-    echo "This version is here already. Making sure that it is what runs."
+    echo "There is nothing new. Making sure that this version runs."
     exec ./deploy/install.sh --without-pull
 fi
 
-# Docker deletes an image that has no name, also one that is running, and the build takes
-# the name away.
-name_images :running || undo "the images that are running are gone. Has build.sh made new
-ones since? Then use ./deploy/run.sh first"
-step=build
-./deploy/build.sh || undo "the new version could not be built"
-save_version || undo "could not keep a copy of the old version"
-step=start
-./deploy/install.sh --without-pull || undo "the new version did not start"
-trap - HUP INT TERM
-forget_images :running
+./deploy/build.sh || {
+    # Some images may be new already. The next start would use them.
+    as_owner git reset -q --keep "$old" && ./deploy/build.sh >/dev/null 2>&1 ||
+        echo "This folder or its images may be partly new. Run this again before a restart." >&2
+    fail "the new version could not be built. The reason is above. Nothing was restarted."
+}
+keep_way_back || {
+    forget_update
+    echo "There is no copy of the database, so rollback.sh cannot undo this update." >&2
+}
+./deploy/install.sh --without-pull || {
+    echo "update.sh: the new version did not start, so the old one comes back" >&2
+    ./deploy/rollback.sh || fail "the old version did not come back. The reason is above. Solve it
+and run ./deploy/rollback.sh again, or ./deploy/update.sh for the new one."
+    fail "not updated. The new version did not start, and the reason is further above."
+}
 
 echo
 echo "Updated from $(as_owner git rev-parse --short "$old") to $(as_owner git rev-parse --short "$new"):"

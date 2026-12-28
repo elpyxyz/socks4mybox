@@ -8,8 +8,7 @@
 PATH=$PATH:/usr/local/bin # cron leaves it out, and Docker is there on a Mac
 
 # Docker would otherwise put the time of the build next to each image. A build of the same
-# files would then make another image and delete the one that is running, which update.sh keeps
-# for going back.
+# files would then make another image and delete the one that is running.
 export BUILDX_NO_DEFAULT_ATTESTATIONS=1
 
 fail() {
@@ -137,6 +136,8 @@ start_failed() {
 # rollback.sh reads. As refs, git also keeps the commits.
 before_ref=refs/deploy/before-update
 after_ref=refs/deploy/after-update
+# The version that started last.
+running_ref=refs/deploy/running
 # The version that somebody went back from last, or that did not start. auto-update.sh
 # does not install it again.
 skip_ref=refs/deploy/skip
@@ -150,19 +151,19 @@ commit_at() { as_owner git rev-parse -q --verify "$1^{commit}"; }
 # Whether version $2 has everything that version $1 has.
 is_in() { as_owner git merge-base --is-ancestor "$1" "$2"; }
 
-# The name of the image of service $1.
-image_of() { docker compose config --images | grep -- "-$1\$"; }
-
-# Whether the rest works without service $1.
-is_optional() {
-    case " $optional_services " in
-    *" $1 "*) ;;
-    *) return 1 ;;
-    esac
-}
-
 forget_update() {
     as_owner git update-ref -d "$before_ref" && as_owner git update-ref -d "$after_ref"
+}
+
+# Start everything, and note which version that is. If the last update led to another one,
+# there is nothing left that rollback.sh could undo.
+# shellcheck disable=SC2120 # restart.sh passes options
+start_version() {
+    start_all "$@" || return
+    command -v git >/dev/null && started=$(commit_at HEAD 2>/dev/null) || return 0
+    # It runs, also if this user may not write into the checkout.
+    as_owner git update-ref "$running_ref" "$started" || return 0
+    [ "$(commit_at "$after_ref")" = "$started" ] || forget_update
 }
 
 # Where auto-update.sh puts the timer that runs it, and how that starts, which tells whether
@@ -178,16 +179,8 @@ roll_back() {
     # This keeps changes of your own, or fails and does nothing if they are in the way.
     as_owner git reset -q --keep "$before_ref" || return
     as_owner git update-ref "$skip_ref" "$after_ref" || return
-    services=$(docker compose config --services) || return
-    missing=
-    for service in $services; do
-        image=$(image_of "$service") || return
-        docker tag "$image:before-update" "$image" 2>/dev/null ||
-            is_optional "$service" || missing="$missing $service"
-    done
-    # Somebody may have removed the old images.
-    # shellcheck disable=SC2086 # it is a list
-    [ -z "$missing" ] || docker compose build $missing || return
+    # What runs stays until this is done. Docker still knows most of it.
+    docker compose build || return
     # Everything, so that nothing uses the database, and nothing is unhealthy because of the
     # new version, which Compose would give up on. The volumes stay.
     stop_all || return
@@ -222,5 +215,5 @@ if os.path.exists(old):
             print("is back. What changed since then is only in", undone)
             print(note)
 END
-    start_all && forget_update
+    start_version
 }
