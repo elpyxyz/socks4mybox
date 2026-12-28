@@ -71,7 +71,7 @@ looks for mistakes with `ruff check` and, in the shell scripts, with `shellcheck
 the web UI, and opens a real website through the proxy.
 
 **To release a version,** set it in `socks4mybox/__init__.py`, wait until the tests on the main
-branch have passed, and publish a release on GitHub with a new tag such as `v0.3.0`. Machines
+branch have passed, and publish a release on GitHub with a new tag such as `v0.5.0-alpha`. Machines
 with [automatic updates](docker.md#update-by-itself) install it in the next night. Never move a
 tag that is out: they would stop updating.
 

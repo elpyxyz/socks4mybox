@@ -189,12 +189,12 @@ stays joined.
 
 With [automatic updates](docker.md#update-by-itself) on both, this happens by itself: the control
 center looks for a release after 3:00, and the boxes after 4:00, each by its own clock. **So switch
-them on for the control center too.** New installations have them on, but one from before
-December 28, 2026 does not, and new boxes would then get ahead of it.
+them on for the control center too.** New installations have them on from v0.2.0-alpha on. An older
+one does not, and new boxes would then get ahead of it.
 
 | | What happens until you update the other one |
 | --- | --- |
-| **Older box**, last updated on December 26, 2026 or before | It cannot renew its certificate, or join with a new code. From 20 days after its last certificate it reports less often and takes no orders. After 30 days it needs a new join code. |
+| **Older box**, before v0.2.0-alpha | It cannot renew its certificate, or join with a new code. From 20 days after its last certificate it reports less often and takes no orders. After 30 days it needs a new join code. |
 | **Older control center** | The box refuses its orders and its join codes, and cannot renew its certificate either. |
 
 On a box in Docker, run [`./deploy/update.sh`](docker.md#update).
@@ -313,7 +313,7 @@ each user by day. The preview of the logs then shows when something was logged, 
 
 ```json
 {
-  "report": "all", "version": "0.2.0", "started": 1798223162, "needs_login": true, "local": false,
+  "report": "all", "version": "0.5.0", "started": 1798223162, "needs_login": true, "local": false,
   "opened": 340, "open": 1, "sent": 1048576, "received": 73400320, "user_count": 2,
   "orders": "allow", "machine": "refuse", "done": [{"id": 7, "error": ""}],
   "system": {"os": "Debian GNU/Linux 13 (trixie)", "os_id": "debian", "os_like": "",

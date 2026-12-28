@@ -1,54 +1,65 @@
 # SOCKS4MyBOX
 
-A SOCKS5 proxy server with an optional web UI. The proxy is written in Python with no other
-packages needed, the web UI in React.
+**A SOCKS5 proxy with a web UI.** Other programs send their internet traffic through the machine that it
+runs on, and you see who uses it and how much.
 
-- TCP and UDP, over IPv4 and IPv6
-- Logins with a username and password, or Kerberos
-- A web UI to add users, watch traffic, end connections and change settings
-- Scripts to install, update and go back to the version before
-- Can report to a control center, a separate website for many proxies; off by default
-- Safe defaults: only this machine can use the proxy, and programs using it cannot
-  reach your own network
+- **TCP and UDP,** over IPv4 and IPv6, with a username and password or Kerberos
+- **A web UI** to add users, watch traffic, end connections and change settings
+- **Safe defaults:** only this machine can use the proxy, and programs that use it cannot reach your own
+  network
+- **Many proxies?** [SOCKS4MyBOXES](https://github.com/elpyxyz/socks4myboxes) shows all of them on one
+  page. A proxy reports to it only if you join it.
 
-## Quick start
+This is an alpha version: it works and is tested, but settings and formats may still change.
+
+## Install
+
+On a Linux machine:
 
 ```sh
 git clone https://github.com/elpyxyz/socks4mybox.git
 cd socks4mybox
+sudo ./deploy/setup.sh   # installs Docker, if it is missing
+./deploy/install.sh      # shows the web UI's password, and saves it in .env
 ```
 
-Then start it in one of two ways:
+If Docker needs `sudo`, run `sudo ./deploy/install.sh`.
 
-| | Docker | Plain Python |
-| --- | --- | --- |
-| **Command** | `./deploy/install.sh` | `./deploy/run-python.sh` |
-| **Needs** | Docker 25+ with Compose | Python 3.12+ |
-| **Web UI** | yes | no |
-| **Runs** | in the background | until you press Ctrl+C |
-
-On a fresh Linux machine, `sudo ./deploy/setup.sh` first installs Docker and
-[what else is missing](docs/docker.md#a-fresh-machine).
-
-The proxy is now at `127.0.0.1:1080`, with no login. Try it:
+The proxy is now at `127.0.0.1:1080`, with no login, and the web UI at <http://localhost:8088>. Try the
+proxy:
 
 ```sh
 curl --proxy socks5h://127.0.0.1:1080 https://example.com
 ```
 
-With Docker, the web UI is at <http://localhost:8088>. The first start shows its
-password and saves it in `.env`. It also has the machine install new releases by itself, every
-night, unless you add `--without-auto-update`. `./deploy/update.sh` gets the newest version now,
-and `./deploy/rollback.sh` goes back if you do not like it.
+**Without Docker,** `./deploy/run-python.sh` starts only the proxy, with no web UI, until you press Ctrl+C.
+It needs Python 3.12 or later and [nothing else](docs/python.md).
+
+**Before you let other machines in,** read [Security](docs/security.md): SOCKS5 encrypts nothing, not even
+the login. Then [open it to them](docs/docker.md#let-other-machines-use-the-proxy).
+
+## Look after it
+
+Run these in the folder `socks4mybox`:
+
+| To | Run |
+| --- | --- |
+| update it | `./deploy/update.sh` |
+| go back to the version before | `./deploy/rollback.sh` |
+| stop it, and start it again | `./deploy/stop.sh` and `./deploy/run.sh` |
+
+It also installs new releases by itself, every night. To
+[switch that off](docs/docker.md#update-by-itself), run `sudo ./deploy/auto-update.sh off`.
 
 ## Guides
 
-- [Docker](docs/docker.md): the web UI, settings, access from other machines, HTTPS,
-  updates and backups
-- [Plain Python](docs/python.md): options, users and Kerberos
-- [Control center](docs/control-center.md): have many proxies report to one website
-- [Security](docs/security.md): **read this before you let other machines in.** SOCKS5
-  encrypts nothing, not even the login.
+| Guide | What is in it |
+| --- | --- |
+| [Docker](docs/docker.md) | the web UI, all settings, access from other machines, HTTPS, updates and backups |
+| [Plain Python](docs/python.md) | options, users and Kerberos |
+| [Control center](docs/control-center.md) | have many proxies report to one website, and what they send |
+| [Security](docs/security.md) | what is protected, what is not, and what to watch out for |
+| [Development](docs/development.md) | how the parts fit together, and how to work on them |
 
 ## What it supports
 
@@ -59,12 +70,6 @@ and `./deploy/rollback.sh` goes back if you do not like it.
 | Incoming connections (`BIND`) | no |
 | Username and password (RFC 1929) | yes |
 | GSSAPI (RFC 1961) | Kerberos only, with plain Python |
-
-## Development
-
-The proxy is in `socks4mybox/`, the web UI in `webui/` and the scripts in `deploy/`. Run
-the tests with `python3 -m unittest`. [Development](docs/development.md) shows how the parts
-fit together, and how to work on the web UI.
 
 ## License
 
