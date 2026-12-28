@@ -43,10 +43,20 @@ check_settings
 # version may have others.
 names=$(docker compose config --images)
 running=
+
+# The image that container $1 runs. Docker may have deleted it when the same was built again.
+# Then the new one is as good, and Compose has noted its ID on the container.
+running_image() {
+    image=$(docker inspect -f '{{.Image}}' "$1") || return
+    docker image inspect "$image" >/dev/null 2>&1 ||
+        image=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.image"}}' "$1") || return
+    echo "$image"
+}
+
 for service in $(docker compose config --services); do
     container=$(docker compose ps -q --status running "$service")
     if [ -n "$container" ]; then
-        running="$running$(image_of "$service") $(docker inspect -f '{{.Image}}' "$container")
+        running="$running$(image_of "$service") $(running_image "$container")
 "
     elif ! is_optional "$service"; then
         fail "$service is not running, so there is no working version to go back to. Start it
