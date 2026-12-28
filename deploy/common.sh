@@ -2,8 +2,8 @@
 # What the scripts in this folder share. The Docker ones run in the main folder.
 #
 # These files are the same in socks4mybox and socks4myboxes: build.sh, run.sh, restart.sh,
-# stop.sh, install.sh, setup.sh, update.sh, rollback.sh, auto-update.sh and this one. What is
-# different there is in project.sh. Change these in both, or GitHub's checks warn.
+# stop.sh, install.sh, packages.sh, update.sh, rollback.sh, auto-update.sh and this one. What
+# is different there is in project.sh. Change these in both, or GitHub's checks warn.
 
 PATH=$PATH:/usr/local/bin # cron leaves it out, and Docker is there on a Mac
 
@@ -23,8 +23,9 @@ matches() {
 
 need_docker() {
     command -v docker >/dev/null ||
-        fail "Docker is not installed. On Linux, this installs it: sudo ./deploy/setup.sh
-Elsewhere, see https://docs.docker.com/engine/install/"
+        fail "Docker is not installed. On Debian, Ubuntu, Fedora, RHEL and systems made from them,
+this installs it too: sudo ./deploy/install.sh
+If you gave settings in front of it, put sudo before those. Elsewhere, see https://docs.docker.com/engine/install/"
     docker compose version >/dev/null 2>&1 ||
         fail "Docker Compose is missing. See https://docs.docker.com/compose/install/"
     docker info >/dev/null 2>&1 ||

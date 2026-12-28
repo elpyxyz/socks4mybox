@@ -19,11 +19,11 @@ On a Linux machine:
 ```sh
 git clone https://github.com/elpyxyz/socks4mybox.git
 cd socks4mybox
-sudo ./deploy/setup.sh   # installs Docker, if it is missing
-./deploy/install.sh      # shows the web UI's password, and saves it in .env
+sudo ./deploy/install.sh
 ```
 
-If Docker needs `sudo`, run `sudo ./deploy/install.sh`.
+This installs Docker too, if it is missing, and shows the web UI's password. It is also in `.env`. If
+your user may use Docker already, leave out `sudo`.
 
 The proxy is now at `127.0.0.1:1080`, with no login, and the web UI at <http://localhost:8088>. Try the
 proxy:
@@ -40,7 +40,7 @@ the login. Then [open it to them](docs/docker.md#let-other-machines-use-the-prox
 
 ## Look after it
 
-Run these in the folder `socks4mybox`:
+Run these in the folder `socks4mybox`, with `sudo` in front if you installed it that way:
 
 | To | Run |
 | --- | --- |

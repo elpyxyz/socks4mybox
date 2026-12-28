@@ -1,22 +1,11 @@
-#!/bin/sh
-# Gets a fresh Linux machine ready for install.sh. Run it once, before that:
-#
-#   sudo ./deploy/setup.sh
-#
-# It installs only what is missing: git, curl, Docker with Compose, and what project.sh adds.
-# A Docker that is there already stays as it is. At the end it tries whether the kernel can
-# do WireGuard.
+# shellcheck shell=sh
+# How install.sh and other scripts install what a fresh Linux machine is missing. Read it after
+# common.sh.
 #
 # It works on Debian, Ubuntu, Fedora, RHEL and systems made from them. Docker comes from
-# Docker's own packages, and only if their key is the one below. Running it again is safe.
-set -eu
+# Docker's own packages, and only if their key is the one below. A Docker that is there
+# already stays as it is.
 
-. "$(dirname "$0")/common.sh"
-. "$(dirname "$0")/project.sh"
-
-# What has to be there, as program:package.
-# shellcheck disable=SC2154 # from project.sh
-programs="git:git curl:curl $more_programs"
 oldest_docker=25
 
 # The keys that Docker signs its packages with, from https://docs.docker.com/engine/install/
@@ -24,21 +13,20 @@ apt_key=9DC858229FC7DD38854AE2D88D81803C0EBFCD88
 dnf_key=060A61C51B558A7F742B77AAC52FEB6B621E9F35
 docker_packages="docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin"
 
-find_system() {
-    [ -r /etc/os-release ] || fail "this script is for Linux only. $by_hand"
-    # shellcheck source=/dev/null
-    . /etc/os-release
+# Find out how to install packages here. Fails on other systems.
+find_manager() {
     if command -v apt-get >/dev/null; then
-        manager=apt ip_package=iproute2 gpg_package=gnupg
+        manager=apt
     elif command -v dnf >/dev/null; then
-        manager=dnf ip_package=iproute gpg_package=gnupg2
+        manager=dnf
     else
-        fail "this system has neither apt nor dnf. $by_hand"
+        return 1
     fi
 }
 
 # Install the packages $@.
 install_packages() {
+    find_manager || fail "this system has neither apt nor dnf. Install these yourself: $*"
     echo "Installing: $*"
     if [ "$manager" = apt ]; then
         # A new server is often still installing its first updates. Wait for that.
@@ -62,10 +50,8 @@ install_missing() {
     [ -z "$missing" ] || install_packages $missing
 }
 
-# Whether the Docker that is there will do. Ends if it will not: replacing it would stop
-# whatever else runs in it.
-has_docker() {
-    command -v docker >/dev/null || return 1
+# End if the Docker that is there will not do. Replacing it would stop whatever else runs in it.
+check_docker() {
     docker compose version >/dev/null 2>&1 ||
         fail "Docker is here, but without Compose. Nothing has changed. Add Compose:
 https://docs.docker.com/compose/install/linux/"
@@ -102,7 +88,8 @@ add_docker_to_apt() {
     url=https://download.docker.com/linux/$from
     [ -n "$codename" ] &&
         curl -sS --fail --proto =https --retry 3 -o /dev/null "$url/dists/$codename/Release" ||
-        fail "Docker has no packages for this system, or cannot be reached. $by_hand"
+        fail "Docker has no packages for this system, or cannot be reached. See
+https://docs.docker.com/engine/install/"
     install -d -m 755 /etc/apt/keyrings
     get_key "$url/gpg" "$apt_key" /etc/apt/keyrings/docker.asc
     cat >/etc/apt/sources.list.d/docker.sources <<END
@@ -133,7 +120,12 @@ END
 }
 
 install_docker() {
-    install_missing "gpg:$gpg_package"
+    # shellcheck source=/dev/null
+    . /etc/os-release
+    case $manager in
+    apt) install_missing gpg:gnupg ;;
+    dnf) install_missing gpg:gnupg2 ;;
+    esac
     # A second entry for the same packages could contradict the first, which apt refuses.
     if grep -rqs '^[^#]*download\.docker\.com' /etc/apt/sources.list /etc/apt/sources.list.d \
         /etc/yum.repos.d; then
@@ -159,26 +151,14 @@ can_do_wireguard() {
     ip link add s4mb-try type wireguard && ip link delete s4mb-try
 }
 
-by_hand="Install these yourself: $(for pair in $programs; do printf '%s, ' "${pair#*:}"; done)and
-Docker: https://docs.docker.com/engine/install/"
-
-[ $# = 0 ] || fail "it takes no options"
-[ "$(id -u)" = 0 ] || fail "put sudo in front."
-find_system
-docker_is_here=
-! has_docker || docker_is_here=yes
-# shellcheck disable=SC2086 # it is a list
-install_missing $programs "ip:$ip_package"
-[ -n "$docker_is_here" ] || install_docker
-start_docker
-# shellcheck disable=SC2154 # from project.sh
-can_do_wireguard ||
-    fail "all is installed, but this machine cannot do WireGuard. Its kernel has to be 5.6 or
-newer. If the system was just updated, reboot and run this again. On a rented server that is
-a container and not a machine of its own, only the provider can switch WireGuard on.
-$without_wireguard"
-
-echo
-echo "This machine is ready. Next: ./deploy/install.sh"
-echo "If your user may not use Docker, put sudo in front of that too."
-[ -z "$setup_note" ] || echo "$setup_note"
+# Get this machine ready for an installation: install git, curl and Docker if they are missing,
+# and try WireGuard. Without root, or on another system, need_docker says what is missing.
+prepare_machine() {
+    ! command -v docker >/dev/null || check_docker
+    [ "$(id -u)" = 0 ] && find_manager || return 0
+    install_missing git:git curl:curl
+    command -v docker >/dev/null || install_docker
+    start_docker
+    # Only containers and very small systems have no ip.
+    ! command -v ip >/dev/null || can_do_wireguard || no_wireguard
+}

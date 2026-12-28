@@ -14,6 +14,7 @@
 set -eu
 
 . "$(dirname "$0")/common.sh"
+. "$(dirname "$0")/packages.sh"
 
 name=socks4mybox
 folder=/etc/wireguard
@@ -64,10 +65,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" = 0 ] || fail "run it with sudo"
-command -v wg-quick >/dev/null ||
-    fail "WireGuard is not installed. Run this first: sudo ./deploy/setup.sh"
-[ "$remove" ] || command -v nft >/dev/null ||
-    fail "nftables is not installed. Run this first: sudo ./deploy/setup.sh"
+[ "$remove" ] || install_missing wg-quick:wireguard-tools nft:nftables
 
 if [ "$remove" ]; then
     stop

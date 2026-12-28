@@ -57,8 +57,8 @@ Tests whose tools are missing are skipped:
 
 Three more need Docker:
 
-- `./tests/setup.sh debian:13` runs `deploy/setup.sh` on a fresh system, in a container. Name any
-  other image to try that.
+- `./tests/fresh.sh debian:13` has `deploy/install.sh` install what a fresh system is missing, in a
+  container. Name any other image to try that.
 - `./tests/update.sh` updates and rolls back real installations, next to one that you
   already have.
 - `sudo ./tests/wireguard.sh` has a box join a control center, move into WireGuard, and run commands

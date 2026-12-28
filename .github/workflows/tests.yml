@@ -54,14 +54,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-      - name: Set up this machine as if it had no Docker, with the real systemd
+      - name: Install on this machine as if it had no Docker, with the real systemd
         run: |
           sudo systemctl disable --now docker.service docker.socket
           sudo apt-get remove -y 'docker*' containerd.io
           if command -v docker; then exit 1; fi
-          sudo ./deploy/setup.sh
+          sudo ./deploy/install.sh --without-pull --without-auto-update
           systemctl is-enabled docker
-      - run: sed 's/^UI_PASSWORD=/&not-used-by-this-test/' .env.example >.env
+          curl -sS --fail -o /dev/null http://127.0.0.1:8088/
+          sudo ./deploy/wireguard.sh
       - run: sudo ./tests/wireguard.sh
 
   setup:
@@ -74,7 +75,7 @@ jobs:
         system: ["debian:13", "ubuntu:24.04", "fedora:43", "almalinux:9"]
     steps:
       - uses: actions/checkout@v7
-      - run: ./tests/setup.sh ${{ matrix.system }}
+      - run: ./tests/fresh.sh ${{ matrix.system }}
 
   update:
     name: Update and roll back
